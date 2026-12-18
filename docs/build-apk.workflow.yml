@@ -1,0 +1,138 @@
+# 이 파일을 GitHub 웹 편집기에서 저장소의 .github/workflows/build-apk.yml 로 추가(또는 이동)하면
+# push할 때마다 APK를 자동 빌드해 GitHub Release kr-latest 에 게시합니다.
+# (Pickle GitHub App 토큰에는 workflows 권한이 없어 직접 .github/workflows/ 경로에 푸시할 수 없었습니다.)
+name: Build Korean APK
+
+# Builds the Korean-enabled Lucy (Lucy KR) release APKs on every push to main
+# and publishes them to a rolling GitHub Release (tag: kr-latest) plus an
+# Actions artifact, so the newest installable APK is always one URL away.
+# Signing falls back to the debug key when no keystore secrets are configured.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-kr-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: "3.47.1"
+
+jobs:
+  build:
+    name: Build and publish Lucy KR APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build universal release APK
+        run: flutter build apk --release
+
+      - name: Build per-ABI release APKs
+        run: flutter build apk --release --split-per-abi
+
+      - name: Collect APKs
+        id: artifacts
+        run: |
+          set -euo pipefail
+          src=build/app/outputs/flutter-apk
+          mkdir -p dist
+
+          cp "${src}/app-release.apk"             "dist/lucy-kr-universal.apk"
+          cp "${src}/app-arm64-v8a-release.apk"   "dist/lucy-kr-arm64-v8a.apk"
+          cp "${src}/app-armeabi-v7a-release.apk" "dist/lucy-kr-armeabi-v7a.apk"
+          cp "${src}/app-x86_64-release.apk"      "dist/lucy-kr-x86_64.apk"
+
+          ( cd dist && sha256sum *.apk > SHA256SUMS.txt )
+          ls -lh dist
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lucy-kr-apk
+          path: dist/*
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Compose release notes
+        run: |
+          set -euo pipefail
+          {
+            echo "## Lucy KR (한국어판)"
+            echo ""
+            echo "[alzin/lucy-screen-agent](https://github.com/alzin/lucy-screen-agent) 기반의 한국어판 Android 빌드입니다."
+            echo ""
+            echo "- 한국어(ko-KR) 음성 인식(STT)·음성 출력(TTS) 기본 지원, 기본 언어 한국어"
+            echo "- 화면 아래 텍스트 입력창으로 조용히 명령 입력 가능"
+            echo "- 앱 이름 \`Lucy KR\`, 앱 ID \`com.lucy.kr\` (원본 Lucy와 별도로 설치 가능)"
+            echo "- 디버그 키로 서명됨 (업데이트 시 재설치가 필요할 수 있음)"
+            echo ""
+            echo "| 다운로드 | 대상 |"
+            echo "|---|---|"
+            echo "| [\`lucy-kr-arm64-v8a.apk\`](https://github.com/${GITHUB_REPOSITORY}/releases/download/kr-latest/lucy-kr-arm64-v8a.apk) | 대부분의 최신 Android 폰 (2017년 이후, 추천) |"
+            echo "| [\`lucy-kr-universal.apk\`](https://github.com/${GITHUB_REPOSITORY}/releases/download/kr-latest/lucy-kr-universal.apk) | 모든 CPU 지원 (용량 큼) |"
+            echo "| [\`lucy-kr-armeabi-v7a.apk\`](https://github.com/${GITHUB_REPOSITORY}/releases/download/kr-latest/lucy-kr-armeabi-v7a.apk) | 오래된 32비트 기기 |"
+            echo "| [\`lucy-kr-x86_64.apk\`](https://github.com/${GITHUB_REPOSITORY}/releases/download/kr-latest/lucy-kr-x86_64.apk) | 에뮬레이터 / x86 태블릿 |"
+            echo ""
+            echo "커밋: \`${GITHUB_SHA}\`"
+            echo ""
+            echo "워크플로 실행: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } > release-notes.md
+          cat release-notes.md
+
+      - name: Publish rolling GitHub Release (kr-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: kr-latest
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --clobber
+            gh release edit "${TAG}" \
+              --title "Lucy KR (한국어판) — 최신 빌드" \
+              --notes-file release-notes.md \
+              --latest
+          else
+            gh release create "${TAG}" dist/* \
+              --title "Lucy KR (한국어판) — 최신 빌드" \
+              --notes-file release-notes.md \
+              --latest \
+              --target "${GITHUB_SHA}"
+          fi
+
+      - name: Summary
+        run: |
+          {
+            echo "### Lucy KR APK"
+            echo ""
+            echo "- https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/lucy-kr-arm64-v8a.apk"
+            echo "- https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/lucy-kr-universal.apk"
+          } >> "$GITHUB_STEP_SUMMARY"
