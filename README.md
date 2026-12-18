@@ -4,6 +4,8 @@
 
 > 🇰🇷 **Lucy KR (한국어판)** — 이 저장소는 [alzin/lucy-screen-agent](https://github.com/alzin/lucy-screen-agent)의 한국어판 포크입니다.
 > 기본 언어가 한국어(ko-KR)로 설정되어 있고, 하단 텍스트 입력창으로 조용히 명령을 입력할 수 있습니다.
+> **연속 듣기**를 켜면 말이 인식되지 않거나 시간이 초과돼도 마이크가 자동으로 다시 켜지고, 명령을 마치면 짧은 진동 한 번만 울리고 바로 다음 명령을 듣습니다(후속 질문 없음).
+> **원격 연동**에 서버 URL·연동 토큰을 넣고 **원격 대기**를 켜면, 3초마다 Jelly가 보낸 명령을 확인해 실행하고 결과를 서버로 돌려줍니다.
 > 앱 이름은 `Lucy KR`, 앱 ID는 `com.lucy.kr`이라 원본 Lucy와 별도로 설치됩니다.
 >
 > **다운로드:** [lucy-kr-arm64-v8a.apk](https://github.com/ccw7282-png/-/releases/latest/download/lucy-kr-arm64-v8a.apk) · [lucy-kr-universal.apk](https://github.com/ccw7282-png/-/releases/latest/download/lucy-kr-universal.apk)

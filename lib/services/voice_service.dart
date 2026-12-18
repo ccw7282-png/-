@@ -12,6 +12,13 @@ class VoiceService {
   bool _errorOccurred = false;
   String _currentTtsLanguage = 'ko-KR';
 
+  /// True from the moment we ask the STT engine to listen until the session
+  /// ends (done / notListening / error) or we explicitly stop it. Status
+  /// callbacks that arrive outside an active session (e.g. from the
+  /// `cancel()` we issue before starting a fresh session) are ignored so the
+  /// controller never sees a phantom "listening ended" event.
+  bool _sessionActive = false;
+
   static const Map<String, String> _langToTtsLocale = {
     'ko': 'ko-KR',
     'en': 'en-US',
@@ -34,6 +41,7 @@ class VoiceService {
 
   bool get isListening => _isListening;
   bool get isSpeaking => _isSpeaking;
+  bool get isInitialized => _isInitialized;
 
   // Callbacks
   Function(String text, bool isFinal)? onResult;
@@ -48,16 +56,29 @@ class VoiceService {
         onError: (error) {
           _isListening = false;
           _errorOccurred = true;
-          onError?.call(error.errorMsg);
+          // Only surface the error if it belongs to an active session. This
+          // prevents a late error from a cancelled session triggering another
+          // restart loop.
+          if (_sessionActive) {
+            _sessionActive = false;
+            onError?.call(error.errorMsg);
+          }
         },
         onStatus: (status) {
-          if (status == 'done' || status == 'notListening') {
+          if (status == 'listening') {
+            _isListening = true;
+          } else if (status == 'done' || status == 'notListening') {
             _isListening = false;
-            if (_errorOccurred) {
-              _errorOccurred = false;
-            } else {
-              onListeningDone?.call();
+            if (_sessionActive) {
+              _sessionActive = false;
+              if (_errorOccurred) {
+                _errorOccurred = false;
+                // onError already delivered the failure; don't fire "done" too.
+              } else {
+                onListeningDone?.call();
+              }
             }
+            _errorOccurred = false;
           }
         },
       );
@@ -74,6 +95,7 @@ class VoiceService {
 
       return _isInitialized;
     } catch (e) {
+      _isInitialized = false;
       onError?.call('Failed to initialize voice: $e');
       return false;
     }
@@ -81,7 +103,13 @@ class VoiceService {
 
   Future<void> startListening({String? localeId}) async {
     if (!_isInitialized) {
-      await initialize();
+      final ok = await initialize();
+      if (!ok) {
+        _isListening = false;
+        _sessionActive = false;
+        onError?.call('speech_unavailable');
+        return;
+      }
     }
 
     // Stop TTS if speaking
@@ -91,29 +119,56 @@ class VoiceService {
 
     if (_isListening) return;
 
-    // Cancel any lingering STT session to ensure a clean engine state
-    await _speech.cancel();
+    // Cancel any lingering STT session to ensure a clean engine state.
+    // `_sessionActive` is still false here, so status callbacks caused by the
+    // cancel are ignored.
+    _sessionActive = false;
+    try {
+      await _speech.cancel();
+    } catch (_) {
+      // Ignore: the engine may not have a running session to cancel.
+    }
 
     _isListening = true;
     _errorOccurred = false;
-    await _speech.listen(
-      onResult: (result) {
-        onResult?.call(result.recognizedWords, result.finalResult);
-      },
-      listenFor: const Duration(seconds: 30),
-      pauseFor: const Duration(seconds: 3),
-      localeId: localeId,
-      listenOptions: stt.SpeechListenOptions(
-        partialResults: true,
-        cancelOnError: true,
-      ),
-    );
+    _sessionActive = true;
+    try {
+      await _speech.listen(
+        onResult: (result) {
+          onResult?.call(result.recognizedWords, result.finalResult);
+        },
+        listenFor: const Duration(seconds: 30),
+        pauseFor: const Duration(seconds: 3),
+        localeId: localeId,
+        listenOptions: stt.SpeechListenOptions(
+          partialResults: true,
+          cancelOnError: true,
+        ),
+      );
+    } catch (e) {
+      // Never leave the service stuck in "listening" if the engine refuses
+      // to start (busy client, missing permission, engine restart, ...).
+      _isListening = false;
+      if (_sessionActive) {
+        _sessionActive = false;
+        onError?.call('listen_failed: $e');
+      }
+    }
   }
 
   Future<void> stopListening() async {
-    if (_isListening) {
+    final hadSession = _sessionActive;
+    _sessionActive = false;
+    _errorOccurred = false;
+    _isListening = false;
+    try {
+      // Always ask the engine to stop, even if our flag drifted out of sync.
       await _speech.stop();
-      _isListening = false;
+    } catch (_) {
+      // Ignore engine errors when stopping.
+    }
+    if (hadSession) {
+      // Intentionally no onListeningDone: the controller stopped on purpose.
     }
   }
 
@@ -136,13 +191,27 @@ class VoiceService {
   }
 
   Future<void> stopSpeaking() async {
-    await _tts.stop();
+    try {
+      await _tts.stop();
+    } catch (_) {
+      // Ignore TTS stop failures.
+    }
     _isSpeaking = false;
   }
 
   void dispose() {
-    _speech.stop();
-    _speech.cancel();
-    _tts.stop();
+    _sessionActive = false;
+    _isListening = false;
+    unawaited(_ignoreErrors(() => _speech.stop()));
+    unawaited(_ignoreErrors(() => _speech.cancel()));
+    unawaited(_ignoreErrors(() => _tts.stop()));
+  }
+
+  static Future<void> _ignoreErrors(Future<dynamic> Function() action) async {
+    try {
+      await action();
+    } catch (_) {
+      // Plugin may be unavailable (e.g. in tests or during shutdown).
+    }
   }
 }

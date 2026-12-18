@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Lucy KR 0.2.0 — 2026-12-19)
+
+- 🎙️ **연속 듣기 (Continuous listening)** — home-screen toggle. While ON, every non-fatal STT end state (timeout, no_match, empty transcript, speech_timeout, transient engine error) automatically reopens the microphone after a short backoff (600 ms; engine errors back off up to 3 s), and a completed task returns straight to listening until the user taps Stop or the "Stop Lucy" notification action
+- 📳 **Subtle completion vibration** — one 45 ms native `Vibrator` pulse when a task completes (works while another app is in the foreground); the "추가로 도움이 필요하신가요?" follow-up question and TTS were removed (single-shot mode simply returns to idle)
+- ☁️ **Jelly ↔ Lucy KR remote bridge** — settings dialog for server URL, bearer token, and 원격 대기; stored locally in `shared_preferences`; while standby is ON (and accessibility + screen capture are active) polls `GET /api/next` every 3 s, runs the command through the text-command pipeline, and reports `{id, status, reply, steps, finishedAt}` to `POST /api/result`
+- 🛑 "Stop Lucy" notification now stays visible while the agent is listening and fully stops the agent (cancelling any pending continuous-listening restart)
+
 ### Changed
 
 - 🎬 The README demo is now an **inline video player** instead of a GIF. The clip is hosted on GitHub's asset CDN rather than committed to the repo, so a clone no longer carries it — and viewers get the full 68 seconds with sound and controls instead of a silent 13-second excerpt

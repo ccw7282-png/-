@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/agent_controller.dart';
+import '../services/remote_bridge_service.dart';
 
 class HomeScreen extends StatefulWidget {
   final AgentController controller;
@@ -18,6 +19,8 @@ class _HomeScreenState extends State<HomeScreen>
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _apiKeyController = TextEditingController();
   final TextEditingController _commandController = TextEditingController();
+  final TextEditingController _bridgeUrlController = TextEditingController();
+  final TextEditingController _bridgeTokenController = TextEditingController();
 
   bool _isAccessibilityEnabled = false;
   bool _isCheckingAccessibility = true;
@@ -111,6 +114,8 @@ class _HomeScreenState extends State<HomeScreen>
     _scrollController.dispose();
     _apiKeyController.dispose();
     _commandController.dispose();
+    _bridgeUrlController.dispose();
+    _bridgeTokenController.dispose();
     widget.controller.removeListener(_onControllerUpdate);
     super.dispose();
   }
@@ -223,6 +228,16 @@ class _HomeScreenState extends State<HomeScreen>
         actions: [
           _buildLanguageToggle(),
           IconButton(
+            icon: Icon(
+              widget.controller.remoteBridge.enabled &&
+                      widget.controller.remoteBridge.isConfigured
+                  ? Icons.cloud_done
+                  : Icons.cloud_outlined,
+            ),
+            tooltip: _tr('원격 연동', 'Remote bridge'),
+            onPressed: () => _showRemoteBridgeDialog(context),
+          ),
+          IconButton(
             icon: const Icon(Icons.key),
             tooltip: _tr('Gemini API 키', 'API Key'),
             onPressed: () => _showApiKeyDialog(context),
@@ -239,6 +254,9 @@ class _HomeScreenState extends State<HomeScreen>
         children: [
           // Status bar
           _buildStatusBar(colorScheme),
+
+          // Mode toggles: continuous listening + remote standby
+          _buildModeToggles(colorScheme),
 
           // Conversation list
           Expanded(
@@ -292,6 +310,57 @@ class _HomeScreenState extends State<HomeScreen>
                 style: TextStyle(color: Colors.amber, fontSize: 12),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildModeToggles(ColorScheme colorScheme) {
+    final continuous = widget.controller.continuousListening;
+    final bridge = widget.controller.remoteBridge;
+    final remoteOn = bridge.enabled && bridge.isConfigured;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          FilterChip(
+            avatar: Icon(
+              Icons.all_inclusive,
+              size: 18,
+              color: continuous
+                  ? colorScheme.onSecondaryContainer
+                  : colorScheme.onSurfaceVariant,
+            ),
+            label: Text(_tr('연속 듣기', 'Continuous')),
+            selected: continuous,
+            onSelected: (v) => widget.controller.setContinuousListening(v),
+            tooltip: _tr(
+              '말이 끝나거나 시간이 초과돼도 마이크를 자동으로 다시 켭니다',
+              'Automatically reopens the mic after timeouts and completed tasks',
+            ),
+          ),
+          FilterChip(
+            avatar: Icon(
+              remoteOn ? Icons.cloud_done : Icons.cloud_outlined,
+              size: 18,
+              color: remoteOn
+                  ? colorScheme.onSecondaryContainer
+                  : colorScheme.onSurfaceVariant,
+            ),
+            label: Text(_tr('원격 대기', 'Remote standby')),
+            selected: remoteOn,
+            onSelected: (v) async {
+              if (v && !widget.controller.remoteBridge.isConfigured) {
+                _showRemoteBridgeDialog(context);
+                return;
+              }
+              await widget.controller.setRemoteStandby(v);
+            },
+          ),
         ],
       ),
     );
@@ -715,6 +784,146 @@ class _HomeScreenState extends State<HomeScreen>
             child: Text(_tr('저장', 'Save')),
           ),
         ],
+      ),
+    );
+  }
+
+  void _showRemoteBridgeDialog(BuildContext context) {
+    final bridge = widget.controller.remoteBridge;
+    _bridgeUrlController.text = bridge.serverUrl;
+    _bridgeTokenController.text = bridge.token;
+    var enabled = bridge.enabled;
+    var testing = false;
+    String? testResult;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(_tr('원격 연동', 'Remote Bridge')),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _tr(
+                    'Jelly가 보낸 명령을 받아 실행합니다. 서버 URL과 연동 토큰은 이 기기에만 저장됩니다.',
+                    'Receives commands from Jelly. URL and token are stored on this device only.',
+                  ),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _bridgeUrlController,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: '서버 URL',
+                    hintText: 'https://lucy-bridge.ccw7282.workers.dev',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.link),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _bridgeTokenController,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: '연동 토큰',
+                    hintText: 'BRIDGE_TOKEN',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.key),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(_tr('원격 대기', 'Remote standby')),
+                  subtitle: Text(
+                    _tr(
+                      '3초마다 명령 확인 (접근성 + 화면 캡처 필요)',
+                      'Poll every 3s (needs accessibility + screen capture)',
+                    ),
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  value: enabled,
+                  onChanged: (v) => setDialogState(() => enabled = v),
+                ),
+                if (testResult != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      testResult!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: testResult!.startsWith('✅')
+                            ? Colors.greenAccent
+                            : Colors.orangeAccent,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: testing
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        testing = true;
+                        testResult = null;
+                      });
+                      try {
+                        await widget.controller.testRemoteBridgeWith(
+                          _bridgeUrlController.text.trim(),
+                          _bridgeTokenController.text.trim(),
+                        );
+                        setDialogState(() {
+                          testing = false;
+                          testResult = '✅ 연결 성공';
+                        });
+                      } catch (e) {
+                        final msg = e.toString().replaceFirst(
+                          'RemoteBridgeException: ',
+                          '',
+                        );
+                        setDialogState(() {
+                          testing = false;
+                          testResult = '❌ $msg';
+                        });
+                      }
+                    },
+              child: Text(
+                testing ? _tr('확인 중...', 'Testing...') : _tr('연결 테스트', 'Test'),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(_tr('취소', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final url = _bridgeUrlController.text.trim();
+                final token = _bridgeTokenController.text.trim();
+                if (enabled &&
+                    (!RemoteBridgeService.isValidUrl(url) || token.isEmpty)) {
+                  setDialogState(
+                    () => testResult = '❌ 서버 URL과 연동 토큰을 확인하세요',
+                  );
+                  return;
+                }
+                Navigator.pop(ctx);
+                await widget.controller.saveRemoteBridgeConfig(
+                  serverUrl: url,
+                  token: token,
+                  enabled: enabled,
+                );
+              },
+              child: Text(_tr('저장', 'Save')),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -255,4 +255,20 @@ class ScreenCaptureManager {
       print('Error hiding stop controls: $e');
     }
   }
+
+  // ─── Haptics ────────────────────────────────────────────────────────
+
+  /// One subtle short vibration pulse (native Vibrator, runs even when
+  /// another app is in the foreground).
+  Future<bool> vibrateBrief({int milliseconds = 45}) async {
+    try {
+      final result = await _channel.invokeMethod<bool>('vibrateBrief', {
+        'ms': milliseconds,
+      });
+      return result ?? false;
+    } catch (e) {
+      print('Error vibrating: $e');
+      return false;
+    }
+  }
 }

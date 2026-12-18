@@ -160,12 +160,52 @@ RESPONSE FORMAT (strict JSON, one action only):
     _chat = _model!.startChat();
   }
 
+  /// Default wait before retrying a Gemini 429 (free-tier rate limit).
+  static const Duration rateLimitBackoff = Duration(seconds: 4);
+  static const int maxRateLimitRetries = 2;
+
+  /// True when [error] represents a Gemini 429 / quota / rate-limit failure.
+  static bool isRateLimitError(Object error) {
+    final s = error.toString().toLowerCase();
+    return s.contains('429') ||
+        s.contains('resource_exhausted') ||
+        s.contains('resource exhausted') ||
+        s.contains('quota') ||
+        s.contains('rate limit') ||
+        s.contains('rate_limit') ||
+        s.contains('too many requests');
+  }
+
+  /// Run [action], retrying up to [maxRetries] times with [backoff] whenever a
+  /// Gemini 429 / quota error is thrown. [onWait] is called before each wait so
+  /// the UI can show a "무료 사용량 잠시 대기 중..." status message.
+  static Future<T> runWithRateLimitRetry<T>(
+    Future<T> Function() action, {
+    Future<void> Function(int attempt, int maxRetries, Duration wait)? onWait,
+    int maxRetries = maxRateLimitRetries,
+    Duration backoff = rateLimitBackoff,
+  }) async {
+    var attempt = 0;
+    while (true) {
+      try {
+        return await action();
+      } catch (e) {
+        if (!isRateLimitError(e) || attempt >= maxRetries) rethrow;
+        attempt++;
+        await onWait?.call(attempt, maxRetries, backoff);
+        await Future<void>.delayed(backoff);
+      }
+    }
+  }
+
   /// Send a message with an optional screenshot, screen size, and UI tree.
   Future<AgentResponse> agentChat(
     String message, {
     Uint8List? imageBytes,
     Map<String, int>? screenSize,
     String? uiTree,
+    Future<void> Function(int attempt, int maxRetries, Duration wait)?
+        onRateLimitWait,
   }) async {
     if (!isConfigured) {
       return AgentResponse.fallback(
@@ -202,11 +242,17 @@ RESPONSE FORMAT (strict JSON, one action only):
         content = Content('user', [TextPart(fullMessage)]);
       }
 
-      final response = await _chat!.sendMessage(content);
-      final text = response.text ?? '{}';
-
-      return _parseAgentResponse(text);
+      return await runWithRateLimitRetry(() async {
+        final response = await _chat!.sendMessage(content);
+        final text = response.text ?? '{}';
+        return _parseAgentResponse(text);
+      }, onWait: onRateLimitWait);
     } catch (e) {
+      if (isRateLimitError(e)) {
+        return AgentResponse.fallback(
+          'Error: Gemini 무료 사용량(429) 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.',
+        );
+      }
       return AgentResponse.fallback('Error: ${e.toString()}');
     }
   }
