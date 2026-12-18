@@ -121,12 +121,15 @@ class VoiceService {
 
     // Cancel any lingering STT session to ensure a clean engine state.
     // `_sessionActive` is still false here, so status callbacks caused by the
-    // cancel are ignored.
+    // cancel are ignored. Only cancel when the engine actually reports a
+    // live session, to avoid spurious notListening callbacks on clean starts.
     _sessionActive = false;
-    try {
-      await _speech.cancel();
-    } catch (_) {
-      // Ignore: the engine may not have a running session to cancel.
+    if (_speech.isListening) {
+      try {
+        await _speech.cancel();
+      } catch (_) {
+        // Ignore: the engine may not have a running session to cancel.
+      }
     }
 
     _isListening = true;
