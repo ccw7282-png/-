@@ -18,7 +18,7 @@ class AgentResponse {
   final List<AgentAction> actions;
   final String speak;
   final bool done;
-  final String lang; // BCP-47-ish short code: "en", "ja". Empty if unknown.
+  final String lang; // BCP-47-ish short code: "ko", "en", "ja", "ar". Empty if unknown.
   final String rawResponse;
 
   AgentResponse({
@@ -97,6 +97,11 @@ COMMON APP PACKAGES:
 - YouTube: com.google.android.youtube
 - Gmail: com.google.android.gm
 - Messages: com.google.android.apps.messaging
+- KakaoTalk: com.kakao.talk
+- Naver: com.nhn.android.search
+- Naver Map: com.nhn.android.nmap
+- T map: com.skt.tmap.ku
+- Coupang: com.coupang.mobile
 - Phone: com.google.android.dialer
 - Camera: com.android.camera2
 - Maps: com.google.android.apps.maps
@@ -127,8 +132,9 @@ CRITICAL RULES:
 
 LANGUAGE RULES:
 - Detect the language of the user's most recent command.
-- The "speak" field MUST be written in that same language. If the user speaks Japanese, reply in natural Japanese. If the user speaks Arabic, reply in natural Modern Standard Arabic. If the user speaks English, reply in English.
-- Also return a "lang" field with the BCP-47 short code of the language you used for "speak": "en" for English, "ja" for Japanese, "ar" for Arabic. If "speak" is empty, still return the language of the user's most recent command.
+- The user's default language is Korean (ko). If the command language is unclear or the command has no recognizable words, use Korean.
+- The "speak" field MUST be written in that same language. If the user speaks Korean, reply in natural Korean. If the user speaks Japanese, reply in natural Japanese. If the user speaks Arabic, reply in natural Modern Standard Arabic. If the user speaks English, reply in English.
+- Also return a "lang" field with the BCP-47 short code of the language you used for "speak": "ko" for Korean, "en" for English, "ja" for Japanese, "ar" for Arabic. If "speak" is empty, still return the language of the user's most recent command.
 - Keep this language consistent across the whole task until the user switches language.
 - Action JSON keys/values (type, package, text) stay as-is — only "speak" is localized. When typing into an input field, the "text" value should match what the user asked to type (in whichever language they used).
 
@@ -139,7 +145,7 @@ RESPONSE FORMAT (strict JSON, one action only):
   ],
   "speak": "",
   "done": false,
-  "lang": "en"
+  "lang": "ko"
 }
 ''';
 

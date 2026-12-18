@@ -57,8 +57,7 @@ class AgentController extends ChangeNotifier {
   final List<ConversationEntry> _conversation = [];
   List<ConversationEntry> get conversation => List.unmodifiable(_conversation);
 
-  String _statusMessage =
-      'I can see your screen and help you interact with apps';
+  String _statusMessage = _idleStatus['ko']!;
   String get statusMessage => _statusMessage;
 
   Uint8List? _lastScreenshotBytes;
@@ -84,13 +83,26 @@ class AgentController extends ChangeNotifier {
 
   bool _isAskingForFurtherHelp = false;
 
-  /// Language code of the most recent agent reply ("en" or "ja").
-  /// Used to localize hardcoded follow-ups, cancel-word detection, TTS, and STT locale.
-  String _currentLang = 'en';
+  /// True while a session was started by a typed command (not the mic).
+  /// Such a session does not open the microphone and returns to idle when done.
+  bool _textOnlySession = false;
+
+  /// Language code of the most recent agent reply ("ko", "en", "ja" or "ar").
+  /// Used to localize follow-ups, cancel-word detection, TTS, and STT locale.
+  String _currentLang = 'ko';
   String get currentLang => _currentLang;
 
   static const String _langPrefKey = 'lucy_lang';
-  static const Set<String> _supportedLangs = {'en', 'ja', 'ar'};
+  static const Set<String> _supportedLangs = {'ko', 'en', 'ja', 'ar'};
+
+  static const Map<String, String> _idleStatus = {
+    'ko': '화면을 보고 앱 조작을 도와드려요',
+    'en': 'I can see your screen and help you interact with apps',
+  };
+  String get _idleStatusMessage => _idleStatus[_currentLang] ?? _idleStatus['en']!;
+
+  /// Returns [ko] when the current language is Korean, otherwise [en].
+  String _tr(String ko, String en) => _currentLang == 'ko' ? ko : en;
 
   /// Set the UI/voice language. Persists across restarts. Restarts the
   /// listener if currently active so STT picks up the new locale.
@@ -99,6 +111,9 @@ class AgentController extends ChangeNotifier {
     if (!_supportedLangs.contains(normalized)) return;
     if (_currentLang == normalized) return;
     _currentLang = normalized;
+    if (_state == AgentState.idle) {
+      _statusMessage = _idleStatusMessage;
+    }
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_langPrefKey, normalized);
@@ -109,11 +124,13 @@ class AgentController extends ChangeNotifier {
   }
 
   static const Map<String, String> _followUps = {
+    'ko': '추가로 도움이 필요하신가요?',
     'en': 'Do you need any further help?',
     'ja': '他に何かお手伝いできることはありますか？',
     'ar': 'هل تحتاج إلى أي مساعدة أخرى؟',
   };
   static const Map<String, String> _stoppingMessages = {
+    'ko': '알겠습니다. 에이전트를 중지할게요.',
     'en': 'Alright, stopping the agent.',
     'ja': 'わかりました。エージェントを停止します。',
     'ar': 'حسنًا، سأوقف المساعد الآن.',
@@ -122,6 +139,10 @@ class AgentController extends ChangeNotifier {
   // Patterns that mean "no, I'm done" when replying to the follow-up prompt.
   static final RegExp _negativeEn = RegExp(
     r'^(no|nope|nah|stop|exit|nothing|not\b.*)$',
+  );
+  // Korean forms of "no", "stop", "that's enough", "done".
+  static final RegExp _negativeKo = RegExp(
+    r'^(더\s*이상\s*)?(아니|아뇨|아니요|아니오|괜찮|됐어|됐어요|됐습니다|그만|중지|정지|멈춰|멈춰줘|필요\s*없|필요\s*없어|없어|없어요|끝|종료|하지\s*마|하지마|안\s*할래|안할래|싫어)',
   );
   // Hiragana/katakana/kanji forms of "no", "stop", "that's enough", "done".
   static final RegExp _negativeJa = RegExp(
@@ -151,6 +172,7 @@ class AgentController extends ChangeNotifier {
     if (savedLang != null && _supportedLangs.contains(savedLang)) {
       _currentLang = savedLang;
     }
+    _statusMessage = _idleStatusMessage;
 
     await _voiceService.initialize();
 
@@ -179,7 +201,10 @@ class AgentController extends ChangeNotifier {
               'Listening retry limit reached ($_maxListenRetries). Stopping.',
             );
             _listenRetryCount = 0;
-            _statusMessage = 'Listening timed out. Tap to restart.';
+            _statusMessage = _tr(
+              '듣기 시간이 초과되었습니다. 다시 시작하려면 탭하세요.',
+              'Listening timed out. Tap to restart.',
+            );
             _setState(AgentState.idle);
             _isActive = false;
             notifyListeners();
@@ -225,17 +250,27 @@ class AgentController extends ChangeNotifier {
 
   Future<void> startAgent() async {
     if (!_aiService.isConfigured) {
-      _statusMessage = '⚠️ Please set your Gemini API key first';
+      _statusMessage = _tr(
+        '⚠️ 먼저 Gemini API 키를 설정해 주세요',
+        '⚠️ Please set your Gemini API key first',
+      );
       notifyListeners();
       return;
     }
 
     _isActive = true;
+    _textOnlySession = false;
     _addConversation(
-      'Agent started. Listening for your commands. To stop Lucy while it is in another app, open notifications and tap "Stop Lucy".',
+      _tr(
+        '에이전트를 시작했습니다. 명령을 기다리는 중이에요. 다른 앱을 조작 중일 때 멈추려면 알림을 열고 "Lucy 중지"를 누르세요.',
+        'Agent started. Listening for your commands. To stop Lucy while it is in another app, open notifications and tap "Stop Lucy".',
+      ),
       false,
     );
-    _statusMessage = 'Listening... Open notifications to stop Lucy.';
+    _statusMessage = _tr(
+      '듣는 중... 멈추려면 알림을 여세요.',
+      'Listening... Open notifications to stop Lucy.',
+    );
     _isAskingForFurtherHelp = false;
     notifyListeners();
 
@@ -243,7 +278,10 @@ class AgentController extends ChangeNotifier {
     final hasScreenPermission = await _screenCapture.requestPermission();
     if (!hasScreenPermission) {
       _addConversation(
-        '⚠️ Screen capture permission denied. I can still listen and talk, but cannot see the screen.',
+        _tr(
+          '⚠️ 화면 캡처 권한이 거부되었습니다. 대화는 가능하지만 화면을 볼 수 없어요.',
+          '⚠️ Screen capture permission denied. I can still listen and talk, but cannot see the screen.',
+        ),
         false,
       );
     }
@@ -251,32 +289,39 @@ class AgentController extends ChangeNotifier {
     // Check if accessibility service is enabled
     final hasAccessibility = await _screenCapture.isAccessibilityEnabled();
     if (!hasAccessibility) {
-      _addConversation(
-        '⚠️ Accessibility service not enabled. I can see the screen but cannot perform actions (tap, type, swipe). '
-        'Go to Settings → Accessibility → Lucy to enable it.',
-        false,
-      );
+      _addConversation(_accessibilityOffMessage(), false);
     }
 
     _listenRetryCount = 0;
     _startListening();
   }
 
+  String _accessibilityOffMessage() => _tr(
+    '⚠️ 접근성 서비스가 꺼져 있습니다. 화면은 볼 수 있지만 탭·입력·스와이프를 할 수 없어요. '
+        '설정 → 접근성 → Lucy KR에서 켜 주세요.',
+    '⚠️ Accessibility service not enabled. I can see the screen but cannot perform actions (tap, type, swipe). '
+        'Go to Settings → Accessibility → Lucy to enable it.',
+  );
+
   Future<void> stopAgent() async {
     _isActive = false;
+    _textOnlySession = false;
     _cancelRequested = false;
     await _voiceService.stopListening();
     await _voiceService.stopSpeaking();
     _setState(AgentState.idle);
-    _statusMessage = 'I can see your screen and help you interact with apps';
-    _addConversation('Agent stopped.', false);
+    _statusMessage = _idleStatusMessage;
+    _addConversation(_tr('에이전트를 중지했습니다.', 'Agent stopped.'), false);
     notifyListeners();
   }
 
   Future<void> _startListening() async {
     if (!_isActive) return;
     _setState(AgentState.listening);
-    _statusMessage = '🎤 Listening... Open notifications to stop Lucy.';
+    _statusMessage = _tr(
+      '🎤 듣는 중... 멈추려면 알림을 여세요.',
+      '🎤 Listening... Open notifications to stop Lucy.',
+    );
     _currentTranscript = '';
     notifyListeners();
 
@@ -285,11 +330,63 @@ class AgentController extends ChangeNotifier {
     );
   }
 
+  /// Handle a typed command from the text input bar.
+  ///
+  /// Works whether the agent is listening or idle. When idle it runs a silent
+  /// text-only session: the microphone is never opened and the agent returns
+  /// to idle once the task finishes.
+  Future<void> submitTextCommand(String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+
+    if (!_aiService.isConfigured) {
+      _statusMessage = _tr(
+        '⚠️ 먼저 Gemini API 키를 설정해 주세요',
+        '⚠️ Please set your Gemini API key first',
+      );
+      notifyListeners();
+      return;
+    }
+
+    // Ignore typed commands while a step is already running.
+    if (_state != AgentState.idle && _state != AgentState.listening) {
+      return;
+    }
+
+    if (!_isActive) {
+      _textOnlySession = true;
+      _isActive = true;
+      _isAskingForFurtherHelp = false;
+
+      final hasScreenPermission = await _screenCapture.requestPermission();
+      if (!hasScreenPermission) {
+        _addConversation(
+          _tr(
+            '⚠️ 화면 캡처 권한이 거부되었습니다. 대화는 가능하지만 화면을 볼 수 없어요.',
+            '⚠️ Screen capture permission denied. I can still listen and talk, but cannot see the screen.',
+          ),
+          false,
+        );
+      }
+
+      final hasAccessibility = await _screenCapture.isAccessibilityEnabled();
+      if (!hasAccessibility) {
+        _addConversation(_accessibilityOffMessage(), false);
+      }
+    }
+
+    await _processUserInput(trimmed);
+  }
+
   /// Main handler: user says something → agent loop begins.
   Future<void> _handleUserInput(String text) async {
     if (!_isActive || _state != AgentState.listening) return;
+    await _processUserInput(text);
+  }
 
-    // Immediately change state to prevent multipleSTT events or auto-restarts
+  /// Shared path for voice and typed commands.
+  Future<void> _processUserInput(String text) async {
+    // Immediately change state to prevent multiple STT events or auto-restarts
     _setState(AgentState.analyzing);
     await _voiceService.stopListening();
 
@@ -305,6 +402,7 @@ class AgentController extends ChangeNotifier {
       );
       final isNegative =
           _negativeEn.hasMatch(textLowerAscii) ||
+          _negativeKo.hasMatch(trimmed) ||
           _negativeJa.hasMatch(trimmed) ||
           _negativeAr.hasMatch(trimmed);
       if (isNegative) {
@@ -326,9 +424,18 @@ class AgentController extends ChangeNotifier {
 
     await _runAgentLoop(text);
 
-    // Resume listening after the loop completes
     if (_isActive) {
-      _startListening();
+      if (_textOnlySession) {
+        // Typed-command session finished: go back to idle without opening the mic.
+        _textOnlySession = false;
+        _isActive = false;
+        _setState(AgentState.idle);
+        _statusMessage = _idleStatusMessage;
+        notifyListeners();
+      } else {
+        // Resume listening after the loop completes
+        _startListening();
+      }
     }
   }
 
@@ -349,7 +456,10 @@ class AgentController extends ChangeNotifier {
 
       // 1. Capture screenshot (with retries for reliability after app switches)
       _setState(AgentState.capturing);
-      _statusMessage = '📸 Capturing screen... (step $step)';
+      _statusMessage = _tr(
+        '📸 화면 캡처 중... ($step단계)',
+        '📸 Capturing screen... (step $step)',
+      );
       notifyListeners();
 
       final screenshotFuture = _captureScreenWithRetry();
@@ -370,7 +480,10 @@ class AgentController extends ChangeNotifier {
 
       // 2. Send to AI (with screenshot + UI tree)
       _setState(AgentState.analyzing);
-      _statusMessage = '🤖 Thinking... (step $step)';
+      _statusMessage = _tr(
+        '🤖 생각 중... ($step단계)',
+        '🤖 Thinking... (step $step)',
+      );
       notifyListeners();
 
       final agentResponse = await _aiService.agentChat(
@@ -428,7 +541,10 @@ class AgentController extends ChangeNotifier {
       // 3. Execute actions
       if (agentResponse.actions.isNotEmpty) {
         _setState(AgentState.executingAction);
-        _statusMessage = '⚡ Executing actions... (step $step)';
+        _statusMessage = _tr(
+          '⚡ 동작 실행 중... ($step단계)',
+          '⚡ Executing actions... (step $step)',
+        );
         notifyListeners();
 
         var latestSnapshot = uiSnapshot;
@@ -443,7 +559,7 @@ class AgentController extends ChangeNotifier {
       // 4. Speak the response (only speak if done or has something to say)
       if (speakText.isNotEmpty) {
         _setState(AgentState.speaking);
-        _statusMessage = '🔊 Speaking...';
+        _statusMessage = _tr('🔊 말하는 중...', '🔊 Speaking...');
         notifyListeners();
 
         final ttsText = _trimForTts(speakText);
@@ -477,13 +593,16 @@ class AgentController extends ChangeNotifier {
     // Handle cancellation
     if (_cancelRequested) {
       _cancelRequested = false;
-      _addConversation('🛑 Stopped by user.', false);
+      _addConversation(_tr('🛑 사용자가 중지했습니다.', '🛑 Stopped by user.'), false);
       return;
     }
 
     if (step >= _maxStepsPerCommand) {
       _addConversation(
-        '⚠️ Reached maximum steps ($_maxStepsPerCommand). Stopping.',
+        _tr(
+          '⚠️ 최대 단계($_maxStepsPerCommand)에 도달해 중지합니다.',
+          '⚠️ Reached maximum steps ($_maxStepsPerCommand). Stopping.',
+        ),
         false,
       );
     }
@@ -728,8 +847,12 @@ class AgentController extends ChangeNotifier {
       final hasAccessibility = await _screenCapture.isAccessibilityEnabled();
       if (!hasAccessibility) {
         _addConversation(
-          '⚠️ Cannot execute "${action.type}" — accessibility service not enabled. '
-          'Please enable it in Settings → Accessibility → Lucy.',
+          _tr(
+            '⚠️ "${action.type}" 동작을 실행할 수 없습니다 — 접근성 서비스가 꺼져 있습니다. '
+                '설정 → 접근성 → Lucy KR에서 켜 주세요.',
+            '⚠️ Cannot execute "${action.type}" — accessibility service not enabled. '
+                'Please enable it in Settings → Accessibility → Lucy.',
+          ),
           false,
         );
         return beforeSnapshot;

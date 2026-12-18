@@ -303,10 +303,10 @@ class ScreenCaptureService : Service() {
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Screen Capture",
+            "화면 캡처",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Notification for screen capture service"
+            description = "화면 캡처 서비스 알림"
         }
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(channel)
@@ -314,8 +314,8 @@ class ScreenCaptureService : Service() {
 
     private fun createNotification(): Notification {
         return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("Lucy")
-            .setContentText("Capturing screen for analysis...")
+            .setContentTitle("Lucy KR")
+            .setContentText("분석을 위해 화면을 캡처하는 중...")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .build()
     }

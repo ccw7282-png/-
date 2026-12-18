@@ -17,9 +17,13 @@ class _HomeScreenState extends State<HomeScreen>
   late Animation<double> _pulseAnimation;
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _apiKeyController = TextEditingController();
+  final TextEditingController _commandController = TextEditingController();
 
   bool _isAccessibilityEnabled = false;
   bool _isCheckingAccessibility = true;
+
+  bool get _isKo => widget.controller.currentLang == 'ko';
+  String _tr(String ko, String en) => _isKo ? ko : en;
 
   @override
   void initState() {
@@ -106,6 +110,7 @@ class _HomeScreenState extends State<HomeScreen>
     _pulseController.dispose();
     _scrollController.dispose();
     _apiKeyController.dispose();
+    _commandController.dispose();
     widget.controller.removeListener(_onControllerUpdate);
     super.dispose();
   }
@@ -125,7 +130,7 @@ class _HomeScreenState extends State<HomeScreen>
       return Scaffold(
         backgroundColor: colorScheme.surface,
         appBar: AppBar(
-          title: const Text('Access Required'),
+          title: Text(_tr('권한 필요', 'Access Required')),
           backgroundColor: colorScheme.surface,
           elevation: 0,
         ),
@@ -142,7 +147,7 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
                 const SizedBox(height: 24),
                 Text(
-                  'Accessibility Required',
+                  _tr('접근성 서비스가 필요합니다', 'Accessibility Required'),
                   style: TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
@@ -152,8 +157,12 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  'To use this app, you must enable the Lucy accessibility service.\n\n'
-                  'Go to Settings → Accessibility → Lucy → Enable',
+                  _tr(
+                    '이 앱을 사용하려면 Lucy KR 접근성 서비스를 켜야 합니다.\n\n'
+                        '설정 → 접근성 → Lucy KR → 사용 켜기',
+                    'To use this app, you must enable the Lucy accessibility service.\n\n'
+                        'Go to Settings → Accessibility → Lucy → Enable',
+                  ),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 16,
@@ -166,7 +175,7 @@ class _HomeScreenState extends State<HomeScreen>
                   onPressed: () => widget.controller.screenCapture
                       .openAccessibilitySettings(),
                   icon: const Icon(Icons.settings),
-                  label: const Text('Open Settings'),
+                  label: Text(_tr('설정 열기', 'Open Settings')),
                   style: FilledButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 32,
@@ -206,7 +215,7 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ),
             const SizedBox(width: 12),
-            const Text('Lucy'),
+            const Text('Lucy KR'),
           ],
         ),
         backgroundColor: colorScheme.surface,
@@ -215,13 +224,13 @@ class _HomeScreenState extends State<HomeScreen>
           _buildLanguageToggle(),
           IconButton(
             icon: const Icon(Icons.key),
-            tooltip: 'API Key',
+            tooltip: _tr('Gemini API 키', 'API Key'),
             onPressed: () => _showApiKeyDialog(context),
           ),
           if (widget.controller.conversation.isNotEmpty)
             IconButton(
               icon: const Icon(Icons.delete_outline),
-              tooltip: 'Clear conversation',
+              tooltip: _tr('대화 지우기', 'Clear conversation'),
               onPressed: () => widget.controller.clearConversation(),
             ),
         ],
@@ -242,7 +251,7 @@ class _HomeScreenState extends State<HomeScreen>
           if (widget.controller.currentTranscript?.isNotEmpty == true)
             _buildTranscriptBar(colorScheme),
 
-          // Bottom bar with mic button
+          // Bottom bar with text input and mic button
           _buildBottomBar(colorScheme),
         ],
       ),
@@ -279,7 +288,7 @@ class _HomeScreenState extends State<HomeScreen>
               onPressed: () => _showApiKeyDialog(context),
               icon: Icon(Icons.warning_amber, size: 16, color: Colors.amber),
               label: Text(
-                'Set API Key',
+                _tr('API 키 설정', 'Set API Key'),
                 style: TextStyle(color: Colors.amber, fontSize: 12),
               ),
             ),
@@ -365,7 +374,7 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  isUser ? 'You' : 'Lucy',
+                  isUser ? _tr('나', 'You') : 'Lucy',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
@@ -456,7 +465,6 @@ class _HomeScreenState extends State<HomeScreen>
 
   Widget _buildBottomBar(ColorScheme colorScheme) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
       decoration: BoxDecoration(
         color: colorScheme.surface,
         border: Border(
@@ -464,69 +472,130 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       ),
       child: SafeArea(
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // Left area: Screenshot button
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: widget.controller.isActive
-                    ? IconButton(
-                        onPressed: _manualCapture,
-                        icon: const Icon(Icons.camera_alt_outlined),
-                        tooltip: 'Capture screen now',
-                      )
-                    : const SizedBox.shrink(),
-              ),
-            ),
-
-            // Main mic button
-            ScaleTransition(
-              scale: widget.controller.state == AgentState.listening
-                  ? _pulseAnimation
-                  : const AlwaysStoppedAnimation(1.0),
-              child: GestureDetector(
-                onTap: () => widget.controller.toggleAgent(),
-                child: Container(
-                  width: 72,
-                  height: 72,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: widget.controller.isActive
-                          ? [Colors.redAccent, Colors.red[700]!]
-                          : [colorScheme.primary, colorScheme.tertiary],
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color:
-                            (widget.controller.isActive
-                                    ? Colors.redAccent
-                                    : colorScheme.primary)
-                                .withOpacity(0.4),
-                        blurRadius: 16,
-                        spreadRadius: 2,
+            // Typed command input (silent alternative to the microphone)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 12, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _commandController,
+                      minLines: 1,
+                      maxLines: 4,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _submitTextCommand(),
+                      decoration: InputDecoration(
+                        hintText: _tr(
+                          '명령어 입력 (예: 카카오톡 열어줘)',
+                          'Type a command',
+                        ),
+                        prefixIcon: const Icon(Icons.keyboard, size: 20),
+                        isDense: true,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
                       ),
-                    ],
+                    ),
                   ),
-                  child: Icon(
-                    widget.controller.isActive ? Icons.stop : Icons.mic,
-                    color: Colors.white,
-                    size: 32,
+                  const SizedBox(width: 8),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _commandController,
+                    builder: (context, value, _) {
+                      final canSend = value.text.trim().isNotEmpty;
+                      return IconButton.filled(
+                        onPressed: canSend ? _submitTextCommand : null,
+                        icon: const Icon(Icons.send),
+                        tooltip: _tr('명령 보내기', 'Send command'),
+                      );
+                    },
                   ),
-                ),
+                ],
               ),
             ),
 
-            // Right area: spacer for layout balance
-            const Expanded(child: SizedBox.shrink()),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  // Left area: Screenshot button
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: widget.controller.isActive
+                          ? IconButton(
+                              onPressed: _manualCapture,
+                              icon: const Icon(Icons.camera_alt_outlined),
+                              tooltip: _tr('지금 화면 캡처', 'Capture screen now'),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ),
+
+                  // Main mic button
+                  ScaleTransition(
+                    scale: widget.controller.state == AgentState.listening
+                        ? _pulseAnimation
+                        : const AlwaysStoppedAnimation(1.0),
+                    child: GestureDetector(
+                      onTap: () => widget.controller.toggleAgent(),
+                      child: Container(
+                        width: 72,
+                        height: 72,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: widget.controller.isActive
+                                ? [Colors.redAccent, Colors.red[700]!]
+                                : [colorScheme.primary, colorScheme.tertiary],
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color:
+                                  (widget.controller.isActive
+                                          ? Colors.redAccent
+                                          : colorScheme.primary)
+                                      .withOpacity(0.4),
+                              blurRadius: 16,
+                              spreadRadius: 2,
+                            ),
+                          ],
+                        ),
+                        child: Icon(
+                          widget.controller.isActive ? Icons.stop : Icons.mic,
+                          color: Colors.white,
+                          size: 32,
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Right area: spacer for layout balance
+                  const Expanded(child: SizedBox.shrink()),
+                ],
+              ),
+            ),
           ],
         ),
       ),
     );
+  }
+
+  void _submitTextCommand() {
+    final text = _commandController.text.trim();
+    if (text.isEmpty) return;
+    _commandController.clear();
+    widget.controller.submitTextCommand(text);
   }
 
   IconData _getStateIcon() {
@@ -568,6 +637,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   static const Map<String, String> _langBadges = {
+    'ko': 'KO',
     'en': 'EN',
     'ja': 'JA',
     'ar': 'AR',
@@ -576,10 +646,11 @@ class _HomeScreenState extends State<HomeScreen>
   Widget _buildLanguageToggle() {
     final current = widget.controller.currentLang;
     return PopupMenuButton<String>(
-      tooltip: 'Input / reply language',
+      tooltip: _tr('입력 / 응답 언어', 'Input / reply language'),
       initialValue: current,
       onSelected: (lang) => widget.controller.setLanguage(lang),
       itemBuilder: (_) => const [
+        PopupMenuItem(value: 'ko', child: Text('한국어')),
         PopupMenuItem(value: 'en', child: Text('English')),
         PopupMenuItem(value: 'ja', child: Text('日本語')),
         PopupMenuItem(value: 'ar', child: Text('العربية')),
@@ -592,7 +663,7 @@ class _HomeScreenState extends State<HomeScreen>
             const Icon(Icons.language, size: 18),
             const SizedBox(width: 4),
             Text(
-              _langBadges[current] ?? 'EN',
+              _langBadges[current] ?? 'KO',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
             ),
           ],
@@ -605,13 +676,16 @@ class _HomeScreenState extends State<HomeScreen>
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Gemini API Key'),
+        title: Text(_tr('Gemini API 키', 'Gemini API Key')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              'Enter your Google Gemini API key to enable real AI vision analysis.',
-              style: TextStyle(fontSize: 13),
+            Text(
+              _tr(
+                '실제 AI 화면 분석을 사용하려면 Google Gemini API 키를 입력하세요.',
+                'Enter your Google Gemini API key to enable real AI vision analysis.',
+              ),
+              style: const TextStyle(fontSize: 13),
             ),
             const SizedBox(height: 16),
             TextField(
@@ -628,7 +702,7 @@ class _HomeScreenState extends State<HomeScreen>
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+            child: Text(_tr('취소', 'Cancel')),
           ),
           FilledButton(
             onPressed: () {
@@ -638,7 +712,7 @@ class _HomeScreenState extends State<HomeScreen>
               }
               Navigator.pop(ctx);
             },
-            child: const Text('Save'),
+            child: Text(_tr('저장', 'Save')),
           ),
         ],
       ),
@@ -648,9 +722,9 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _manualCapture() async {
     final captured = await widget.controller.capturePreview();
     if (captured && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Screenshot captured')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_tr('화면을 캡처했습니다', 'Screenshot captured'))),
+      );
     }
   }
 }

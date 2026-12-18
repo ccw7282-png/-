@@ -36,8 +36,9 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.poc.screen_aware_ai"
+        // Korean fork: unique application ID so it installs alongside the
+        // upstream Lucy build without a signature conflict.
+        applicationId = "com.lucy.kr"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

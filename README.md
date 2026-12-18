@@ -2,6 +2,12 @@
 
 # 🔮 Lucy
 
+> 🇰🇷 **Lucy KR (한국어판)** — 이 저장소는 [alzin/lucy-screen-agent](https://github.com/alzin/lucy-screen-agent)의 한국어판 포크입니다.
+> 기본 언어가 한국어(ko-KR)로 설정되어 있고, 하단 텍스트 입력창으로 조용히 명령을 입력할 수 있습니다.
+> 앱 이름은 `Lucy KR`, 앱 ID는 `com.lucy.kr`이라 원본 Lucy와 별도로 설치됩니다.
+>
+> **다운로드:** [lucy-kr-arm64-v8a.apk](https://github.com/ccw7282-png/-/releases/latest/download/lucy-kr-arm64-v8a.apk) · [lucy-kr-universal.apk](https://github.com/ccw7282-png/-/releases/latest/download/lucy-kr-universal.apk)
+
 ### Your screen-aware AI companion for Android
 
 **Lucy sees your screen, understands what's on it, and taps, types and swipes for you — all from a voice command.**

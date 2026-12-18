@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
 
     <application
-        android:label="Lucy"
+        android:label="Lucy KR"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

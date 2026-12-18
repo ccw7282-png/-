@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -58,8 +59,8 @@ void main() {
     await tester.pumpWidget(const LucyApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Accessibility Required'), findsOneWidget);
-    expect(find.text('Open Settings'), findsOneWidget);
+    expect(find.text('접근성 서비스가 필요합니다'), findsOneWidget);
+    expect(find.text('설정 열기'), findsOneWidget);
   });
 
   testWidgets('shows the main screen when accessibility is enabled', (
@@ -70,7 +71,20 @@ void main() {
     await tester.pumpWidget(const LucyApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Lucy'), findsOneWidget);
-    expect(find.text('Accessibility Required'), findsNothing);
+    expect(find.text('Lucy KR'), findsOneWidget);
+    expect(find.text('접근성 서비스가 필요합니다'), findsNothing);
+  });
+
+  testWidgets('shows the Korean text command input bar by default', (
+    tester,
+  ) async {
+    _mockScreenChannel(accessibilityEnabled: true);
+
+    await tester.pumpWidget(const LucyApp());
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('명령어 입력 (예: 카카오톡 열어줘)'), findsOneWidget);
+    expect(find.text('KO'), findsOneWidget);
   });
 }

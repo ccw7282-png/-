@@ -10,9 +10,10 @@ class VoiceService {
   bool _isListening = false;
   bool _isSpeaking = false;
   bool _errorOccurred = false;
-  String _currentTtsLanguage = 'en-US';
+  String _currentTtsLanguage = 'ko-KR';
 
   static const Map<String, String> _langToTtsLocale = {
+    'ko': 'ko-KR',
     'en': 'en-US',
     'ja': 'ja-JP',
     'ar': 'ar-SA',
@@ -20,12 +21,13 @@ class VoiceService {
 
   // speech_to_text uses the same locale IDs as TTS on Android.
   static const Map<String, String> _langToSttLocale = {
+    'ko': 'ko_KR',
     'en': 'en_US',
     'ja': 'ja_JP',
     'ar': 'ar_SA',
   };
 
-  /// Resolve a short language code ("en"/"ja") to an STT locale ID.
+  /// Resolve a short language code ("ko"/"en"/"ja"/"ar") to an STT locale ID.
   /// Returns null for unknown codes so STT falls back to its default.
   static String? sttLocaleFor(String? lang) =>
       _langToSttLocale[lang?.toLowerCase()];
@@ -60,8 +62,8 @@ class VoiceService {
         },
       );
 
-      await _tts.setLanguage('en-US');
-      _currentTtsLanguage = 'en-US';
+      await _tts.setLanguage('ko-KR');
+      _currentTtsLanguage = 'ko-KR';
       await _tts.setSpeechRate(0.5);
       await _tts.setVolume(1.0);
       await _tts.setPitch(1.0);
@@ -123,7 +125,7 @@ class VoiceService {
       await stopListening();
     }
 
-    final targetLocale = _langToTtsLocale[lang?.toLowerCase()] ?? 'en-US';
+    final targetLocale = _langToTtsLocale[lang?.toLowerCase()] ?? 'ko-KR';
     if (targetLocale != _currentTtsLanguage) {
       await _tts.setLanguage(targetLocale);
       _currentTtsLanguage = targetLocale;
