@@ -1,0 +1,6 @@
+# Godot 4 캐시
+.godot/
+# 빌드 산출물
+build/
+tools/shots/
+*.log
