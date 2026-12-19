@@ -964,7 +964,7 @@ func _ready() -> void:
 	p2.dead = false
 
 	# ---------------- 26. GameData v0.3.0 정적 검증 ----------------
-	_check(GameData.VERSION == "0.4.0" and GameData.SAVE_VER == 4, "GameData VERSION 0.4.0 / SAVE_VER 4")
+	_check(GameData.VERSION == "0.4.1" and GameData.SAVE_VER == 4, "GameData VERSION 0.4.1 / SAVE_VER 4")
 	_check(GameData.RARITY_NAMES.size() == 5 and GameData.RARITY_NAMES[4] == "전설", "rarity tier adds 전설 (5 tiers)")
 	var t26_ids: Array = GameData.blueprint_all_ids()
 	_check(t26_ids.size() == 27, "27 blueprints exist (희귀·영웅·전설 x 9부위) [%d]" % t26_ids.size())
@@ -2028,6 +2028,36 @@ func _ready() -> void:
 	_check(t42_cdmg > 0 and w2.fx.items.size() >= t42_fx0 + 3, "crit hit spawns ring + big popup + extra sparks feedback")
 	t42_dm.queue_free()
 	w2.monsters.erase(t42_dm)
+
+	# ---------------- v0.4.1: 신규 K-판타지 BGM 교체 + BGM ON/OFF 토글 ----------------
+	_check(Sfx.bgm != null, "BGM player exists")
+	_check(Sfx.bgm.stream != null, "new K-fantasy BGM stream is loaded (bgm_field.mp3)")
+	_check(Sfx.bgm.stream is AudioStreamMP3, "main BGM stream is imported AudioStreamMP3")
+	_check(absf(Sfx.bgm.volume_db - (-11.0)) < 0.01, "BGM volume is set to -11.0 dB")
+	var t43_loop_ok := false
+	if Sfx.bgm.stream is AudioStreamMP3:
+		t43_loop_ok = (Sfx.bgm.stream as AudioStreamMP3).loop
+	_check(t43_loop_ok, "BGM stream loops (loop=true)")
+	_check(Sfx.music_on and Sfx.bgm.playing, "music_on defaults to true and BGM is playing")
+	var t43_br: Rect2 = main.hud._bgm_rect()
+	_check(t43_br.size.x >= 30.0 and t43_br.size.y >= 34.0, "HUD BGM toggle button rect exists")
+	_check(not t43_br.intersects(main.hud._dungeon_btn_rect()) and not t43_br.intersects(main.hud._arena_btn_rect()) and not t43_br.intersects(main.hud._sleep_btn_rect()) and not t43_br.intersects(main.hud._zone_rects()[0]) and not t43_br.intersects(main.hud._menu_rect()) and not t43_br.intersects(main.hud._preset_rects()[0]), "HUD BGM toggle does not overlap other HUD buttons")
+	Sfx.set_music_on(false)
+	_check(not Sfx.music_on and not Sfx.bgm.playing, "set_music_on(false) stops BGM and turns music_on off")
+	Sfx.set_music_on(true)
+	_check(Sfx.music_on and Sfx.bgm.playing, "set_music_on(true) resumes BGM and turns music_on on")
+	main.hud._reset_joy()
+	main.hud._press(t43_br.position + t43_br.size * 0.5, -1)
+	_check(not Sfx.music_on and not Sfx.bgm.playing, "HUD BGM toggle button turns music off")
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(not Sfx.music_on and main.hud.toasts.size() > 0, "HUD redraws with BGM toggle OFF state and toast")
+	main.hud._reset_joy()
+	main.hud._press(t43_br.position + t43_br.size * 0.5, -1)
+	_check(Sfx.music_on and Sfx.bgm.playing, "HUD BGM toggle button turns music back on")
+	main.hud.queue_redraw()
+	await get_tree().process_frame
 
 	# ---------------- 마무리 ----------------
 	_clear_save()

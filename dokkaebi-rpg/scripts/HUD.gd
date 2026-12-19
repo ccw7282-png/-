@@ -305,6 +305,10 @@ func _arena_btn_rect() -> Rect2:
 func _sleep_btn_rect() -> Rect2:
 	return Rect2(672.0, 72.0, 112.0, 42.0)
 
+## v0.4.1 — BGM ON/OFF 토글 버튼 (절전 버튼과 지역 이동 버튼 사이)
+func _bgm_rect() -> Rect2:
+	return Rect2(792.0, 72.0, 36.0, 42.0)
+
 # ---------------- 입력 ----------------
 
 func _gui_input(event: InputEvent) -> void:
@@ -368,6 +372,11 @@ func _press(pos: Vector2, id: int) -> void:
 	if _sleep_btn_rect().has_point(pos):
 		_reset_joy()
 		world.set_sleep(true)
+		return
+	if _bgm_rect().has_point(pos):
+		Sfx.set_music_on(not Sfx.music_on)
+		Sfx.play("click", -3.0)
+		toast("배경음악 켜짐" if Sfx.music_on else "배경음악 꺼짐", Ui.GOLD if Sfx.music_on else Ui.TEXT_DIM)
 		return
 	if world.in_dungeon() and dungeon_leave_rect.has_point(pos) and dungeon_leave_rect.size.x > 0.0:
 		Sfx.play("click", -3.0)
@@ -794,6 +803,12 @@ func _draw_top_buttons(p: Player) -> void:
 	var sl_on: bool = world.sleep_mode
 	Ui.panel(self, sbr, Color(0.08, 0.12, 0.24, 0.95) if sl_on else Color(0.09, 0.10, 0.14, 0.92), Color(0.55, 0.75, 1.0) if sl_on else Color(0.4, 0.46, 0.58), 9, 2 if sl_on else 1, 2)
 	Ui.ctext(self, sbr, "절전", 16, Color(0.82, 0.9, 1.0) if sl_on else Ui.TEXT, Ui.serif(), 2)
+	# BGM 토글 (v0.4.1) — 켜짐: 금색 테두리/음표 색, 꺼짐: 회색
+	var br := _bgm_rect()
+	var bgm_on: bool = Sfx.music_on
+	Ui.panel(self, br, Color(0.22, 0.16, 0.07, 0.95) if bgm_on else Color(0.10, 0.095, 0.09, 0.9), Color(0.95, 0.8, 0.42) if bgm_on else Color(0.42, 0.38, 0.34), 9, 2 if bgm_on else 1, 2)
+	Ui.ctext(self, Rect2(br.position.x, br.position.y + 2.0, br.size.x, 20.0), "BGM", 11, Color(1.0, 0.9, 0.62) if bgm_on else Color(0.6, 0.55, 0.48), Ui.sans(), 2)
+	Ui.ctext(self, Rect2(br.position.x, br.position.y + 21.0, br.size.x, 18.0), "ON" if bgm_on else "OFF", 12, Color(0.72, 0.98, 0.72) if bgm_on else Color(0.58, 0.5, 0.46), Ui.sans(), 2)
 
 func _draw_dungeon_bar() -> void:
 	if not world.in_dungeon():

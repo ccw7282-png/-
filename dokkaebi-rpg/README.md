@@ -1,11 +1,23 @@
 # 👹 도깨비전 : 여명록 (Dokkaebi Chronicle: Dawn Record)
 
-**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.4.0 (문파 전장·도술 돌파·기운 발현)**
+**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.4.1 (신규 K-판타지 BGM + BGM ON/OFF 토글)**
 
 Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.5D(K-판타지) 액션 RPG입니다.
 3D 한옥 마을·대나무숲·안개 고개·혈월 제단 위에 **2D 빌보드 스프라이트**(`Sprite3D`)로 캐릭터·요괴·보스·상자를 올린
 **2.5D 하이브리드 비주얼**과, 무직업 4계열 도술 덱·각성비기(궁극기)·안개보 회피·후판정 보스전을 구현했습니다.
 세계관·명칭·스토리·아트·사운드는 **100% 오리지널 제작물**이며 특정 상용 게임의 고유 명사·이미지를 사용하지 않습니다.
+
+### 🎵 v0.4.1 — 신규 K-판타지 BGM 교체 + HUD BGM ON/OFF 토글
+
+| 타이틀 (v0.4.1) | HUD — BGM ON (금색) | BGM OFF 토스트 |
+|---|---|---|
+| ![title041](docs/screenshots_v0.4.1/01_title_v041.png) | ![bgmon](docs/screenshots_v0.4.1/02_hud_bgm_on.png) | ![bgmoff](docs/screenshots_v0.4.1/03_hud_bgm_off_toast.png) |
+
+| BGM 다시 ON | 메뉴 헤더 (BGM OFF 상태) | |
+|---|---|---|
+| ![bgmon2](docs/screenshots_v0.4.1/04_hud_bgm_on_again.png) | ![menu](docs/screenshots_v0.4.1/05_menu_bgm_off.png) | |
+
+## v0.4.0 스크린샷 (문파 전장·도술 돌파·기운 발현)
 
 | 타이틀 (v0.4.0) | 한옥 마을 HUD (비경·전장·절전 버튼) | 문파 전장 선택 모달 |
 |---|---|---|
@@ -39,15 +51,21 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.
 |---|---|---|
 | ![deck](docs/screenshots_v0.4.0/27_menu_deck_v4.png) | ![modal](docs/screenshots_v0.4.0/25_dungeon_modal_v4.png) | ![field](docs/screenshots_v0.4.0/26_field_battle_v4.png) |
 
-> v0.1.0 스크린샷은 `docs/screenshots/`, v0.2.0 21장은 `docs/screenshots_v0.2.0/`, v0.3.0 26장은 `docs/screenshots_v0.3.0/`, v0.4.0 29장은 `docs/screenshots_v0.4.0/`에 있습니다.
+> v0.1.0 스크린샷은 `docs/screenshots/`, v0.2.0 21장은 `docs/screenshots_v0.2.0/`, v0.3.0 26장은 `docs/screenshots_v0.3.0/`, v0.4.0 29장은 `docs/screenshots_v0.4.0/`, v0.4.1 5장은 `docs/screenshots_v0.4.1/`에 있습니다.
 
 ## 📲 설치
 
-- 파일: **`dokkaebi-rpg-v0.4.0.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36, versionCode 4)
+- 파일: **`dokkaebi-rpg-v0.4.1.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36, versionCode 5)
 - 패키지명: `com.siuju.dokkaebirpg` · 앱 이름: **도깨비전: 여명록** · 가로(landscape) 전용
 - 서명: 자체 서명 릴리즈 키 (**APK Signature Scheme v2/v3** `apksigner verify` 통과)
 - 설치: APK를 폰으로 받아 탭 → *출처를 알 수 없는 앱 설치* 허용.
   Play Protect가 "보안 위험" 경고를 띄우면 **"무시하고 설치(계속)"** 를 선택하세요. (자체 서명 APK라 정상)
+
+## 🆕 v0.4.1 추가 고도화
+
+- **신규 K-판타지 인스트루멘탈 메인 BGM** (`assets/sfx/bgm_field.mp3`, 90초, MP3) — 기존 합성음 `bgm.wav` 대신 재생. Godot 4.8 임포트 `loop=true` + 런타임 루프 보장, 볼륨 **-11.0 dB**.
+- **HUD 상단 [BGM] 토글 버튼** — 절전 버튼과 지역 이동 버튼 사이의 작은 `BGM ON/OFF` 버튼으로 배경음악을 즉시 끄고 켤 수 있습니다(토스트 안내, `Sfx.set_music_on()`).
+- 상세: `docs/RELEASE_NOTES_v0.4.1.md`
 
 ## 🆕 v0.4.0 추가 고도화
 
@@ -103,6 +121,7 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.
 | **주술** | 보라 | 제어 · 번개 ([감전] [속박] [저주]) | 뇌전부 · 속박부 · 저주부 · 낙뢰 |
 | **수호** | 금색 | 회복 · 방어 | 호신부 · 회생술 · 금강파 · 정화의 빛 |
 
+- **v0.4.1**: 신규 K-판타지 메인 BGM(`bgm_field.mp3`, 90초 루프, -11 dB) 교체 + HUD [BGM ON/OFF] 토글 버튼.
 - **v0.4.0**: 도술별 6돌파·각성, 특수 도술 4종(여명의 함성·번개 연쇄·생명의 샘·월식 진격), 기운 발현·내면의 길 추가.
 - 보유 도술을 **5칸 덱**(문파 통찰 석등 Lv.5 해금 시 6칸)에 자유 조합, **프리셋 A(사냥)/B(보스)** 저장·원터치 전환. **같은 계열 3개 이상 장착 시 해당 계열 각성비기(궁극기: 천화폭렬·천풍난무·뇌제강림·금강결계)가 궁극기 슬롯에 자동 활성화**.
 - 상태이상 연계: [화상]·[감전]·[저주] 적에게 추가 피해, 궁극기 게이지(0~100%) 충전.
@@ -155,8 +174,8 @@ export LD_LIBRARY_PATH=/workspace/sysroot/usr/lib/x86_64-linux-gnu PLAYWRIGHT_BR
 python3 tools/web_shot_v3.py A && python3 tools/web_shot_v3.py B && python3 tools/web_shot_v3.py C && python3 tools/web_shot_v3.py D
 
 # 3) Android APK (릴리즈 키스토어는 저장소에 포함하지 않음)
-tools/build_apk.sh build/dokkaebi-rpg-v0.3.0.apk
-apksigner verify --verbose build/dokkaebi-rpg-v0.3.0.apk
+tools/build_apk.sh build/dokkaebi-rpg-v0.4.1.apk
+apksigner verify --verbose build/dokkaebi-rpg-v0.4.1.apk
 ```
 
 ### 자동 테스트 항목 (`tests/TestRunner.gd`, 367 checks · fails=0)
@@ -194,15 +213,15 @@ scripts/
 shaders/flash.gdshader
 assets/fonts/             Noto Sans KR / Noto Serif KR (한글 전체 음절 서브셋 내장)
 assets/img/               오리지널 AI 생성 아트(3D 배경 텍스처·스프라이트·아이콘) + 유틸 텍스처
-assets/sfx/               합성 효과음 21종 + 배경음악(BGM) wav
+assets/sfx/               합성 효과음 21종 + K-판타지 메인 BGM(bgm_field.mp3, 90초 루프) + 폴백 bgm.wav
 tests/                    헤드리스 자동 테스트 (367 checks)
 tools/                    build_apk.sh, web_shot.py(세션 A/B), web_shot_v2.py, web_shot_v3.py(세션 A~D), shot_bamboo.py
-docs/                     RELEASE_NOTES_v0.1.0~v0.3.0.md, RESEARCH_NOTES.md, screenshots/ · screenshots_v0.2.0/ · screenshots_v0.3.0/
+docs/                     RELEASE_NOTES_v0.1.0~v0.4.1.md, RESEARCH_NOTES.md, screenshots/ · screenshots_v0.2.0/ · screenshots_v0.3.0/ · screenshots_v0.4.0/ · screenshots_v0.4.1/
 ```
 
 ## ⚖️ 라이선스 · 크레딧
 - 게임 코드·세계관·스토리·캐릭터·아트·사운드 모두 **오리지널 제작물** (기존 상용 게임 IP와 무관).
 - 아트: `images` 생성형 이미지 도구로 제작 후 배경 제거(u2net)/리터치, 3D 환경은 프리미티브 메시 절차 구성.
-- 사운드: Python/NumPy 절차 합성.
+- 사운드: 효과음 Python/NumPy 절차 합성, 메인 BGM은 생성형 미디어 도구로 제작한 오리지널 K-판타지 인스트루멘탈.
 - 폰트: Noto Sans CJK KR / Noto Serif CJK KR (SIL Open Font License 1.1).
 - 엔진: Godot Engine 4.8 (MIT License).

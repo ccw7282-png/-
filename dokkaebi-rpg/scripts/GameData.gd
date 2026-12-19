@@ -3,7 +3,7 @@ extends RefCounted
 ## 도깨비전: 여명록 — 게임 데이터 / 밸런스 / 정의 (100% 오리지널 한국 설화 세계관)
 
 const GAME_TITLE := "도깨비전: 여명록"
-const VERSION := "0.4.0"
+const VERSION := "0.4.1"
 const IMG := "res://assets/img/"
 const SAVE_VER := 4
 
