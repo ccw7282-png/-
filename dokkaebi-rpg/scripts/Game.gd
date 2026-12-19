@@ -73,7 +73,7 @@ func _start_game(save: Dictionary) -> void:
 	if save.is_empty():
 		hud.toast("여명의 도사여, 요괴를 베고 각성비기를 깨워라! (퀘스트 패널을 탭하세요)", Ui.GOLD)
 	else:
-		hud.toast("이어하기 완료 — 【%s】" % str(GameData.ZONES[world.zone_id]["name"]), Ui.GOLD)
+		hud.toast("이어하기 완료 — ◆ %s ◆" % str(GameData.ZONES[world.zone_id]["name"]), Ui.GOLD)
 	world.save_game()
 
 func in_game() -> bool:

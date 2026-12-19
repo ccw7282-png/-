@@ -6,3 +6,4 @@ tools/shots/
 *.pyc
 __pycache__/
 *.log
+tools/shots_v2/

@@ -1,45 +1,53 @@
 # 👹 도깨비전 : 여명록 (Dokkaebi Chronicle: Dawn Record)
 
-**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.1.0 (첫 번째 APK)**
+**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.2.0 (고도화 + 모션 개선)**
 
 Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.5D(K-판타지) 액션 RPG입니다.
 3D 한옥 마을·대나무숲·안개 고개·혈월 제단 위에 **2D 빌보드 스프라이트**(`Sprite3D`)로 캐릭터·요괴·보스·상자를 올린
 **2.5D 하이브리드 비주얼**과, 무직업 4계열 도술 덱·각성비기(궁극기)·안개보 회피·후판정 보스전을 구현했습니다.
 세계관·명칭·스토리·아트·사운드는 **100% 오리지널 제작물**이며 특정 상용 게임의 고유 명사·이미지를 사용하지 않습니다.
 
-| 타이틀 | 한옥 마을 (2.5D) | 각성비기 [천화폭렬] |
+| 타이틀 (v0.2.0) | 한옥 마을 HUD (프리셋 A/B · 영단 · 물약 자동) | 도깨비 대나무숲 ◆ 배너 |
 |---|---|---|
-| ![title](docs/screenshots/01_title.png) | ![village](docs/screenshots/02_village_start.png) | ![ult](docs/screenshots/03_ult_fire.png) |
+| ![title](docs/screenshots_v0.2.0/01_title.png) | ![hud](docs/screenshots_v0.2.0/02_village_hud.png) | ![bamboo](docs/screenshots_v0.2.0/03_bamboo_banner.png) |
 
-| AUTO 자동사냥 · 타겟 링 | 시점 회전 ◀ ▶ | 숨은 보물상자 |
+| 프리셋 B 원터치 전환 | AUTO 자동사냥 (다중 프레임 모션) | TEST 패널 (3열 · 신규 지급 버튼) |
 |---|---|---|
-| ![auto](docs/screenshots/04_auto_battle_village.png) | ![rot](docs/screenshots/05_camera_rotated.png) | ![chest](docs/screenshots/06_hidden_chest.png) |
+| ![preset](docs/screenshots_v0.2.0/04_preset_b.png) | ![auto](docs/screenshots_v0.2.0/05_auto_battle_bamboo.png) | ![test](docs/screenshots_v0.2.0/06b_test_modal_actions.png) |
 
-| 스킬 덱 (시너지 각성비기) | 장비 · 부적 세트 | 요괴 도감 [화첩] |
+| 영단(요괴 구슬) 개봉 모달 | 영단 개봉 결과 연출 | 물약 자동 % · 혈월 제단 보스 |
 |---|---|---|
-| ![deck](docs/screenshots/07_menu_skill_deck.png) | ![gear](docs/screenshots/08_menu_gear_talisman.png) | ![codex](docs/screenshots/09_menu_codex.png) |
+| ![yd](docs/screenshots_v0.2.0/07_yeongdan_modal.png) | ![yd2](docs/screenshots_v0.2.0/09_yeongdan_result.png) | ![boss](docs/screenshots_v0.2.0/11_altar_boss.png) |
 
-| 외형 · 탈것 (능력치 없음) | 상점 | 도깨비 대나무숲 |
+| 스킬 덱 (프리셋 A/B · 물약 자동 %) | 장비·부적 (＋50 강화→개방→돌파→각성·분해) | 문파 (협력 수련·분신 토벌령·상점) |
 |---|---|---|
-| ![outfit](docs/screenshots/10_menu_outfit_mount.png) | ![shop](docs/screenshots/11_menu_shop.png) | ![bamboo](docs/screenshots/12_bamboo_forest.png) |
+| ![deck](docs/screenshots_v0.2.0/12_menu_deck.png) | ![gear](docs/screenshots_v0.2.0/15_menu_gear_enhanced.png) | ![guild](docs/screenshots_v0.2.0/17_menu_guild_trained.png) |
 
-| 대나무숲 AUTO 전투 | 혈월 제단 · 적혈 도깨비왕 | 보스 붉은 장판 경고 |
+| 탈것 (산군 호랑이) 탑승 | 탈것 질주 모션 (전방 기울기·발굽 먼지) | 문파 상점 교환 |
 |---|---|---|
-| ![bauto](docs/screenshots/13_bamboo_auto_battle.png) | ![altar](docs/screenshots/14_altar_boss.png) | ![tele](docs/screenshots/15_boss_telegraph_evade.png) |
+| ![mount](docs/screenshots_v0.2.0/19_menu_mount_tiger.png) | ![run](docs/screenshots_v0.2.0/20_mounted_run_right.png) | ![shop](docs/screenshots_v0.2.0/18_menu_guild_shop_buy.png) |
 
-| 개발자 TEST 패널 |
-|---|
-| ![test](docs/screenshots/16_test_modal.png) |
+> v0.1.0 스크린샷은 `docs/screenshots/`, v0.2.0 스크린샷 21장은 `docs/screenshots_v0.2.0/`에 있습니다.
 
 ## 📲 설치
 
-- 파일: **`dokkaebi-rpg-v0.1.0.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36)
+- 파일: **`dokkaebi-rpg-v0.2.0.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36, versionCode 2)
 - 패키지명: `com.siuju.dokkaebirpg` · 앱 이름: **도깨비전: 여명록** · 가로(landscape) 전용
 - 서명: 자체 서명 릴리즈 키 (**APK Signature Scheme v2/v3** `apksigner verify` 통과)
 - 설치: APK를 폰으로 받아 탭 → *출처를 알 수 없는 앱 설치* 허용.
   Play Protect가 "보안 위험" 경고를 띄우면 **"무시하고 설치(계속)"** 를 선택하세요. (자체 서명 APK라 정상)
 
-## 🎮 게임 내용 (v0.1.0)
+## 🆕 v0.2.0 추가 고도화
+
+- **장비 성장 4단계 + 분해 환급**: 실패 없는 `+50 강화`(엽전+강화석) → `개방`(+10%, 돌파석) → `돌파 3단계` → `동일 장비 2개 각성 2단계`. 장비 **분해 시 투자 재료 100% 환급**.
+- **장비 6부위 특화 스탯**: 무기 4유형(도검·지팡이·부채·활 = 치명/명중/사거리), 투구(치명), 장갑(명중), **팔찌(회피)**, **허리띠(체력 자연회복)** → 무물약 유지력 세팅.
+- **도술 프리셋 A/B 원터치 전환** (HUD 버튼 + 메뉴 편집) · **물약 자동 %** (끄기/30/50/70%, HUD 칩 + AUTO 연동).
+- **영단(하급/중급/상급) 개봉 모달**(순차 연출, 재화·도술 조각·장비·부적) · **도술 조각 3개 교환** · **구역 보물상자 n/3 + 올클리어 영구 보상**.
+- **문파(여명 문파)**: 협력 수련 석등 3종(**통찰 Lv.5 → 도술 슬롯 +1칸**), **분신 토벌령**(주간 보스 딜 기록·3단계 보상), **문파 상점**.
+- **이동·모션**: 관성 가속/감속, **8프레임 스프라이트 시트**(걷기 4 + 공격 2 + 대기 + 시전; 플레이어·탈것·요괴·NPC 전부), 발걸음 바운스·기울기·스쿼시&스트레치·먼지, 탈것 질주 바운스/발굽 먼지, 카메라 댐핑 + 진행 방향 look-ahead.
+- **수정**: 상단 지역 토스트 `【 】` 네모 깨짐 → `◆` 지원 기호로 교체. TEST 패널 3열 + 강화석/돌파석/영단/문파 공헌도 지급.
+
+## 🎮 게임 내용 (v0.1.0 기반 + v0.2.0 고도화)
 
 ### 1) 2.5D 하이브리드 비주얼 (원작 감성)
 - **3D 월드**: `Node3D` 기반 바닥 지형(구역별 텍스처 3D 평면) + **3D 한옥 기와집·기단·대문 기둥·석등·장승·벚나무·허수아비·대나무·바위·핀나무·제단·토템·화로·포탈**을 프리미티브 메시로 구성.
@@ -57,7 +65,7 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.
 | **주술** | 보라 | 제어 · 번개 ([감전] [속박] [저주]) | 뇌전부 · 속박부 · 저주부 · 낙뢰 |
 | **수호** | 금색 | 회복 · 방어 | 호신부 · 회생술 · 금강파 · 정화의 빛 |
 
-- 보유 도술을 **5칸 덱**에 자유 조합. **같은 계열 3개 이상 장착 시 해당 계열 각성비기(궁극기: 천화폭렬·천풍난무·뇌제강림·금강결계)가 궁극기 슬롯에 자동 활성화**.
+- 보유 도술을 **5칸 덱**(문파 통찰 석등 Lv.5 해금 시 6칸)에 자유 조합, **프리셋 A(사냥)/B(보스)** 저장·원터치 전환. **같은 계열 3개 이상 장착 시 해당 계열 각성비기(궁극기: 천화폭렬·천풍난무·뇌제강림·금강결계)가 궁극기 슬롯에 자동 활성화**.
 - 상태이상 연계: [화상]·[감전]·[저주] 적에게 추가 피해, 궁극기 게이지(0~100%) 충전.
 - 시작 덱 = 화력 3 + 질풍 1 + 수호 1 → **첫 화면에서 바로 각성비기 [천화폭렬] 사용 가능(게이지 100%)**.
 
@@ -104,14 +112,14 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.
 # 2) 웹 export + Playwright Chromium(WebGL2) 스크린샷 검수
 godot --headless --path . --export-release "Web" build/web/index.html
 export LD_LIBRARY_PATH=/workspace/sysroot/usr/lib/x86_64-linux-gnu PLAYWRIGHT_BROWSERS_PATH=/workspace/.pw TMPDIR=/workspace/tmpbig
-python3 tools/web_shot.py A && python3 tools/web_shot.py B
+python3 tools/web_shot_v2.py A && python3 tools/web_shot_v2.py B
 
 # 3) Android APK (릴리즈 키스토어는 저장소에 포함하지 않음)
 tools/build_apk.sh build/dokkaebi-rpg-v0.1.0.apk
 apksigner verify --verbose build/dokkaebi-rpg-v0.1.0.apk
 ```
 
-### 자동 테스트 항목 (`tests/TestRunner.gd`, 104 checks · fails=0)
+### 자동 테스트 항목 (`tests/TestRunner.gd`, 204 checks · fails=0)
 - 타이틀·새 게임 기동, 3D Camera3D/DirectionalLight3D(그림자)/WorldEnvironment/Sprite3D 빌보드/3D 메시 스테이지 확인
 - 덱 시너지 규칙(3개→각성비기, 2개→불가), 16종 도술 + 4종 각성비기 시전, 빈 슬롯 시전 불가
 - **안개보 무적 판정(후판정)**: 장판 폭발 시 무적→피해 0·회피 성공·게이지 보너스, 미회피→피해, 쿨다운 중 재사용 불가

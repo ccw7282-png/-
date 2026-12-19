@@ -45,6 +45,8 @@ var boss_skill_cd := 3.0
 var boss_pattern_i := 0
 var show_ring := false
 var pos := Vector2.ZERO
+var vel := Vector2.ZERO
+var anim_clock := 0.0
 
 # 상태이상
 var burn_t := 0.0
@@ -92,7 +94,9 @@ func setup(p_world, p_kind: String, p_level: int, p_pos: Vector2, hp_bonus: floa
 	if is_elite:
 		base_scale = 1.08
 
-	var tex: Texture2D = Ui.texture("res://assets/img/" + str(mdef["sprite"]))
+	var spr_file: String = str(mdef["sprite"])
+	var sheet_file: String = spr_file.replace(".png", "_sheet.png")
+	var tex: Texture2D = Ui.texture("res://assets/img/" + sheet_file) if ResourceLoader.exists("res://assets/img/" + sheet_file) else Ui.texture("res://assets/img/" + spr_file)
 	sprite = Sprite3D.new()
 	sprite.texture = tex
 	sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
@@ -101,6 +105,9 @@ func setup(p_world, p_kind: String, p_level: int, p_pos: Vector2, hp_bonus: floa
 	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	sprite.alpha_scissor_threshold = 0.4
 	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if tex.get_width() >= tex.get_height() * 4:
+		sprite.hframes = 8
+		sprite.frame = 6
 	var th: float = maxf(1.0, float(tex.get_height()))
 	sprite.pixel_size = height * base_scale / th
 	sprite.offset = Vector2(0, th * 0.5)
@@ -239,6 +246,7 @@ func die() -> void:
 	if not alive:
 		return
 	alive = false
+	vel = Vector2.ZERO
 	show_ring = false
 	dead_t = 0.5
 	windup = -1.0
@@ -248,6 +256,21 @@ func die() -> void:
 		hpbar.visible = false
 	if world != null:
 		world.on_monster_killed(self)
+
+func _step_move(dir: Vector2, speed: float, delta: float) -> void:
+	# 부드러운 가속(관성)
+	vel = vel.lerp(dir * speed, clampf(8.5 * delta, 0.0, 1.0))
+	pos += vel * delta
+	_clamp_pos()
+
+func _stop_move(delta: float) -> void:
+	# 부드러운 감속
+	vel = vel.lerp(Vector2.ZERO, clampf(11.0 * delta, 0.0, 1.0))
+	if vel.length() < 0.05:
+		vel = Vector2.ZERO
+	if vel != Vector2.ZERO:
+		pos += vel * delta
+		_clamp_pos()
 
 func apply_stun(t: float) -> void:
 	if is_boss:
@@ -262,7 +285,7 @@ func update(delta: float) -> void:
 		dead_t -= delta
 		var a: float = clampf(dead_t / 0.5, 0.0, 1.0)
 		sprite.modulate = Color(1, 1, 1, a)
-		sprite.rotation.z = lerpf(sprite.rotation.z, deg_to_rad(70.0 * facing), 10.0 * delta)
+		sprite.rotation.z = lerpf(sprite.rotation.z, deg_to_rad(70.0 * facing), clampf(10.0 * delta, 0.0, 1.0))
 		sprite.position.y = 0.12
 		shadow.visible = false
 		if dead_t <= 0.0:
@@ -301,6 +324,7 @@ func update(delta: float) -> void:
 		_clamp_pos()
 
 	if stun > 0.0:
+		vel = vel.lerp(Vector2.ZERO, clampf(12.0 * delta, 0.0, 1.0))
 		_update_visual(delta)
 		_apply_pos()
 		return
@@ -337,13 +361,15 @@ func update(delta: float) -> void:
 					world.spawn_telegraph(pp, 3.4 if not enraged else 3.9, 0.95, atk * 1.9, self)
 					Sfx.play("boss_roar", -4.0, 1.1)
 			elif dist > 4.2:
-				pos += to_p.normalized() * speed * delta
-				_clamp_pos()
-			elif windup < 0.0 and atk_cd <= 0.0:
-				_start_attack(atk_range)
-			elif windup >= 0.0:
-				_tick_attack(delta, atk_range, to_p)
+				_step_move(to_p.normalized(), speed, delta)
+			else:
+				_stop_move(delta)
+				if windup < 0.0 and atk_cd <= 0.0:
+					_start_attack(atk_range)
+				elif windup >= 0.0:
+					_tick_attack(delta, atk_range, to_p)
 		else:
+			_stop_move(delta)
 			_wander(delta)
 		_update_visual(delta)
 		_apply_pos()
@@ -357,10 +383,11 @@ func update(delta: float) -> void:
 		var keep: float = atk_range * (0.85 if ranged else 1.0)
 		if dist > keep:
 			var sp: float = speed * (0.55 if slow_t > 0.0 else 1.0)
-			pos += to_p.normalized() * sp * delta
-			_clamp_pos()
-		elif windup < 0.0 and atk_cd <= 0.0 and (not ranged or dist <= atk_range + 0.8):
-			_start_attack(atk_range)
+			_step_move(to_p.normalized(), sp, delta)
+		else:
+			_stop_move(delta)
+			if windup < 0.0 and atk_cd <= 0.0 and (not ranged or dist <= atk_range + 0.8):
+				_start_attack(atk_range)
 		if windup >= 0.0:
 			_tick_attack(delta, atk_range, to_p)
 		if dist > aggro_range * 1.7:
@@ -412,21 +439,43 @@ func _wander(delta: float) -> void:
 		wander_target.y = clampf(wander_target.y, pr.position.y + 0.6, pr.end.y - 0.6)
 	var d: Vector2 = wander_target - pos
 	if d.length() > 0.15:
-		pos += d.normalized() * minf(speed * 0.3, d.length() / maxf(delta, 0.001) * 0.6) * delta
-		_clamp_pos()
+		_step_move(d.normalized(), minf(speed * 0.3, d.length() / maxf(delta, 0.001) * 0.6), delta)
 		if absf(d.x) > 0.05:
 			facing = 1 if d.x > 0.0 else -1
+	else:
+		_stop_move(delta)
 
 func _update_visual(delta: float) -> void:
 	sprite.flip_h = facing < 0
+	var cur_spd: float = vel.length()
+	var spd_ratio: float = clampf(cur_spd / maxf(speed, 0.1), 0.0, 1.0)
+	var moving_now: bool = cur_spd > 0.25
+	var fsign: float = float(facing)
+	# 다중 프레임 애니메이션 (0..3 보행, 4..5 공격, 6 대기)
+	if moving_now:
+		anim_clock += delta * (4.0 + cur_spd * 1.5)
+	var fr := 6
+	var atk_phase := 0.0
+	if attack_anim > 0.0:
+		atk_phase = clampf(1.0 - attack_anim / 0.3, 0.0, 1.0)
+		fr = 4 if attack_anim > 0.14 else 5
+	elif moving_now:
+		fr = posmod(int(anim_clock), 4)
+	if sprite.hframes > 1:
+		sprite.frame = fr
 	var lunge := 0.0
 	if attack_anim > 0.0:
-		lunge = sin(clampf(attack_anim / 0.3, 0.0, 1.0) * PI) * 0.28 * facing
+		lunge = sin(clampf(attack_anim / 0.3, 0.0, 1.0) * PI) * 0.32 * fsign
 	if hurt_flash > 0.0:
 		_shake_off = randf_range(-0.1, 0.1)
 	else:
 		_shake_off = 0.0
-	sprite.position = Vector3(lunge + _shake_off, 0.0, 0.0)
+	var bounce: float = absf(sin(anim_clock * 1.1)) * 0.12 * spd_ratio if moving_now else 0.0
+	var sq: float = ((absf(sin(anim_clock * 1.1)) - 0.5) * 0.06 * spd_ratio + sin(atk_phase * PI) * 0.06) if (moving_now or attack_anim > 0.0) else 0.0
+	var tilt_t: float = 0.045 * spd_ratio * fsign + sin(atk_phase * PI) * 0.11 * fsign
+	sprite.position = Vector3(lunge + _shake_off, bounce, 0.0)
+	sprite.rotation.z = lerpf(sprite.rotation.z, -tilt_t, clampf(10.0 * delta, 0.0, 1.0))
+	sprite.scale = Vector3(1.0 + sq, 1.0 - sq, 1.0)
 	var col := Color(1, 1, 1, 1)
 	if burn_t > 0.0:
 		col = col.lerp(Color(1.35, 0.72, 0.5, 1.0), 0.55)

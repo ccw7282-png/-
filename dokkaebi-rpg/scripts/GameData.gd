@@ -3,8 +3,9 @@ extends RefCounted
 ## 도깨비전: 여명록 — 게임 데이터 / 밸런스 / 정의 (100% 오리지널 한국 설화 세계관)
 
 const GAME_TITLE := "도깨비전: 여명록"
-const VERSION := "0.1.0"
+const VERSION := "0.2.0"
 const IMG := "res://assets/img/"
+const SAVE_VER := 2
 
 const RARITY_NAMES := ["일반", "고급", "희귀", "영웅"]
 const RARITY_COLORS := [Color(0.80, 0.80, 0.78), Color(0.45, 0.88, 0.52), Color(0.42, 0.68, 1.0), Color(1.0, 0.72, 0.25)]
@@ -19,6 +20,7 @@ const FAMILIES := {
 }
 
 const DECK_SIZE := 5
+const MAX_DECK := 6
 const SYNERGY_NEED := 3
 
 const STATUS_NAMES := {"burn": "화상", "shock": "감전", "bind": "속박", "curse": "저주"}
@@ -142,6 +144,8 @@ static func deck_family_counts(deck: Array) -> Dictionary:
 ## 시작 기본 스킬: 불 3개(천화폭렬 즉시 개방) + 질풍 + 수호
 const STARTER_SKILLS := ["fireball", "fireburst", "fireblade", "rush", "heal", "thunder"]
 const STARTER_DECK := ["fireball", "fireburst", "fireblade", "rush", "heal"]
+## 프리셋 B(보스 단일) 기본 덱 — 단일 대상 도술 중심
+const DEFAULT_PRESET_B := ["fireblade", "rush", "thunder", "fireball", "heal"]
 
 # ---------------- 3D 월드 좌표 (x, z) ----------------
 const PLAY_RECT := Rect2(-13.0, -7.2, 26.0, 14.4)
@@ -239,25 +243,33 @@ const ZONES := {
 ## 숨겨진 보물상자 보상 (구역별 3개)
 const CHEST_REWARDS := {
 	"village": [
-		{"gold": 150, "skill": "whirl"},
-		{"gold": 120, "codex": 1, "hp_pot": 3},
-		{"gold": 200, "outfit": "azure"},
+		{"gold": 150, "skill": "whirl", "stones": 2, "yeongdan": "low"},
+		{"gold": 120, "codex": 1, "hp_pot": 3, "yeongdan": "low"},
+		{"gold": 200, "outfit": "azure", "stones": 3, "yeongdan": "low"},
 	],
 	"bamboo": [
-		{"gold": 220, "skill": "galedash"},
-		{"gold": 180, "talisman": "rabbit"},
-		{"gold": 260, "mount": "tiger"},
+		{"gold": 220, "skill": "galedash", "stones": 3, "yeongdan": "low"},
+		{"gold": 180, "talisman": "rabbit", "yeongdan": "low"},
+		{"gold": 260, "mount": "tiger", "stones": 4, "yeongdan": "mid"},
 	],
 	"fog": [
-		{"gold": 300, "skill": "curse"},
-		{"gold": 240, "talisman": "lotus"},
-		{"gold": 320, "codex": 1, "skill": "skylight"},
+		{"gold": 300, "skill": "curse", "stones": 4, "yeongdan": "mid"},
+		{"gold": 240, "talisman": "lotus", "break": 1, "yeongdan": "mid"},
+		{"gold": 320, "codex": 1, "skill": "skylight", "stones": 5, "yeongdan": "mid"},
 	],
 	"altar": [
-		{"gold": 450, "skill": "meteor"},
-		{"gold": 400, "outfit": "crimson"},
-		{"gold": 500, "talisman": "phoenix", "mount": "lion"},
+		{"gold": 450, "skill": "meteor", "stones": 6, "yeongdan": "mid"},
+		{"gold": 400, "outfit": "crimson", "break": 1, "yeongdan": "high"},
+		{"gold": 500, "talisman": "phoenix", "mount": "lion", "break": 2, "stones": 6, "yeongdan": "high"},
 	],
+}
+
+## 구역 올클리어(숨은 상자 3/3) 영구 보상
+const ZONE_CLEAR_BONUS := {
+	"village": {"name": "마을 수호", "desc": "최대 체력 +5% · 방어력 +5%", "hp_pct": 0.05, "def_pct": 0.05},
+	"bamboo": {"name": "대숲의 가호", "desc": "공격력 +5%", "atk_pct": 0.05},
+	"fog": {"name": "안개의 통찰", "desc": "치명타 확률 +3% · 스킬 피해 +5%", "crit": 0.03, "skill_pct": 0.05},
+	"altar": {"name": "혈월 정벌", "desc": "공격력 +6% · 궁극기 피해 +10%", "atk_pct": 0.06, "ult_pct": 0.10},
 }
 
 # ---------------- 외형 / 탈것 (능력치 없는 순수 꾸미기) ----------------
@@ -298,32 +310,84 @@ const TAL_SETS := {
 const TAL_SLOTS := 5
 
 # ---------------- 장비 ----------------
-const GEAR_SLOTS := ["weapon", "armor"]
-const GEAR_SLOT_NAMES := {"weapon": "무기", "armor": "법의"}
-const GEAR_ICONS := {"weapon": "icon_weapon.png", "armor": "icon_armor.png"}
+const GEAR_SLOTS := ["weapon", "armor", "helm", "gloves", "bracelet", "belt"]
+const GEAR_SLOT_NAMES := {"weapon": "무기", "armor": "법의", "helm": "투구", "gloves": "장갑", "bracelet": "팔찌", "belt": "허리띠"}
+const GEAR_ICONS := {"weapon": "icon_weapon.png", "armor": "icon_armor.png", "helm": "icon_helm.png", "gloves": "icon_gloves.png", "bracelet": "icon_bracelet.png", "belt": "icon_belt.png"}
+const GEAR_SLOT_SPECIALTY := {
+	"weapon": "무기 유형별 치명·명중·사거리", "armor": "방어 · 체력", "helm": "치명타 확률",
+	"gloves": "명중(방어 관통)", "bracelet": "회피(피격 무효)", "belt": "체력 자연회복",
+}
 const GEAR_NAMES := {
 	"weapon": ["무명 부적검", "푸른 기운검", "여명 참월검", "도깨비왕 멸마검"],
 	"armor": ["무명 도복", "청람 도포", "도깨비 문갑", "적월 천갑"],
+	"helm": ["무명 두건", "벼림 투구", "도깨비 철모", "신령 면갑"],
+	"gloves": ["무명 장갑", "가죽 수갑", "도깨비 철장", "신령 비수"],
+	"bracelet": ["무명 팔찌", "청옥 수환", "도깨비 염주", "신령 월환"],
+	"belt": ["무명 허리띠", "가죽 띠", "도깨비 띠", "신령 옥대"],
 }
+const WEAPON_TYPES := {
+	"sword": {"name": "도검", "desc": "방어 + 치명타", "atk_m": 1.00, "icon": "icon_weapon.png"},
+	"staff": {"name": "지팡이", "desc": "체력 + 치명타 + 긴 사거리", "atk_m": 0.92, "icon": "icon_weapon.png"},
+	"fan": {"name": "부채", "desc": "방어 + 명중", "atk_m": 0.95, "icon": "icon_weapon.png"},
+	"bow": {"name": "활", "desc": "체력 + 명중 + 긴 사거리", "atk_m": 0.95, "icon": "icon_weapon.png"},
+}
+const WEAPON_RARITY_WORD := ["무명", "벼림", "영험", "신령"]
+# ---- v0.2.0 장비 성장(실패 없는 +50 강화 → 개방 → 돌파 → 각성) ----
+const ENH_MAX := 50
+const BREAK_MAX := 3
+const AWAKEN_MAX := 2
+const ENH_PCT_PER := 0.015
+const OPEN_BONUS := 0.10
+const BREAK_PCT_PER := 0.08
+const AWAKEN_PCT_PER := 0.20
+
+# ---------------- 영단(요괴 구슬) 개봉 ----------------
+const YEONGDAN_ORDER := ["low", "mid", "high"]
+const YEONGDAN_NAMES := {"low": "하급 영단", "mid": "중급 영단", "high": "상급 영단"}
+const YEONGDAN_ICONS := {"low": "icon_yeongdan_low.png", "mid": "icon_yeongdan_mid.png", "high": "icon_yeongdan_high.png"}
+const YEONGDAN_COLORS := {"low": Color(0.42, 0.88, 0.52), "mid": Color(0.42, 0.68, 1.0), "high": Color(0.78, 0.52, 1.0)}
+const SHARD_EXCHANGE_COST := 3
+const SHARD_FALLBACK_GOLD := 400
+
+# ---------------- 문파(길드) 프로토타입 ----------------
+const GUILD_NAME := "여명 문파"
+const GUILD_LANTERNS := [
+	{"id": "power", "name": "적월 석등", "desc": "공격력 +1.5% / Lv", "max": 10, "cost_base": 10, "cost_grow": 5, "atk_pct": 0.015, "color": Color(1.0, 0.55, 0.35)},
+	{"id": "guard", "name": "수호 석등", "desc": "체력 +2% · 방어 +2% / Lv", "max": 10, "cost_base": 10, "cost_grow": 5, "hp_pct": 0.02, "def_pct": 0.02, "color": Color(0.55, 0.85, 1.0)},
+	{"id": "insight", "name": "통찰 석등", "desc": "스킬 피해 +2% / Lv · Lv.5에 도술 슬롯 +1칸", "max": 10, "cost_base": 10, "cost_grow": 5, "skill_pct": 0.02, "slot_at": 5, "color": Color(1.0, 0.85, 0.42)},
+]
+const GUILD_WEEKLY_TIERS := [
+	{"dmg": 3000.0, "name": "한 줄기 불꽃", "contrib": 25, "stones": 4, "break": 0, "yd_high": 0},
+	{"dmg": 12000.0, "name": "제단을 흔드는 검", "contrib": 55, "stones": 6, "break": 2, "yd_high": 0},
+	{"dmg": 40000.0, "name": "혈월을 가르는 자", "contrib": 120, "stones": 10, "break": 4, "yd_high": 1},
+]
+const GUILD_SHOP := [
+	{"id": "stones", "name": "강화석 5개", "desc": "장비 강화 재료", "cost": 20, "icon": "icon_stone.png"},
+	{"id": "breakstone", "name": "돌파석 1개", "desc": "개방·돌파 재료", "cost": 30, "icon": "icon_breakstone.png"},
+	{"id": "yeongdan_mid", "name": "중급 영단 1개", "desc": "개봉 시 재화·도술 조각", "cost": 25, "icon": "icon_yeongdan_mid.png"},
+	{"id": "yeongdan_high", "name": "상급 영단 1개", "desc": "고급 장비·돌파석 확률", "cost": 70, "icon": "icon_yeongdan_high.png"},
+	{"id": "shards", "name": "도술 조각 2개", "desc": "3개 모아 미보유 도술 해금", "cost": 35, "icon": "icon_shard.png"},
+	{"id": "talisman", "name": "고급 부적 봉투", "desc": "고급 확정 + 희귀 확률", "cost": 60, "icon": "tal_dokkaebi.png"},
+]
 
 # ---------------- 원터치 가이드 퀘스트 ----------------
 const QUESTS := [
 	{"title": "각성비기 발동", "type": "ult", "target": "ult", "target_name": "각성비기", "need": 1, "zone": "",
-		"desc": "우측의 각성비기 [천화폭렬]을 1회 발동", "gold": 120, "exp": 60, "hp_pot": 2, "mp_pot": 1, "items": [], "skill": ""},
+		"desc": "우측의 각성비기 [천화폭렬]을 1회 발동", "gold": 120, "exp": 60, "hp_pot": 2, "mp_pot": 1, "stones": 2, "items": [], "skill": ""},
 	{"title": "첫 승리", "type": "kill", "target": "kid", "target_name": "도깨비 새끼", "need": 3, "zone": "village",
-		"desc": "도깨비 새끼 3마리 처치", "gold": 150, "exp": 80, "hp_pot": 3, "mp_pot": 0, "items": [{"slot": "weapon", "rarity": 1, "ilvl": 3}]},
+		"desc": "도깨비 새끼 3마리 처치", "gold": 150, "exp": 80, "hp_pot": 3, "mp_pot": 0, "stones": 2, "yd": "low", "items": [{"slot": "weapon", "rarity": 1, "ilvl": 3}]},
 	{"title": "숨은 보물상자", "type": "chest", "target": "chest", "target_name": "보물상자", "need": 1, "zone": "",
-		"desc": "구역 구석의 숨겨진 보물상자 1개 열기", "gold": 100, "exp": 70, "hp_pot": 0, "mp_pot": 0, "items": []},
+		"desc": "구역 구석의 숨겨진 보물상자 1개 열기", "gold": 100, "exp": 70, "hp_pot": 0, "mp_pot": 0, "yd": "low", "items": []},
 	{"title": "대나무숲으로", "type": "kill", "target": "bamboo", "target_name": "대나무 도깨비", "need": 5, "zone": "bamboo",
-		"desc": "도깨비 대나무숲에서 대나무 도깨비 5마리 처치", "gold": 260, "exp": 180, "hp_pot": 3, "mp_pot": 2, "items": [{"slot": "armor", "rarity": 1, "ilvl": 5}]},
+		"desc": "도깨비 대나무숲에서 대나무 도깨비 5마리 처치", "gold": 260, "exp": 180, "hp_pot": 3, "mp_pot": 2, "stones": 3, "yd": "low", "items": [{"slot": "armor", "rarity": 1, "ilvl": 5}]},
 	{"title": "요괴 도감 등록", "type": "codex", "target": "codex", "target_name": "화첩", "need": 3, "zone": "bamboo",
-		"desc": "요괴 도감(화첩) 조각 누적 3개 모으기", "gold": 300, "exp": 220, "hp_pot": 0, "mp_pot": 2, "items": [], "skill": "bind"},
+		"desc": "요괴 도감(화첩) 조각 누적 3개 모으기", "gold": 300, "exp": 220, "hp_pot": 0, "mp_pot": 2, "yd": "mid", "items": [], "skill": "bind"},
 	{"title": "안개 고개 정벌", "type": "kill", "target": "wraith", "target_name": "안개 망령", "need": 4, "zone": "fog",
-		"desc": "안개 고개에서 안개 망령 4마리 처치", "gold": 420, "exp": 300, "hp_pot": 3, "mp_pot": 2, "items": [{"slot": "weapon", "rarity": 2, "ilvl": 8}]},
+		"desc": "안개 고개에서 안개 망령 4마리 처치", "gold": 420, "exp": 300, "hp_pot": 3, "mp_pot": 2, "stones": 4, "yd": "mid", "items": [{"slot": "weapon", "rarity": 2, "ilvl": 8}]},
 	{"title": "적혈 도깨비왕", "type": "kill", "target": "boss", "target_name": "적혈 도깨비왕", "need": 1, "zone": "altar",
-		"desc": "혈월 제단의 필드 보스 적혈 도깨비왕 처치", "gold": 900, "exp": 600, "hp_pot": 0, "mp_pot": 0, "items": [{"slot": "weapon", "rarity": 3, "ilvl": 10}], "talisman": "dokkaebi"},
+		"desc": "혈월 제단의 필드 보스 적혈 도깨비왕 처치", "gold": 900, "exp": 600, "hp_pot": 0, "mp_pot": 0, "stones": 6, "break": 2, "yd": "high", "items": [{"slot": "weapon", "rarity": 3, "ilvl": 10}], "talisman": "dokkaebi"},
 	{"title": "여명 수호", "type": "kill", "target": "*", "target_name": "아무 요괴", "need": 12, "zone": "", "repeat": true,
-		"desc": "아무 요괴 12마리 처치", "gold": 300, "exp": 240, "hp_pot": 2, "mp_pot": 1, "items": []},
+		"desc": "아무 요괴 12마리 처치", "gold": 300, "exp": 240, "hp_pot": 2, "mp_pot": 1, "stones": 2, "yd": "low", "items": []},
 ]
 const QUEST_MAIN_COUNT := 7
 
@@ -342,23 +406,154 @@ static func base_stats(level: int) -> Dictionary:
 		"crit": 0.08 + 0.002 * lv,
 	}
 
-static func make_gear(slot: String, rarity: int, ilvl: int) -> Dictionary:
+static func make_gear(slot: String, rarity: int, ilvl: int, weapon_type: String = "") -> Dictionary:
 	rarity = clampi(rarity, 0, 3)
 	ilvl = maxi(ilvl, 1)
 	var rv := 0.9 + randf() * 0.2
-	var it := {"kind": "gear", "slot": slot, "rarity": rarity, "ilvl": ilvl, "name": GEAR_NAMES[slot][rarity], "atk": 0, "def": 0, "hp": 0}
-	if slot == "weapon":
-		it["atk"] = int(round(([6.0, 12.0, 20.0, 32.0][rarity] + ilvl * [1.3, 1.9, 2.6, 3.4][rarity]) * rv))
-	else:
-		it["def"] = int(round(([5.0, 9.0, 14.0, 21.0][rarity] + ilvl * [0.9, 1.3, 1.9, 2.6][rarity]) * rv))
-		it["hp"] = int(round(([26.0, 48.0, 80.0, 130.0][rarity] + ilvl * [5.0, 8.0, 13.0, 19.0][rarity]) * rv))
+	var it := {"kind": "gear", "slot": slot, "rarity": rarity, "ilvl": ilvl, "name": GEAR_NAMES.get(slot, GEAR_NAMES["weapon"])[rarity],
+		"atk": 0, "def": 0, "hp": 0, "crit": 0.0, "acc": 0.0, "rng": 0.0, "eva": 0.0, "regen": 0.0,
+		"enh": 0, "opened": 0, "break_lv": 0, "awaken": 0, "inv_gold": 0, "inv_stone": 0, "inv_break": 0}
+	match slot:
+		"weapon":
+			if weapon_type == "" or not WEAPON_TYPES.has(weapon_type):
+				var wk: Array = WEAPON_TYPES.keys()
+				weapon_type = str(wk[randi() % wk.size()])
+			it["weapon_type"] = weapon_type
+			it["name"] = "%s %s" % [WEAPON_RARITY_WORD[rarity], WEAPON_TYPES[weapon_type]["name"]]
+			it["atk"] = int(round(([6.0, 12.0, 20.0, 32.0][rarity] + ilvl * [1.3, 1.9, 2.6, 3.4][rarity]) * rv * float(WEAPON_TYPES[weapon_type]["atk_m"])))
+			match weapon_type:
+				"sword":
+					it["def"] = int(round(([3.0, 5.0, 8.0, 12.0][rarity] + ilvl * [0.5, 0.8, 1.1, 1.5][rarity]) * rv))
+					it["crit"] = [0.02, 0.035, 0.05, 0.07][rarity] + ilvl * 0.0012
+				"staff":
+					it["hp"] = int(round(([36.0, 70.0, 115.0, 175.0][rarity] + ilvl * [6.0, 10.0, 14.0, 19.0][rarity]) * rv))
+					it["crit"] = [0.015, 0.028, 0.042, 0.06][rarity] + ilvl * 0.001
+					it["rng"] = 0.9 + rarity * 0.35
+				"fan":
+					it["def"] = int(round(([3.0, 5.0, 8.0, 12.0][rarity] + ilvl * [0.5, 0.8, 1.1, 1.5][rarity]) * rv))
+					it["acc"] = [6.0, 10.0, 14.0, 18.0][rarity] + ilvl * [0.6, 0.9, 1.2, 1.6][rarity]
+				"bow":
+					it["hp"] = int(round(([24.0, 46.0, 76.0, 116.0][rarity] + ilvl * [4.0, 7.0, 10.0, 13.0][rarity]) * rv))
+					it["acc"] = [8.0, 12.0, 16.0, 20.0][rarity] + ilvl * [0.8, 1.1, 1.4, 1.8][rarity]
+					it["rng"] = 1.1 + rarity * 0.4
+		"armor":
+			it["def"] = int(round(([5.0, 9.0, 14.0, 21.0][rarity] + ilvl * [0.9, 1.3, 1.9, 2.6][rarity]) * rv))
+			it["hp"] = int(round(([26.0, 48.0, 80.0, 130.0][rarity] + ilvl * [5.0, 8.0, 13.0, 19.0][rarity]) * rv))
+		"helm":
+			it["def"] = int(round(([2.0, 3.5, 5.5, 8.0][rarity] + ilvl * [0.3, 0.5, 0.7, 1.0][rarity]) * rv))
+			it["crit"] = [0.02, 0.035, 0.05, 0.07][rarity] + ilvl * 0.0012
+		"gloves":
+			it["def"] = int(round(([1.5, 2.5, 4.0, 6.0][rarity] + ilvl * [0.2, 0.35, 0.5, 0.7][rarity]) * rv))
+			it["acc"] = [6.0, 10.0, 14.0, 18.0][rarity] + ilvl * [0.6, 0.9, 1.2, 1.6][rarity]
+		"bracelet":
+			it["hp"] = int(round(([14.0, 26.0, 42.0, 68.0][rarity] + ilvl * [2.0, 3.5, 5.0, 7.0][rarity]) * rv))
+			it["eva"] = [5.0, 8.0, 11.0, 15.0][rarity] + ilvl * [0.5, 0.7, 0.9, 1.2][rarity]
+		"belt":
+			it["def"] = int(round(([2.0, 3.5, 5.5, 8.0][rarity] + ilvl * [0.3, 0.5, 0.7, 1.0][rarity]) * rv))
+			it["regen"] = [2.0, 4.0, 6.0, 9.0][rarity] + ilvl * [0.4, 0.6, 0.8, 1.1][rarity]
 	it["price"] = int(round([18.0, 48.0, 120.0, 280.0][rarity] * (1.0 + ilvl * 0.18)))
 	return it
+
+## 구세이브 장비 딕셔너리에 v0.2.0 필드 보정 (기존 장비는 투자 0으로 유지)
+static func normalize_gear(it) -> Dictionary:
+	if not (it is Dictionary) or it.is_empty():
+		return {}
+	var d: Dictionary = it
+	if str(d.get("slot", "")) == "weapon" and not WEAPON_TYPES.has(str(d.get("weapon_type", ""))):
+		d["weapon_type"] = "sword"
+	for k in ["crit", "acc", "rng", "eva", "regen"]:
+		if not d.has(k):
+			d[k] = 0.0
+	for k in ["enh", "opened", "break_lv", "awaken", "inv_gold", "inv_stone", "inv_break"]:
+		if not d.has(k):
+			d[k] = 0
+	return d
+
+static func gear_mult(it) -> float:
+	if not (it is Dictionary) or it.is_empty():
+		return 1.0
+	var m := 1.0 + ENH_PCT_PER * float(clampi(int(it.get("enh", 0)), 0, ENH_MAX))
+	if int(it.get("opened", 0)) == 1:
+		m *= 1.0 + OPEN_BONUS
+	m *= 1.0 + BREAK_PCT_PER * float(clampi(int(it.get("break_lv", 0)), 0, BREAK_MAX))
+	m *= 1.0 + AWAKEN_PCT_PER * float(clampi(int(it.get("awaken", 0)), 0, AWAKEN_MAX))
+	return m
+
+static func gear_stats(it) -> Dictionary:
+	if not (it is Dictionary) or it.is_empty():
+		return {"atk": 0, "def": 0, "hp": 0, "crit": 0.0, "acc": 0.0, "rng": 0.0, "eva": 0.0, "regen": 0.0}
+	var m: float = gear_mult(it)
+	return {
+		"atk": int(round(float(it.get("atk", 0)) * m)),
+		"def": int(round(float(it.get("def", 0)) * m)),
+		"hp": int(round(float(it.get("hp", 0)) * m)),
+		"crit": float(it.get("crit", 0.0)) * m,
+		"acc": float(it.get("acc", 0.0)) * m,
+		"rng": float(it.get("rng", 0.0)) * m,
+		"eva": float(it.get("eva", 0.0)) * m,
+		"regen": float(it.get("regen", 0.0)) * m,
+	}
 
 static func gear_power(it) -> float:
 	if it == null or not (it is Dictionary) or it.is_empty():
 		return 0.0
-	return float(it.get("atk", 0)) * 3.0 + float(it.get("def", 0)) * 2.2 + float(it.get("hp", 0)) * 0.32
+	var s: Dictionary = gear_stats(it)
+	return float(s["atk"]) * 3.0 + float(s["def"]) * 2.2 + float(s["hp"]) * 0.32 + float(s["crit"]) * 420.0 + float(s["acc"]) * 1.5 + float(s["rng"]) * 40.0 + float(s["eva"]) * 3.0 + float(s["regen"]) * 2.5
+
+# ---- v0.2.0 장비 성장 비용 / 환급 ----
+static func enh_cost(lvl: int) -> Dictionary:
+	return {"gold": int(20 + lvl * 10 + lvl * lvl * 0.3), "stone": 1 + int(lvl / 10)}
+
+static func open_cost() -> Dictionary:
+	return {"gold": 1500, "break": 3}
+
+static func break_cost(break_lv: int) -> Dictionary:
+	return {"gold": 1200 * (break_lv + 1), "break": 2 + break_lv}
+
+static func awaken_cost(awaken: int) -> Dictionary:
+	return {"gold": 4000 * (awaken + 1)}
+
+static func gear_refund(it) -> Dictionary:
+	return {"gold": int(it.get("inv_gold", 0)) + int(it.get("price", 0)), "stone": int(it.get("inv_stone", 0)), "break": int(it.get("inv_break", 0))}
+
+static func gear_tag(it) -> String:
+	if it == null or not (it is Dictionary) or it.is_empty():
+		return ""
+	var parts: Array = []
+	var enh: int = int(it.get("enh", 0))
+	if enh > 0:
+		parts.append("+%d" % enh)
+	if int(it.get("opened", 0)) == 1:
+		parts.append("개방")
+	if int(it.get("break_lv", 0)) > 0:
+		parts.append("돌파%d" % int(it.get("break_lv", 0)))
+	if int(it.get("awaken", 0)) > 0:
+		parts.append("각성%d" % int(it.get("awaken", 0)))
+	return " ".join(parts)
+
+static func gear_display_name(it) -> String:
+	var tag: String = gear_tag(it)
+	if tag == "":
+		return str(it.get("name", ""))
+	return "+%d %s" % [int(it.get("enh", 0)), str(it.get("name", ""))] if tag.begins_with("+") else "%s %s" % [str(it.get("name", "")), tag]
+
+static func gear_type_label(it) -> String:
+	var slot: String = str(it.get("slot", ""))
+	if slot == "weapon" and WEAPON_TYPES.has(str(it.get("weapon_type", ""))):
+		return str(WEAPON_TYPES[str(it["weapon_type"])]["name"])
+	return str(GEAR_SLOT_NAMES.get(slot, slot))
+
+static func gear_specialty_text(it) -> String:
+	var slot: String = str(it.get("slot", ""))
+	if slot == "weapon" and WEAPON_TYPES.has(str(it.get("weapon_type", ""))):
+		return "%s — %s" % [WEAPON_TYPES[str(it["weapon_type"])]["name"], WEAPON_TYPES[str(it["weapon_type"])]["desc"]]
+	return "%s — %s" % [GEAR_SLOT_NAMES.get(slot, slot), GEAR_SLOT_SPECIALTY.get(slot, "")]
+
+## 동일 장비(같은 부위·같은 희귀도·같은 무기 유형 = 같은 이름)인지
+static func is_duplicate_gear(a, b) -> bool:
+	if a == null or b == null or not (a is Dictionary) or not (b is Dictionary) or a.is_empty() or b.is_empty():
+		return false
+	return str(a.get("slot", "")) == str(b.get("slot", "")) and int(a.get("rarity", 0)) == int(b.get("rarity", 0)) and str(a.get("weapon_type", "")) == str(b.get("weapon_type", "")) and str(a.get("name", "")) == str(b.get("name", ""))
 
 static func roll_gear(ilvl: int, bonus: float = 0.0) -> Dictionary:
 	var slot: String = GEAR_SLOTS[randi() % GEAR_SLOTS.size()]
@@ -367,6 +562,9 @@ static func roll_gear(ilvl: int, bonus: float = 0.0) -> Dictionary:
 	if r > 0.96: rarity = 3
 	elif r > 0.82: rarity = 2
 	elif r > 0.55: rarity = 1
+	if slot == "weapon":
+		var wk: Array = WEAPON_TYPES.keys()
+		return make_gear(slot, rarity, ilvl, str(wk[randi() % wk.size()]))
 	return make_gear(slot, rarity, ilvl)
 
 static func make_talisman(set_id: String, rarity: int, ilvl: int) -> Dictionary:
@@ -398,11 +596,16 @@ static func roll_talisman(ilvl: int, bonus: float = 0.0) -> Dictionary:
 	return make_talisman(set_id, rarity, ilvl)
 
 static func gear_summary(it: Dictionary) -> String:
+	var s: Dictionary = gear_stats(it)
 	var parts: Array = []
-	if int(it.get("atk", 0)) > 0: parts.append("공격 +%d" % int(it["atk"]))
-	if int(it.get("def", 0)) > 0: parts.append("방어 +%d" % int(it["def"]))
-	if int(it.get("hp", 0)) > 0: parts.append("체력 +%d" % int(it["hp"]))
-	if float(it.get("crit", 0.0)) > 0.0: parts.append("치명 +%d%%" % int(round(float(it["crit"]) * 100.0)))
+	if int(s["atk"]) > 0: parts.append("공격 +%d" % int(s["atk"]))
+	if int(s["def"]) > 0: parts.append("방어 +%d" % int(s["def"]))
+	if int(s["hp"]) > 0: parts.append("체력 +%d" % int(s["hp"]))
+	if float(s["crit"]) > 0.0005: parts.append("치명 +%.1f%%" % (float(s["crit"]) * 100.0))
+	if float(s["acc"]) > 0.05: parts.append("명중 +%d" % int(round(float(s["acc"]))))
+	if float(s["rng"]) > 0.05: parts.append("사거리 +%.1fm" % float(s["rng"]))
+	if float(s["eva"]) > 0.05: parts.append("회피 +%d" % int(round(float(s["eva"]))))
+	if float(s["regen"]) > 0.05: parts.append("자연회복 +%.1f/초" % float(s["regen"]))
 	return "  ".join(parts)
 
 static func quest_reward_item_names(q: Dictionary) -> Array:
@@ -422,14 +625,23 @@ static func new_save() -> Dictionary:
 	for k in CODEX_ORDER:
 		codex[k] = 0
 		ck[k] = 0
+	var zc := {}
+	for z in ZONE_ORDER:
+		zc[z] = 0
+	var preset_a: Array = STARTER_DECK.duplicate()
+	var preset_b: Array = DEFAULT_PRESET_B.duplicate()
 	return {
-		"ver": 1, "level": 1, "exp": 0, "gold": 150, "hp_pot": 5, "mp_pot": 3,
+		"ver": SAVE_VER, "level": 1, "exp": 0, "gold": 150, "hp_pot": 5, "mp_pot": 3,
+		"stones": 0, "break_stones": 0, "skill_shards": 0,
+		"yeongdan": {"low": 0, "mid": 0, "high": 0},
 		"hp": -1.0, "mp": -1.0,
-		"unlocked": STARTER_SKILLS.duplicate(), "deck": STARTER_DECK.duplicate(), "ult_gauge": 100.0,
-		"equipped": {"weapon": null, "armor": null}, "gear_inv": [],
+		"unlocked": STARTER_SKILLS.duplicate(), "deck": preset_a.duplicate(), "presets": {"A": preset_a, "B": preset_b}, "active_preset": "A",
+		"potion_auto_pct": 50, "ult_gauge": 100.0,
+		"equipped": {"weapon": null, "armor": null, "helm": null, "gloves": null, "bracelet": null, "belt": null}, "gear_inv": [],
 		"talismans": [], "tal_eq": [null, null, null, null, null],
 		"outfit": "default", "mount": "none", "outfits_owned": ["default"], "mounts_owned": ["none"],
-		"codex": codex, "codex_kills": ck, "chests": chests,
+		"codex": codex, "codex_kills": ck, "chests": chests, "zone_clear": zc,
+		"guild_contrib": 0, "guild_lanterns": [0, 0, 0], "guild_weekly_dmg": 0.0, "guild_week_id": 0, "guild_weekly_claimed": false,
 		"quest_idx": 0, "quest_prog": 0, "zone": "village", "pos": [-6.0, 2.4],
 		"kills": 0, "boss_kills": 0, "evade_count": 0, "playtime": 0.0, "auto": false,
 	}

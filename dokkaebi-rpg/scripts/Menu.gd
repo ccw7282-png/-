@@ -7,12 +7,12 @@ var world: World
 var game = null
 var tab := 0
 
-const TAB_NAMES := ["스킬 덱", "장비·부적", "도감", "외형", "상점"]
+const TAB_NAMES := ["스킬 덱", "장비·부적", "도감", "외형", "상점", "문파"]
 const PANEL := Rect2(30, 24, 1220, 672)
 const DRAG_THRESHOLD := 14.0
 const TAP_MAX_MS := 520
-const VISIBLE_ROWS := 4
-const ROW_PITCH := 84.0
+const VISIBLE_ROWS := 3
+const ROW_PITCH := 92.0
 
 var tab_rects: Array = []
 var close_rect := Rect2()
@@ -26,9 +26,18 @@ var btn_sell := Rect2()
 var shop_rects: Array = []
 var outfit_rects: Array = []
 var mount_rects: Array = []
+var deck_preset_rects: Array = []
+var potion_pct_rects: Array = []
+var gear_act_rects: Dictionary = {}
+var lantern_rects: Array = []
+var guild_claim_rect := Rect2()
+var guild_shop_rects: Array = []
 var list_rect := Rect2()
 var scroll := 0
 var scroll_max := 0
+var sel_kind := "eq_gear"
+var sel_slot := "weapon"
+var sel_idx := -1
 
 var drag_active := false
 var is_scrolling := false
@@ -160,8 +169,14 @@ func _same_target(a: Dictionary, b: Dictionary) -> bool:
 		"deck_slot": return int(a.get("idx", -1)) == int(b.get("idx", -1))
 		"skill": return str(a.get("id", "")) == str(b.get("id", ""))
 		"gear_slot": return str(a.get("slot", "")) == str(b.get("slot", ""))
+		"gear_sel": return str(a.get("sub", "")) == str(b.get("sub", "")) and int(a.get("idx", -1)) == int(b.get("idx", -1)) and str(a.get("slot", "")) == str(b.get("slot", ""))
 		"tal_slot": return int(a.get("idx", -1)) == int(b.get("idx", -1))
 		"item": return int(a.get("idx", -1)) == int(b.get("idx", -1)) and str(a.get("sub", "")) == str(b.get("sub", ""))
+		"gear_act": return str(a.get("id", "")) == str(b.get("id", ""))
+		"deck_preset": return str(a.get("id", "")) == str(b.get("id", ""))
+		"potion_pct": return int(a.get("pct", -1)) == int(b.get("pct", -1))
+		"lantern": return int(a.get("idx", -1)) == int(b.get("idx", -1))
+		"guild_buy": return str(a.get("id", "")) == str(b.get("id", ""))
 		"outfit": return str(a.get("id", "")) == str(b.get("id", ""))
 		"mount": return str(a.get("id", "")) == str(b.get("id", ""))
 		"shop": return str(a.get("id", "")) == str(b.get("id", ""))
@@ -183,19 +198,28 @@ func _hit_target(pos: Vector2) -> Dictionary:
 			for r in skill_card_rects:
 				if (r["rect"] as Rect2).has_point(pos):
 					return {"kind": "skill", "id": str(r["id"])}
+			for r in deck_preset_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "deck_preset", "id": str(r["id"])}
+			for r in potion_pct_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "potion_pct", "pct": int(r["pct"])}
 		1:
 			for r in equip_slot_rects:
 				if (r["rect"] as Rect2).has_point(pos):
 					if str(r["type"]) == "tal":
 						return {"kind": "tal_slot", "idx": int(r["idx"])}
-					return {"kind": "gear_slot", "slot": str(r["slot"])}
+					return {"kind": "gear_sel", "sub": "eq", "slot": str(r["slot"]), "idx": -1}
+			for r in item_row_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "gear_sel", "sub": str(r["sub"]), "idx": int(r["idx"]), "slot": ""}
 			if btn_optimize.has_point(pos):
 				return {"kind": "optimize"}
 			if btn_sell.has_point(pos):
 				return {"kind": "sell"}
-			for r in item_row_rects:
-				if (r["rect"] as Rect2).has_point(pos):
-					return {"kind": "item", "idx": int(r["idx"]), "sub": str(r["sub"])}
+			for k in gear_act_rects.keys():
+				if (gear_act_rects[k] as Rect2).has_point(pos):
+					return {"kind": "gear_act", "id": str(k)}
 		2:
 			pass
 		3:
@@ -209,6 +233,15 @@ func _hit_target(pos: Vector2) -> Dictionary:
 			for r in shop_rects:
 				if (r["rect"] as Rect2).has_point(pos):
 					return {"kind": "shop", "id": str(r["id"])}
+		5:
+			for r in lantern_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "lantern", "idx": int(r["idx"])}
+			if guild_claim_rect.has_point(pos):
+				return {"kind": "weekly_claim"}
+			for r in guild_shop_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "guild_buy", "id": str(r["id"])}
 	return {}
 
 func _execute(t: Dictionary) -> void:
@@ -224,6 +257,23 @@ func _execute(t: Dictionary) -> void:
 			Sfx.play("click", -5.0, 1.2)
 		"skill":
 			_deck_toggle(str(t["id"]))
+		"deck_preset":
+			var pid := str(t["id"])
+			if world.switch_preset(pid):
+				if world.hud != null:
+					world.hud._refresh_textures()
+				Sfx.play("click", -3.0, 1.15 if pid == "A" else 0.88)
+				if world.hud != null:
+					world.hud.toast("편집 중인 도술 프리셋: %s (%s)" % [pid, "사냥 광역" if pid == "A" else "보스 단일"], Ui.GOLD)
+		"potion_pct":
+			world.set_potion_auto(int(t["pct"]))
+		"gear_sel":
+			sel_kind = "eq_gear" if str(t["sub"]) == "eq" else ("eq_tal" if str(t["sub"]) == "tal" else ("inv_gear" if str(t["sub"]) == "gear" else "inv_tal"))
+			sel_slot = str(t.get("slot", ""))
+			sel_idx = int(t.get("idx", -1))
+			Sfx.play("click", -5.0, 1.15)
+		"gear_act":
+			_gear_action(str(t["id"]))
 		"gear_slot":
 			world.unequip_gear(str(t["slot"]))
 		"tal_slot":
@@ -237,6 +287,12 @@ func _execute(t: Dictionary) -> void:
 			world.optimize_equip()
 		"sell":
 			world.sell_all_extra()
+		"lantern":
+			world.guild_train(int(t["idx"]))
+		"weekly_claim":
+			world.guild_claim_weekly()
+		"guild_buy":
+			world.guild_buy(str(t["id"]))
 		"outfit":
 			var oid := str(t["id"])
 			if world.player.outfits_owned.has(oid):
@@ -270,6 +326,7 @@ func _deck_toggle(id: String) -> void:
 	var p: Player = world.player
 	if not p.unlocked.has(id):
 		return
+	var slots: int = p.deck_slots()
 	if p.deck.has(id):
 		var i: int = p.deck.find(id)
 		p.deck[i] = ""
@@ -278,23 +335,26 @@ func _deck_toggle(id: String) -> void:
 			world.hud.toast("[%s] 장착 해제" % GameData.skill_name(id))
 	else:
 		var slot := -1
-		for i in GameData.DECK_SIZE:
+		for i in slots:
 			if str(p.deck[i]) == "":
 				slot = i
 				break
 		if slot < 0:
-			slot = clampi(deck_sel, 0, GameData.DECK_SIZE - 1)
+			slot = clampi(deck_sel, 0, slots - 1)
 		p.deck[slot] = id
-		deck_sel = (slot + 1) % GameData.DECK_SIZE
+		deck_sel = (slot + 1) % slots
 		Sfx.play("click", -2.0, 1.2)
 		if world.hud != null:
-			world.hud.toast("[%s] %d번 슬롯 장착!" % [GameData.skill_name(id), slot + 1], GameData.family_color(str(GameData.SKILLS[id]["fam"])))
+			world.hud.toast("[%s] %d번 슬롯 장착! (프리셋 %s)" % [GameData.skill_name(id), slot + 1, p.active_preset], GameData.family_color(str(GameData.SKILLS[id]["fam"])))
 	var fam: String = GameData.synergy_family(p.deck)
 	if fam != "":
 		if world.hud != null:
 			world.hud.toast("계열 시너지 성립! 각성비기 [%s] 자동 활성화" % GameData.ULTIMATES[fam]["name"], Ui.GOLD)
 		Sfx.play("levelup", -7.0, 1.3)
 	p.recalc()
+	p.sync_preset()
+	if world.hud != null:
+		world.hud._refresh_textures()
 	world.save_game()
 
 func _buy(id: String) -> void:
@@ -369,13 +429,13 @@ func _draw() -> void:
 	# 탭
 	tab_rects.clear()
 	for i in TAB_NAMES.size():
-		var tr := Rect2(PANEL.position.x + 120.0 + i * 150.0, PANEL.position.y + 14.0, 142.0, 44.0)
+		var tr := Rect2(PANEL.position.x + 100.0 + i * 116.0, PANEL.position.y + 14.0, 108.0, 44.0)
 		var on: bool = i == tab
 		Ui.panel(self, tr, Color(0.3, 0.2, 0.08, 0.95) if on else Color(0.13, 0.1, 0.08, 0.9), Ui.GOLD if on else Color(0.42, 0.34, 0.22), 10, 2 if on else 1, 0)
-		Ui.ctext(self, tr, TAB_NAMES[i], 20, Ui.GOLD if on else Ui.TEXT_DIM, Ui.serif() if on else Ui.sans(), 2)
+		Ui.ctext(self, tr, TAB_NAMES[i], 17, Ui.GOLD if on else Ui.TEXT_DIM, Ui.serif() if on else Ui.sans(), 2)
 		tab_rects.append({"rect": tr, "idx": i})
-	# 금화 표시
-	Ui.rtext(self, Vector2(PANEL.end.x - 96.0, PANEL.position.y + 24.0), "%s G" % Ui.fmt(p.gold), 20, Ui.GOLD, Ui.sans(), 2)
+	# 재화 표시: 금화 · 강화석 · 돌파석 · 도술 조각
+	Ui.rtext(self, Vector2(PANEL.end.x - 96.0, PANEL.position.y + 16.0), "%s G · 강화석 %d · 돌파석 %d · 조각 %d" % [Ui.fmt(p.gold), p.stones, p.break_stones, p.skill_shards], 15, Ui.GOLD, Ui.sans(), 2)
 	close_rect = Rect2(PANEL.end.x - 86.0, PANEL.position.y + 14.0, 68.0, 44.0)
 	Ui.button(self, close_rect, "닫기", {"size": 17})
 	draw_line(Vector2(PANEL.position.x + 16, PANEL.position.y + 70), Vector2(PANEL.end.x - 16, PANEL.position.y + 70), Color(0.75, 0.6, 0.3, 0.35), 1.5)
@@ -387,6 +447,12 @@ func _draw() -> void:
 	outfit_rects.clear()
 	mount_rects.clear()
 	shop_rects.clear()
+	deck_preset_rects.clear()
+	potion_pct_rects.clear()
+	gear_act_rects.clear()
+	lantern_rects.clear()
+	guild_shop_rects.clear()
+	guild_claim_rect = Rect2()
 	list_rect = Rect2()
 	scroll_max = 0
 	btn_optimize = Rect2()
@@ -397,6 +463,7 @@ func _draw() -> void:
 		2: _draw_codex(p)
 		3: _draw_outfit(p)
 		4: _draw_shop(p)
+		5: _draw_guild(p)
 
 func _clip_text(pos: Vector2, text: String, max_w: float, sz: int, color: Color) -> void:
 	var f: Font = Ui.sans()
@@ -431,24 +498,25 @@ func _tex(path: String) -> Texture2D:
 func _draw_deck(p: Player) -> void:
 	var px := PANEL.position.x + 24.0
 	var py := PANEL.position.y + 86.0
-	Ui.ltext(self, Vector2(px, py), "장착 슬롯 (5칸 · 같은 계열 3개 → 각성비기 자동 활성화)", 16, Ui.TEXT_DIM)
+	var slots: int = p.deck_slots()
+	Ui.ltext(self, Vector2(px, py), "장착 슬롯 (%d칸 · 같은 계열 3개 → 각성비기 자동 활성화)" % slots, 16, Ui.TEXT_DIM)
 	var counts: Dictionary = GameData.deck_family_counts(p.deck)
-	# 5슬롯
-	for i in GameData.DECK_SIZE:
-		var r := Rect2(px + i * 94.0, py + 26.0, 86.0, 86.0)
-		var sid := str(p.deck[i])
+	# 슬롯 (기본 5칸 + 문파 통찰 석등 Lv.5 해금 1칸)
+	for i in slots:
+		var r := Rect2(px + i * 78.0, py + 24.0, 70.0, 70.0)
+		var sid := str(p.deck[i]) if i < p.deck.size() else ""
 		var sel: bool = i == deck_sel
 		Ui.panel(self, r, Color(0.12, 0.1, 0.08, 0.95), Ui.GOLD if sel else Color(0.42, 0.34, 0.22), 12, 3 if sel else 2, 0)
 		if sid != "" and GameData.SKILLS.has(sid):
 			var sd: Dictionary = GameData.SKILLS[sid]
 			var ic: Texture2D = _tex("res://assets/img/" + str(sd["icon"]))
 			if ic != null:
-				draw_texture_rect(ic, Rect2(r.position.x + 13.0, r.position.y + 8.0, 60.0, 60.0), false)
-			draw_arc(r.position + Vector2(43, 43), 34.0, 0.0, TAU, 32, GameData.family_color(str(sd["fam"])), 3.0, true)
-			Ui.ctext(self, Rect2(r.position.x - 4.0, r.position.y + 64.0, 94.0, 18.0), str(sd["name"]), 13, Ui.TEXT, Ui.sans(), 3)
+				draw_texture_rect(ic, Rect2(r.position.x + 12.0, r.position.y + 7.0, 46.0, 46.0), false)
+			draw_arc(r.position + Vector2(35, 30), 27.0, 0.0, TAU, 32, GameData.family_color(str(sd["fam"])), 3.0, true)
+			Ui.ctext(self, Rect2(r.position.x - 5.0, r.position.y + 50.0, 80.0, 16.0), str(sd["name"]), 11, Ui.TEXT, Ui.sans(), 2)
 		else:
-			Ui.ctext(self, r, "+ 비움", 18, Color(0.55, 0.5, 0.42))
-		Ui.ctext(self, Rect2(r.position.x, r.position.y + 92.0, 86.0, 16.0), "%d번" % (i + 1), 13, Ui.GOLD if sel else Ui.TEXT_DIM)
+			Ui.ctext(self, r, "+ 비움", 15, Color(0.55, 0.5, 0.42))
+		Ui.ctext(self, Rect2(r.position.x, r.position.y + 72.0, 70.0, 14.0), "%d번" % (i + 1), 12, Ui.GOLD if sel else Ui.TEXT_DIM, Ui.sans(), 1)
 		deck_slot_rects.append({"rect": r, "idx": i})
 	# 계열 현황
 	var fam_y := py + 146.0
@@ -496,8 +564,28 @@ func _draw_deck(p: Player) -> void:
 	# 보유 도술 목록
 	var lx := px + 492.0
 	var ly := py
-	Ui.ltext(self, Vector2(lx, ly), "보유 도술 (%d종) — 탭하여 장착/해제 · 드래그하여 스크롤" % p.unlocked.size(), 16, Ui.TEXT_DIM)
-	var list_r := Rect2(lx, ly + 26.0, PANEL.end.x - lx - 20.0, 540.0)
+	# 프리셋 A/B + 물약 자동 % 설정
+	Ui.ltext(self, Vector2(lx, ly + 4.0), "프리셋", 14, Ui.TEXT_DIM)
+	var prx := lx + 48.0
+	for pk in ["A", "B"]:
+		var pr := Rect2(prx, ly, 104.0, 36.0)
+		var on: bool = p.active_preset == pk
+		Ui.panel(self, pr, Color(0.34, 0.22, 0.08, 0.95) if on else Color(0.11, 0.09, 0.075, 0.9), Ui.GOLD if on else Color(0.42, 0.34, 0.22), 9, 2 if on else 1, 0)
+		Ui.ctext(self, pr, "%s %s" % [pk, "사냥" if pk == "A" else "보스"], 15, Ui.GOLD if on else Ui.TEXT_DIM, Ui.sans(), 2)
+		deck_preset_rects.append({"rect": pr, "id": pk})
+		prx += 108.0
+	Ui.ltext(self, Vector2(prx + 6.0, ly + 8.0), "물약 자동", 14, Ui.TEXT_DIM)
+	prx += 68.0
+	for pct in [0, 30, 50, 70]:
+		var pr2 := Rect2(prx, ly, 45.0, 36.0)
+		var on2: bool = p.potion_auto_pct == pct
+		Ui.panel(self, pr2, Color(0.30, 0.10, 0.09, 0.95) if on2 else Color(0.11, 0.09, 0.075, 0.9), Color(0.95, 0.5, 0.45) if on2 else Color(0.42, 0.34, 0.22), 8, 2 if on2 else 1, 0)
+		Ui.ctext(self, pr2, "끄기" if pct == 0 else "%d%%" % pct, 13, Ui.TEXT if on2 else Ui.TEXT_DIM, Ui.sans(), 1)
+		potion_pct_rects.append({"rect": pr2, "pct": pct})
+		prx += 48.0
+	ly += 46.0
+	Ui.ltext(self, Vector2(lx, ly), "보유 도술 (%d종) — 탭하여 장착/해제 · 드래그하여 스크롤" % p.unlocked.size(), 15, Ui.TEXT_DIM)
+	var list_r := Rect2(lx, ly + 24.0, PANEL.end.x - lx - 20.0, 496.0)
 	list_rect = list_r
 	# 정렬: 계열 순서 → 정의 순서
 	var order: Array = []
@@ -510,7 +598,7 @@ func _draw_deck(p: Player) -> void:
 	var card_h := 74.0
 	var pitch := 82.0
 	var rows: int = int(ceil(float(order.size()) / float(cols)))
-	scroll_max = maxi(0, rows - 6)
+	scroll_max = maxi(0, rows - 5)
 	scroll = clampi(scroll, 0, scroll_max)
 	draw_rect(list_r, Color(0.045, 0.038, 0.032, 0.55))
 	for ci in order.size():
@@ -518,7 +606,7 @@ func _draw_deck(p: Player) -> void:
 		var row: int = int(ci / 2.0)
 		var col_i: int = ci % 2
 		var vi: int = row - scroll
-		if vi < 0 or vi >= 6:
+		if vi < 0 or vi >= 5:
 			continue
 		var cr := Rect2(list_r.position.x + col_i * (card_w + 10.0) + 2.0, list_r.position.y + 4.0 + vi * pitch, card_w - 4.0, card_h)
 		var sd2: Dictionary = GameData.SKILLS[sid2]
@@ -537,7 +625,7 @@ func _draw_deck(p: Player) -> void:
 	if scroll_max > 0:
 		var sb := Rect2(list_r.end.x + 4.0, list_r.position.y + 4.0, 6.0, list_r.size.y - 8.0)
 		draw_rect(sb, Color(0.12, 0.1, 0.08, 0.8))
-		var frac: float = 6.0 / float(maxi(rows, 1))
+		var frac: float = 5.0 / float(maxi(rows, 1))
 		var th: float = maxf(30.0, sb.size.y * frac)
 		var ty: float = sb.position.y + (sb.size.y - th) * (float(scroll) / float(maxi(scroll_max, 1)))
 		draw_rect(Rect2(sb.position.x, ty, 6.0, th), Ui.GOLD_DIM)
@@ -545,85 +633,288 @@ func _draw_deck(p: Player) -> void:
 func _ltexts(pos: Vector2, text: String, sz: int, color: Color) -> void:
 	Ui.ltext(self, pos, text, sz, color, Ui.sans(), 2)
 
+func _selected_item(p: Player):
+	match sel_kind:
+		"eq_gear":
+			return p.equipped.get(sel_slot, null)
+		"eq_tal":
+			if sel_idx >= 0 and sel_idx < GameData.TAL_SLOTS:
+				return p.tal_eq[sel_idx]
+		"inv_gear":
+			if sel_idx >= 0 and sel_idx < p.gear_inv.size():
+				return p.gear_inv[sel_idx]
+		"inv_tal":
+			if sel_idx >= 0 and sel_idx < p.talismans.size():
+				return p.talismans[sel_idx]
+	return null
+
+func _select_default(p: Player) -> void:
+	for sl in GameData.GEAR_SLOTS:
+		if p.equipped.get(sl, null) != null:
+			sel_kind = "eq_gear"
+			sel_slot = str(sl)
+			sel_idx = -1
+			return
+	if p.gear_inv.size() > 0:
+		sel_kind = "inv_gear"
+		sel_idx = 0
+		sel_slot = ""
+		return
+	if p.talismans.size() > 0:
+		sel_kind = "inv_tal"
+		sel_idx = 0
+		sel_slot = ""
+		return
+	sel_kind = "eq_gear"
+	sel_slot = "weapon"
+	sel_idx = -1
+
+func _ensure_selection(p: Player) -> void:
+	var it = _selected_item(p)
+	if it == null or not (it is Dictionary) or (it as Dictionary).is_empty():
+		_select_default(p)
+
+func _tal_summary(t: Dictionary) -> String:
+	var parts: Array = []
+	if int(t.get("atk", 0)) > 0: parts.append("공격 +%d" % int(t["atk"]))
+	if int(t.get("def", 0)) > 0: parts.append("방어 +%d" % int(t["def"]))
+	if int(t.get("hp", 0)) > 0: parts.append("체력 +%d" % int(t["hp"]))
+	if float(t.get("crit", 0.0)) > 0.0: parts.append("치명 +%d%%" % int(round(float(t["crit"]) * 100.0)))
+	return "  ".join(parts)
+
+func _gear_action(id: String) -> void:
+	var p: Player = world.player
+	var it = _selected_item(p)
+	if it == null or not (it is Dictionary) or (it as Dictionary).is_empty():
+		return
+	match id:
+		"equip":
+			if sel_kind == "inv_gear":
+				var slot: String = str(it["slot"])
+				world.equip_gear_from_inv(sel_idx)
+				sel_kind = "eq_gear"
+				sel_slot = slot
+				sel_idx = -1
+			elif sel_kind == "eq_gear":
+				var had: bool = p.equipped.get(sel_slot, null) != null
+				world.unequip_gear(sel_slot)
+				if had and p.gear_inv.size() > 0:
+					sel_kind = "inv_gear"
+					sel_idx = p.gear_inv.size() - 1
+					sel_slot = ""
+				else:
+					_select_default(p)
+			elif sel_kind == "inv_tal":
+				world.equip_talisman_from_inv(sel_idx)
+				_select_default(p)
+			elif sel_kind == "eq_tal":
+				world.unequip_talisman(sel_idx)
+				_select_default(p)
+			world.save_game()
+		"enhance":
+			world.enhance_gear(it)
+		"open":
+			world.open_gear(it)
+		"breakthrough":
+			world.breakthrough_gear(it)
+		"awaken":
+			if world.awaken_gear(it) and sel_kind == "inv_gear":
+				for i in p.gear_inv.size():
+					if is_same(p.gear_inv[i], it):
+						sel_idx = i
+						break
+				_ensure_selection(p)
+		"dismantle":
+			if world.dismantle_gear(it):
+				_select_default(p)
+
+func _draw_gear_btn(rect: Rect2, title: String, sub: String, on: bool, primary: bool = false) -> void:
+	var bg: Color = Color(0.58, 0.13, 0.10, 0.96) if (on and primary) else (Color(0.14, 0.11, 0.09, 0.95) if on else Color(0.1, 0.09, 0.08, 0.8))
+	var bd: Color = Ui.GOLD if on else Color(0.32, 0.29, 0.25)
+	Ui.panel(self, rect, bg, bd, 10, 2, 2)
+	Ui.ctext(self, Rect2(rect.position.x, rect.position.y + 4.0, rect.size.x, 22.0), title, 15, Ui.GOLD if (on and primary) else (Ui.TEXT if on else Color(0.5, 0.47, 0.43)), Ui.serif(), 1)
+	Ui.ctext(self, Rect2(rect.position.x, rect.position.y + 25.0, rect.size.x, 18.0), sub, 11, Color(0.9, 0.82, 0.66) if on else Color(0.45, 0.42, 0.38), Ui.sans(), 1)
+
 func _draw_gear(p: Player) -> void:
 	var px := PANEL.position.x + 24.0
-	var py := PANEL.position.y + 86.0
-	Ui.ltext(self, Vector2(px, py), "장착 중 — 탭하여 해제", 16, Ui.TEXT_DIM)
-	# 장비 2 + 부적 5 슬롯
+	var py := PANEL.position.y + 80.0
+	_ensure_selection(p)
+	Ui.ltext(self, Vector2(px, py), "장착 중 — 부위/목록을 탭해 선택 → 강화·개방·돌파·각성·분해 (수치는 최종 적용값)", 14, Ui.TEXT_DIM)
+	btn_optimize = Rect2(PANEL.end.x - 28.0 - 150.0 - 8.0 - 150.0, py - 2.0, 150.0, 32.0)
+	Ui.button(self, btn_optimize, "최적 장착", {"size": 16, "primary": true})
+	btn_sell = Rect2(PANEL.end.x - 28.0 - 150.0, py - 2.0, 150.0, 32.0)
+	Ui.button(self, btn_sell, "일괄 판매", {"size": 16})
+	# ---- 장착 슬롯: 장비 6부위 + 부적 5칸 ----
+	var eq_y := py + 38.0
 	for i in GameData.GEAR_SLOTS.size():
 		var slot: String = GameData.GEAR_SLOTS[i]
-		var r := Rect2(px + i * 100.0, py + 26.0, 92.0, 92.0)
-		var it = p.equipped.get(slot, null)
-		Ui.panel(self, r, Color(0.12, 0.1, 0.08, 0.95), Ui.GOLD_DIM, 12, 2, 0)
+		var r := Rect2(px + i * 86.0, eq_y, 80.0, 80.0)
+		var it_e = p.equipped.get(slot, null)
+		var on: bool = sel_kind == "eq_gear" and sel_slot == slot
+		Ui.panel(self, r, Color(0.14, 0.115, 0.09, 0.96) if on else Color(0.12, 0.1, 0.08, 0.95), Ui.GOLD if on else Color(0.45, 0.37, 0.24), 12, 3 if on else 2, 0)
 		var ic: Texture2D = _tex("res://assets/img/" + str(GameData.GEAR_ICONS[slot]))
 		if ic != null:
-			draw_texture_rect(ic, Rect2(r.position.x + 14.0, r.position.y + 6.0, 64.0, 64.0), false, Color(1, 1, 1, 1) if it != null else Color(0.4, 0.4, 0.4, 0.5))
-		Ui.ctext(self, Rect2(r.position.x, r.position.y + 68.0, 92.0, 20.0), str(GameData.GEAR_SLOT_NAMES[slot]), 13, Ui.TEXT_DIM)
-		if it != null:
-			Ui.ctext(self, Rect2(r.position.x - 8.0, r.position.y - 20.0, 108.0, 18.0), str(it["name"]), 12, GameData.RARITY_COLORS[int(it["rarity"])], Ui.sans(), 2)
+			draw_texture_rect(ic, Rect2(r.position.x + 15.0, r.position.y + 10.0, 50.0, 50.0), false, Color(1, 1, 1, 1) if it_e != null else Color(0.4, 0.4, 0.4, 0.42))
+		Ui.ctext(self, Rect2(r.position.x, r.position.y + 60.0, 80.0, 18.0), str(GameData.GEAR_SLOT_NAMES[slot]), 12, Ui.TEXT_DIM)
+		if it_e != null:
+			var enh: int = int(it_e.get("enh", 0))
+			Ui.ltext(self, Vector2(r.position.x + 4.0, r.position.y + 1.0), "+%d" % enh if enh > 0 else "", 11, Ui.GOLD, Ui.sans(), 1)
+			if int(it_e.get("opened", 0)) == 1:
+				draw_circle(Vector2(r.end.x - 9.0, r.position.y + 9.0), 4.0, Color(0.55, 0.95, 0.62))
+			if int(it_e.get("awaken", 0)) > 0:
+				Ui.rtext(self, Vector2(r.end.x - 4.0, r.position.y + 48.0), "각%d" % int(it_e.get("awaken", 0)), 10, Color(1.0, 0.8, 0.4), Ui.sans(), 1)
+			draw_arc(r.position + Vector2(40, 36), 26.0, 0.0, TAU, 28, GameData.RARITY_COLORS[int(it_e.get("rarity", 0))], 2.0, true)
 		equip_slot_rects.append({"rect": r, "type": "gear", "slot": slot})
+	var tal_x := px + 536.0
 	for i in GameData.TAL_SLOTS:
-		var r2 := Rect2(px + 4 * 100.0 + 14.0 + i * 94.0, py + 26.0, 86.0, 92.0)
+		var r2 := Rect2(tal_x + i * 78.0, eq_y, 72.0, 80.0)
 		var t = p.tal_eq[i]
-		Ui.panel(self, r2, Color(0.1, 0.09, 0.12, 0.95), Color(0.55, 0.45, 0.75), 12, 2, 0)
+		var on2: bool = sel_kind == "eq_tal" and sel_idx == i
+		Ui.panel(self, r2, Color(0.12, 0.11, 0.15, 0.96) if on2 else Color(0.1, 0.09, 0.12, 0.95), Ui.GOLD if on2 else Color(0.55, 0.45, 0.75), 12, 3 if on2 else 2, 0)
 		if t != null:
 			var tset: Dictionary = GameData.TAL_SETS[str(t["set"])]
 			var tic: Texture2D = _tex("res://assets/img/" + str(tset["icon"]))
 			if tic != null:
-				draw_texture_rect(tic, Rect2(r2.position.x + 10.0, r2.position.y + 6.0, 66.0, 66.0), false)
-			Ui.ctext(self, Rect2(r2.position.x, r2.position.y + 68.0, 86.0, 20.0), str(tset["name"]), 12, tset["color"])
+				draw_texture_rect(tic, Rect2(r2.position.x + 10.0, r2.position.y + 8.0, 52.0, 52.0), false)
+			Ui.ctext(self, Rect2(r2.position.x - 2.0, r2.position.y + 58.0, 76.0, 18.0), str(tset["name"]).replace(" 가호", ""), 11, tset["color"])
 		else:
-			Ui.ctext(self, r2, "부적 %d" % (i + 1), 15, Color(0.55, 0.5, 0.6))
+			Ui.ctext(self, r2, "부적\n%d" % (i + 1), 13, Color(0.55, 0.5, 0.6))
 		equip_slot_rects.append({"rect": r2, "type": "tal", "idx": i})
-	# 세트 효과 요약
+	# ---- 선택 아이템 상세 패널 ----
+	var detail := Rect2(px, eq_y + 96.0, PANEL.end.x - px - 26.0, 150.0)
+	Ui.panel(self, detail, Color(0.085, 0.07, 0.058, 0.95), Color(0.62, 0.5, 0.28), 12, 2, 2)
+	var dx := detail.position.x + 16.0
+	var dy := detail.position.y + 8.0
+	var it = _selected_item(p)
+	var act_y := detail.end.y - 56.0
+	var act_h := 48.0
+	if it == null or not (it is Dictionary) or (it as Dictionary).is_empty():
+		Ui.ctext(self, detail, "선택된 아이템이 없습니다 — 장착 부위나 아래 목록을 탭하세요", 17, Ui.TEXT_DIM)
+	else:
+		var is_gear: bool = (it as Dictionary).has("slot")
+		var rc: Color = GameData.RARITY_COLORS[int(it.get("rarity", 0))]
+		if is_gear:
+			Ui.ltext(self, Vector2(dx, dy), "[%s] %s" % [GameData.RARITY_NAMES[int(it.get("rarity", 0))], GameData.gear_display_name(it)], 21, rc, Ui.serif(), 2)
+			Ui.rtext(self, Vector2(detail.end.x - 16.0, dy + 4.0), "전투력 %.0f" % GameData.gear_power(it), 16, Color(0.95, 0.85, 0.62), Ui.sans(), 2)
+			Ui.ltext(self, Vector2(dx, dy + 29.0), "%s  ·  아이템 레벨 %d  ·  %s" % [GameData.gear_specialty_text(it), int(it.get("ilvl", 1)), ("장착 중" if sel_kind == "eq_gear" else "가방")], 13, Ui.TEXT_DIM)
+			Ui.ltext(self, Vector2(dx, dy + 48.0), GameData.gear_summary(it), 16, Color(1.0, 0.95, 0.84), Ui.sans(), 2)
+			var refund: Dictionary = GameData.gear_refund(it)
+			var inv_line: String = "강화 +%d/%d · 개방 %s · 돌파 %d/%d · 각성 %d/%d   |   투자 환급: %s G · 강화석 %d · 돌파석 %d (분해 시 100%%)" % [
+				int(it.get("enh", 0)), GameData.ENH_MAX, ("완료" if int(it.get("opened", 0)) == 1 else "미개방"),
+				int(it.get("break_lv", 0)), GameData.BREAK_MAX, int(it.get("awaken", 0)), GameData.AWAKEN_MAX,
+				Ui.fmt(int(refund["gold"])), int(refund["stone"]), int(refund["break"])]
+			Ui.ltext(self, Vector2(dx, dy + 72.0), inv_line, 12, Color(0.86, 0.79, 0.62))
+			# 강화·개방·돌파·각성·분해 버튼 6개
+			var bw := 182.0
+			var pitch := 190.0
+			var enh_lv: int = int(it.get("enh", 0))
+			var opened: bool = int(it.get("opened", 0)) == 1
+			var blv: int = int(it.get("break_lv", 0))
+			var awv: int = int(it.get("awaken", 0))
+			# 1) 장착/해제
+			var eq_r := Rect2(dx, act_y, bw, act_h)
+			_draw_gear_btn(eq_r, "장착 해제" if sel_kind == "eq_gear" else "장착", "가방으로 이동" if sel_kind == "eq_gear" else "현재 부위에 장착", true, false)
+			gear_act_rects["equip"] = eq_r
+			# 2) 강화
+			var en_r := Rect2(dx + pitch, act_y, bw, act_h)
+			if enh_lv >= GameData.ENH_MAX:
+				_draw_gear_btn(en_r, "강화 완료", "+%d 최대 — 실패 없음" % GameData.ENH_MAX, false)
+			else:
+				var ec: Dictionary = GameData.enh_cost(enh_lv)
+				var can_e: bool = p.gold >= int(ec["gold"]) and p.stones >= int(ec["stone"])
+				_draw_gear_btn(en_r, "강화 +%d → +%d" % [enh_lv, enh_lv + 1], "%s G · 강화석 %d%s" % [Ui.fmt(int(ec["gold"])), int(ec["stone"]), "" if can_e else " (부족)"], true, true)
+			gear_act_rects["enhance"] = en_r
+			# 3) 개방
+			var op_r := Rect2(dx + pitch * 2.0, act_y, bw, act_h)
+			if opened:
+				_draw_gear_btn(op_r, "개방 완료", "돌파 단계 개방됨", false)
+			elif enh_lv < GameData.ENH_MAX:
+				_draw_gear_btn(op_r, "개방", "+50 강화 후 가능", false)
+			else:
+				var oc: Dictionary = GameData.open_cost()
+				_draw_gear_btn(op_r, "개방 (+10%)", "돌파석 %d · %s G" % [int(oc["break"]), Ui.fmt(int(oc["gold"]))], true, false)
+			gear_act_rects["open"] = op_r
+			# 4) 돌파
+			var br_r := Rect2(dx + pitch * 3.0, act_y, bw, act_h)
+			if not opened:
+				_draw_gear_btn(br_r, "돌파", "개방 후 가능", false)
+			elif blv >= GameData.BREAK_MAX:
+				_draw_gear_btn(br_r, "돌파 완료", "%d/%d 최대" % [GameData.BREAK_MAX, GameData.BREAK_MAX], false)
+			else:
+				var bc: Dictionary = GameData.break_cost(blv)
+				_draw_gear_btn(br_r, "돌파 %d → %d" % [blv, blv + 1], "돌파석 %d · %s G" % [int(bc["break"]), Ui.fmt(int(bc["gold"]))], true, false)
+			gear_act_rects["breakthrough"] = br_r
+			# 5) 각성
+			var aw_r := Rect2(dx + pitch * 4.0, act_y, bw, act_h)
+			if awv >= GameData.AWAKEN_MAX:
+				_draw_gear_btn(aw_r, "각성 완료", "%d/%d 최대" % [GameData.AWAKEN_MAX, GameData.AWAKEN_MAX], false)
+			elif blv < GameData.BREAK_MAX:
+				_draw_gear_btn(aw_r, "각성", "돌파 %d/%d 후 가능" % [GameData.BREAK_MAX, GameData.BREAK_MAX], false)
+			else:
+				var dup_n := 0
+				for g in p.gear_inv:
+					if not is_same(g, it) and GameData.is_duplicate_gear(it, g):
+						dup_n += 1
+				var ac: Dictionary = GameData.awaken_cost(awv)
+				_draw_gear_btn(aw_r, "각성 %d → %d" % [awv, awv + 1], "동일 장비 1개(보유 %d) · %s G" % [dup_n, Ui.fmt(int(ac["gold"]))], true, false)
+			gear_act_rects["awaken"] = aw_r
+			# 6) 분해
+			var ds_r := Rect2(dx + pitch * 5.0, act_y, bw, act_h)
+			_draw_gear_btn(ds_r, "분해 (100% 환급)", "+%s G · 강화석 %d · 돌파석 %d" % [Ui.fmt(int(refund["gold"])), int(refund["stone"]), int(refund["break"])], true, false)
+			gear_act_rects["dismantle"] = ds_r
+		else:
+			var tset2: Dictionary = GameData.TAL_SETS[str(it.get("set", "rabbit"))]
+			Ui.ltext(self, Vector2(dx, dy), str(it.get("name", "부적")), 21, rc, Ui.serif(), 2)
+			Ui.rtext(self, Vector2(detail.end.x - 16.0, dy + 4.0), str(tset2.get("name", "")), 16, tset2["color"], Ui.sans(), 2)
+			Ui.ltext(self, Vector2(dx, dy + 32.0), _tal_summary(it), 16, Color(1.0, 0.95, 0.84), Ui.sans(), 2)
+			Ui.ltext(self, Vector2(dx, dy + 60.0), "부적은 장착·해제만 가능합니다 — 세트 2셋/3셋 효과는 오른쪽 요약 참고 (강화·분해 대상 아님)", 13, Ui.TEXT_DIM)
+			var t_r := Rect2(dx, act_y, 240.0, act_h)
+			_draw_gear_btn(t_r, "부적 해제" if sel_kind == "eq_tal" else "부적 장착", "가방으로 이동" if sel_kind == "eq_tal" else "빈 슬롯에 장착", true, true)
+			gear_act_rects["equip"] = t_r
+	# 부적 세트 효과 요약 (우측 상단)
 	var set_counts := {}
 	for i in GameData.TAL_SLOTS:
 		if p.tal_eq[i] != null:
 			var sid: String = str(p.tal_eq[i]["set"])
 			set_counts[sid] = int(set_counts.get(sid, 0)) + 1
-	var sx := px + 1000.0
-	var sy := py + 24.0
-	Ui.ltext(self, Vector2(sx - 150.0, py), "부적 세트 효과", 16, Ui.GOLD, Ui.serif(), 2)
+	var sx := px + 936.0
+	var sy := py + 32.0
 	var active_sets: Array = []
-	for sid in GameData.TAL_SET_ORDER:
-		var n: int = int(set_counts.get(sid, 0))
-		if n > 0:
-			active_sets.append("%s x%d" % [str(GameData.TAL_SETS[sid]["name"]), n])
+	for sid2 in GameData.TAL_SET_ORDER:
+		var n2: int = int(set_counts.get(sid2, 0))
+		if n2 > 0:
+			active_sets.append("%s x%d" % [str(GameData.TAL_SETS[sid2]["name"]).replace(" 가호", ""), n2])
 	if active_sets.is_empty():
-		_ltexts(Vector2(sx - 150.0, sy), "장착된 부적 없음", 13, Ui.TEXT_DIM)
+		_ltexts(Vector2(sx, sy), "부적 세트: 없음", 11, Ui.TEXT_DIM)
 	else:
-		_ltexts(Vector2(sx - 150.0, sy), "  ".join(active_sets), 13, Ui.TEXT)
-		var yy2 := sy + 24.0
-		for sid2 in GameData.TAL_SET_ORDER:
-			var n2: int = int(set_counts.get(sid2, 0))
-			if n2 >= 2:
-				_ltexts(Vector2(sx - 150.0, yy2), "%s 2셋: %s" % [str(GameData.TAL_SETS[sid2]["name"]), str(GameData.TAL_SETS[sid2]["set2"])], 12, GameData.TAL_SETS[sid2]["color"])
-				yy2 += 20.0
-			if n2 >= 3:
-				_ltexts(Vector2(sx - 150.0, yy2), "     3셋: %s" % str(GameData.TAL_SETS[sid2]["set3"]), 12, Ui.GOLD)
-				yy2 += 20.0
-	# 버튼
-	btn_optimize = Rect2(px, py + 150.0, 160.0, 44.0)
-	Ui.button(self, btn_optimize, "최적 장착", {"size": 19, "primary": true})
-	btn_sell = Rect2(px + 172.0, py + 150.0, 160.0, 44.0)
-	Ui.button(self, btn_sell, "일괄 판매", {"size": 19})
-	Ui.ltext(self, Vector2(px + 350.0, py + 162.0), "드래그 = 스크롤 · 짧게 탭 = 장착  (드래그 중에는 장착되지 않음)", 14, Ui.TEXT_DIM, Ui.sans(), 2)
-	# 목록 (장비+부적)
+		_ltexts(Vector2(sx, sy), "부적 세트: " + "  ".join(active_sets), 11, Ui.TEXT)
+		var yy2 := sy + 16.0
+		for sid3 in GameData.TAL_SET_ORDER:
+			var n3: int = int(set_counts.get(sid3, 0))
+			if n3 >= 2:
+				_ltexts(Vector2(sx, yy2), "2셋 %s" % str(GameData.TAL_SETS[sid3]["set2"]), 10, GameData.TAL_SETS[sid3]["color"])
+				yy2 += 14.0
+			if n3 >= 3:
+				_ltexts(Vector2(sx, yy2), "3셋 %s" % str(GameData.TAL_SETS[sid3]["set3"]), 10, Ui.GOLD)
+				yy2 += 14.0
+	# ---- 목록 (가방: 장비 + 부적) ----
 	var items: Array = []
 	for i in p.gear_inv.size():
 		items.append({"sub": "gear", "idx": i, "item": p.gear_inv[i]})
 	for i in p.talismans.size():
 		items.append({"sub": "tal", "idx": i, "item": p.talismans[i]})
-	var list_r := Rect2(px, py + 206.0, PANEL.end.x - px - 28.0, 430.0)
+	var list_r := Rect2(px, detail.end.y + 8.0, PANEL.end.x - px - 26.0, 690.0 - (detail.end.y + 8.0))
 	list_rect = list_r
 	draw_rect(list_r, Color(0.045, 0.038, 0.032, 0.55))
 	var cols := 2
 	var card_w := (list_r.size.x - 12.0) * 0.5
+	var card_h := 84.0
+	var pitch_y := 90.0
 	var rows: int = int(ceil(float(items.size()) / float(cols)))
 	scroll_max = maxi(0, rows - VISIBLE_ROWS)
 	scroll = clampi(scroll, 0, scroll_max)
 	if items.is_empty():
-		Ui.ctext(self, Rect2(list_r.position.x, list_r.position.y + 150.0, list_r.size.x, 40.0), "보유한 장비·부적이 없습니다 — 요괴를 처치하거나 상점에서 획득하세요", 18, Ui.TEXT_DIM)
+		Ui.ctext(self, Rect2(list_r.position.x, list_r.position.y + 120.0, list_r.size.x, 40.0), "보유한 장비·부적이 없습니다 — 요괴를 처치하거나 상점·영단에서 획득하세요", 18, Ui.TEXT_DIM)
 	for ci in items.size():
 		var row: int = int(ci / 2.0)
 		var vi: int = row - scroll
@@ -632,25 +923,37 @@ func _draw_gear(p: Player) -> void:
 		var col_i: int = ci % 2
 		var e: Dictionary = items[ci]
 		var it2: Dictionary = e["item"]
-		var cr := Rect2(list_r.position.x + 2.0 + col_i * (card_w + 8.0), list_r.position.y + 6.0 + vi * 92.0, card_w - 4.0, 84.0)
-		var rc: Color = GameData.RARITY_COLORS[int(it2["rarity"])]
-		Ui.panel(self, cr, Color(0.13, 0.11, 0.09, 0.95), rc.darkened(0.25), 10, 2, 0)
+		var cr := Rect2(list_r.position.x + 2.0 + col_i * (card_w + 8.0), list_r.position.y + 5.0 + vi * pitch_y, card_w - 4.0, card_h)
+		var is_sel: bool = (e["sub"] == "gear" and sel_kind == "inv_gear" and sel_idx == int(e["idx"])) or (e["sub"] == "tal" and sel_kind == "inv_tal" and sel_idx == int(e["idx"]))
+		var rc2: Color = GameData.RARITY_COLORS[int(it2["rarity"])]
+		Ui.panel(self, cr, Color(0.16, 0.13, 0.1, 0.96) if is_sel else Color(0.13, 0.11, 0.09, 0.95), Ui.GOLD if is_sel else rc2.darkened(0.25), 10, 3 if is_sel else 2, 0)
 		var icon_path := "res://assets/img/" + str(GameData.GEAR_ICONS[it2["slot"]]) if e["sub"] == "gear" else "res://assets/img/" + str(GameData.TAL_SETS[it2["set"]]["icon"])
 		var ic4: Texture2D = _tex(icon_path)
 		if ic4 != null:
-			draw_texture_rect(ic4, Rect2(cr.position.x + 8.0, cr.position.y + 10.0, 62.0, 62.0), false)
-		Ui.ltext(self, Vector2(cr.position.x + 78.0, cr.position.y + 8.0), str(it2["name"]), 18, rc, Ui.serif(), 2)
-		Ui.rtext(self, Vector2(cr.end.x - 10.0, cr.position.y + 12.0), str(GameData.GEAR_SLOT_NAMES[it2["slot"]]) if e["sub"] == "gear" else str(GameData.TAL_SETS[it2["set"]]["name"]), 13, Ui.TEXT_DIM)
-		_ltexts(Vector2(cr.position.x + 78.0, cr.position.y + 36.0), GameData.gear_summary(it2), 14, Ui.TEXT)
+			draw_texture_rect(ic4, Rect2(cr.position.x + 8.0, cr.position.y + 10.0, 60.0, 60.0), false)
+		var nm: String = GameData.gear_display_name(it2) if e["sub"] == "gear" else str(it2["name"])
+		Ui.ltext(self, Vector2(cr.position.x + 76.0, cr.position.y + 7.0), nm, 17, rc2, Ui.serif(), 2)
+		var right_lbl: String = GameData.gear_type_label(it2) if e["sub"] == "gear" else str(GameData.TAL_SETS[it2["set"]]["name"]).replace(" 가호", "")
+		Ui.rtext(self, Vector2(cr.end.x - 10.0, cr.position.y + 10.0), right_lbl, 12, Ui.TEXT_DIM)
+		var sum_txt: String = GameData.gear_summary(it2) if e["sub"] == "gear" else _tal_summary(it2)
+		_clip_text(Vector2(cr.position.x + 76.0, cr.position.y + 31.0), sum_txt, card_w - 90.0, 13, Ui.TEXT)
 		var delta_txt := ""
 		if e["sub"] == "gear":
 			var cur = p.equipped.get(it2["slot"], null)
 			var d: float = GameData.gear_power(it2) - GameData.gear_power(cur)
 			delta_txt = ("▲ 전투력 +%d" % int(round(d))) if d > 0.5 else ("▼ 전투력 %d" % int(round(d)))
 		else:
-			delta_txt = "탭하여 부적 장착"
-		Ui.ltext(self, Vector2(cr.position.x + 78.0, cr.position.y + 58.0), delta_txt, 13, Ui.GREEN if delta_txt.begins_with("▲") else Ui.TEXT_DIM, Ui.sans(), 2)
+			delta_txt = "탭 → 선택 후 부적 장착"
+		Ui.ltext(self, Vector2(cr.position.x + 76.0, cr.position.y + 57.0), delta_txt, 13, Ui.GREEN if delta_txt.begins_with("▲") else Ui.TEXT_DIM, Ui.sans(), 2)
 		item_row_rects.append({"rect": cr, "idx": int(e["idx"]), "sub": str(e["sub"])})
+	# 스크롤바
+	if scroll_max > 0:
+		var sb := Rect2(list_r.end.x + 2.0, list_r.position.y + 4.0, 5.0, list_r.size.y - 8.0)
+		draw_rect(sb, Color(0.12, 0.1, 0.08, 0.8))
+		var frac: float = float(VISIBLE_ROWS) / float(maxi(rows, 1))
+		var th: float = maxf(26.0, sb.size.y * frac)
+		var ty: float = sb.position.y + (sb.size.y - th) * (float(scroll) / float(maxi(scroll_max, 1)))
+		draw_rect(Rect2(sb.position.x, ty, 5.0, th), Ui.GOLD_DIM)
 
 func _draw_codex(p: Player) -> void:
 	var px := PANEL.position.x + 24.0
@@ -726,6 +1029,97 @@ func _draw_outfit(p: Player) -> void:
 		Ui.ctext(self, Rect2(r2.position.x, r2.position.y + 162.0, 306.0, 18.0), str(md2["desc"]), 13, Ui.TEXT_DIM)
 		Ui.ctext(self, Rect2(r2.position.x, r2.position.y + 186.0, 306.0, 18.0), "탑승 중" if on2 else ("탭하여 탑승" if owned2 else "보물상자에서 해금"), 13, Ui.GREEN if on2 else (Ui.GOLD if owned2 else Color(0.55, 0.5, 0.44)))
 		mount_rects.append({"rect": r2, "id": mid})
+
+func _draw_guild(p: Player) -> void:
+	var px := PANEL.position.x + 24.0
+	var py := PANEL.position.y + 80.0
+	Ui.ltext(self, Vector2(px, py), "여명 문파 — 협력 수련 · 분신 토벌령 · 문파 상점", 20, Ui.GOLD, Ui.serif(), 2)
+	Ui.rtext(self, Vector2(PANEL.end.x - 28.0, py + 3.0), "문파 공헌도  %d" % p.guild_contrib, 18, Color(0.95, 0.85, 0.62), Ui.sans(), 2)
+	world._guild_refresh_week()
+	var tnow: float = float(Time.get_ticks_msec()) / 1000.0
+	# ---- 좌측: 협력 수련(석등 3종) ----
+	var lx := px
+	var lw := 500.0
+	var ly := py + 40.0
+	Ui.ltext(self, Vector2(lx, ly), "협력 수련 — 석등 3종 (문파 공용 스탯 · 최고 Lv.10)", 15, Ui.TEXT_DIM)
+	for i in GameData.GUILD_LANTERNS.size():
+		var gd: Dictionary = GameData.GUILD_LANTERNS[i]
+		var lv: int = int(p.guild_lanterns[i])
+		var max_lv: int = int(gd["max"])
+		var r := Rect2(lx, ly + 26.0 + i * 148.0, lw, 138.0)
+		Ui.panel(self, r, Color(0.11, 0.09, 0.075, 0.95), Color(0.5, 0.4, 0.24), 12, 2, 0)
+		var lc: Color = gd["color"]
+		draw_circle(Vector2(r.position.x + 44.0, r.position.y + 56.0), 30.0, Color(lc.r * 0.25, lc.g * 0.25, lc.b * 0.22, 0.95))
+		draw_arc(Vector2(r.position.x + 44.0, r.position.y + 56.0), 30.0, 0.0, TAU, 32, lc, 3.0, true)
+		var glow_a: float = 0.55 + 0.35 * sin(tnow * 3.0 + float(i))
+		draw_circle(Vector2(r.position.x + 44.0, r.position.y + 50.0), 15.0, Color(lc.r, lc.g, lc.b, glow_a))
+		draw_rect(Rect2(r.position.x + 30.0, r.position.y + 66.0, 28.0, 14.0), Color(0.32, 0.28, 0.24))
+		Ui.ltext(self, Vector2(r.position.x + 84.0, r.position.y + 10.0), "%s   Lv.%d / %d" % [str(gd["name"]), lv, max_lv], 20, lc.lightened(0.15), Ui.serif(), 2)
+		Ui.ltext(self, Vector2(r.position.x + 84.0, r.position.y + 38.0), str(gd["desc"]), 13, Ui.TEXT)
+		for k in max_lv:
+			var pr := Rect2(r.position.x + 84.0 + k * 24.0, r.position.y + 60.0, 18.0, 8.0)
+			draw_rect(pr, lc if k < lv else Color(0.2, 0.17, 0.14))
+		if i == 2:
+			var slot_ok: bool = lv >= int(gd["slot_at"])
+			Ui.ltext(self, Vector2(r.position.x + 84.0, r.position.y + 72.0), "Lv.%d 달성 시 도술 슬롯 +1칸 → 현재 %d칸 %s" % [int(gd["slot_at"]), p.deck_slots(), "해금 완료!" if slot_ok else "수련 필요"], 12, Ui.GREEN if slot_ok else Color(0.9, 0.78, 0.5), Ui.sans(), 1)
+		var cost: int = int(gd["cost_base"]) + lv * int(gd["cost_grow"])
+		var cost_txt: String = "최고 단계 달성" if lv >= max_lv else "필요 공헌도 %d" % cost
+		Ui.ltext(self, Vector2(r.position.x + 84.0, r.position.y + 94.0), cost_txt, 12, Ui.GOLD if lv < max_lv else Ui.GREEN, Ui.sans(), 1)
+		var br := Rect2(r.end.x - 136.0, r.end.y - 52.0, 122.0, 40.0)
+		var can: bool = lv < max_lv and p.guild_contrib >= cost
+		Ui.button(self, br, "수련" if lv < max_lv else "완료", {"size": 17, "primary": can, "disabled": lv >= max_lv})
+		lantern_rects.append({"rect": br, "idx": i})
+	# ---- 우측: 분신 토벌령 + 문파 상점 ----
+	var rx := lx + lw + 16.0
+	var rw := PANEL.end.x - 26.0 - rx
+	var wy := ly + 26.0
+	var wr := Rect2(rx, wy, rw, 252.0)
+	Ui.panel(self, wr, Color(0.10, 0.09, 0.075, 0.95), Color(0.55, 0.42, 0.25), 12, 2, 0)
+	Ui.ltext(self, Vector2(wr.position.x + 14.0, wr.position.y + 8.0), "분신 토벌령 — 주간 보스 누적 딜 기록", 18, Ui.GOLD, Ui.serif(), 2)
+	Ui.rtext(self, Vector2(wr.end.x - 14.0, wr.position.y + 12.0), "분신 자동 참여 중", 12, Ui.GREEN, Ui.sans(), 2)
+	var wd: float = p.guild_weekly_dmg
+	Ui.ltext(self, Vector2(wr.position.x + 14.0, wr.position.y + 36.0), "이번 주 누적 딜  %s" % Ui.fmt(int(wd)), 24, Color(1.0, 0.86, 0.52), Ui.serif(), 2)
+	var top_dmg: float = float(GameData.GUILD_WEEKLY_TIERS[GameData.GUILD_WEEKLY_TIERS.size() - 1]["dmg"])
+	var bar_r := Rect2(wr.position.x + 14.0, wr.position.y + 70.0, wr.size.x - 28.0, 12.0)
+	Ui.bar(self, bar_r, wd / top_dmg, Color(0.86, 0.62, 0.28), Color(0.04, 0.035, 0.03, 0.9), 5)
+	var cur_tier: int = world.guild_weekly_tier()
+	for ti in GameData.GUILD_WEEKLY_TIERS.size():
+		var td: Dictionary = GameData.GUILD_WEEKLY_TIERS[ti]
+		var ty := wr.position.y + 92.0 + ti * 30.0
+		var reached: bool = wd >= float(td["dmg"])
+		draw_circle(Vector2(wr.position.x + 24.0, ty + 10.0), 5.0, Color(0.55, 0.95, 0.62) if reached else Color(0.4, 0.36, 0.3))
+		Ui.ltext(self, Vector2(wr.position.x + 36.0, ty), "%s — 누적 딜 %s 이상" % [str(td["name"]), Ui.fmt(int(td["dmg"]))], 13, Ui.TEXT if reached else Ui.TEXT_DIM)
+		var rw_txt: String = "공헌 %d · 강화석 %d · 돌파석 %d" % [int(td["contrib"]), int(td["stones"]), int(td["break"])]
+		if int(td["yd_high"]) > 0:
+			rw_txt += " · 상급 영단 %d" % int(td["yd_high"])
+		Ui.rtext(self, Vector2(wr.end.x - 14.0, ty), rw_txt, 12, Ui.GOLD if reached else Ui.TEXT_DIM, Ui.sans(), 1)
+	var claim_r := Rect2(wr.position.x + 14.0, wr.end.y - 54.0, wr.size.x - 28.0, 42.0)
+	guild_claim_rect = claim_r
+	if p.guild_weekly_claimed:
+		Ui.button(self, claim_r, "주간 보상 수령 완료 — 다음 주에 다시 기록하세요", {"size": 15, "disabled": true})
+	elif cur_tier < 0:
+		Ui.button(self, claim_r, "주간 보상: 누적 딜 3,000 이상 달성 시 수령 가능", {"size": 15, "disabled": true})
+	else:
+		var tt: Dictionary = GameData.GUILD_WEEKLY_TIERS[cur_tier]
+		Ui.button(self, claim_r, "주간 보상 수령 [%s]  ▶" % str(tt["name"]), {"size": 16, "primary": true})
+	var sr := Rect2(rx, wy + 262.0, rw, 256.0)
+	Ui.panel(self, sr, Color(0.10, 0.09, 0.075, 0.95), Color(0.55, 0.42, 0.25), 12, 2, 0)
+	Ui.ltext(self, Vector2(sr.position.x + 14.0, sr.position.y + 8.0), "문파 상점 — 공헌도로 희귀 재료·영단·도술 조각 교환", 16, Ui.GOLD, Ui.serif(), 2)
+	for si in GameData.GUILD_SHOP.size():
+		var sd: Dictionary = GameData.GUILD_SHOP[si]
+		var col: int = si % 2
+		var row: int = int(si / 2.0)
+		var cr := Rect2(sr.position.x + 12.0 + col * (rw - 16.0) * 0.5, sr.position.y + 36.0 + row * 71.0, (rw - 24.0 - 8.0) * 0.5, 64.0)
+		Ui.panel(self, cr, Color(0.13, 0.11, 0.09, 0.95), Color(0.42, 0.34, 0.22), 10, 1, 0)
+		var ic: Texture2D = _tex("res://assets/img/" + str(sd["icon"]))
+		if ic != null:
+			draw_texture_rect(ic, Rect2(cr.position.x + 6.0, cr.position.y + 10.0, 44.0, 44.0), false)
+		Ui.ltext(self, Vector2(cr.position.x + 56.0, cr.position.y + 5.0), str(sd["name"]), 15, Ui.GOLD, Ui.serif(), 2)
+		_clip_text(Vector2(cr.position.x + 56.0, cr.position.y + 26.0), str(sd["desc"]), cr.size.x - 136.0, 11, Ui.TEXT_DIM)
+		Ui.ltext(self, Vector2(cr.position.x + 56.0, cr.position.y + 43.0), "공헌도 %d" % int(sd["cost"]), 12, Ui.GOLD if p.guild_contrib >= int(sd["cost"]) else Ui.RED, Ui.sans(), 1)
+		var b_r := Rect2(cr.end.x - 72.0, cr.position.y + 15.0, 66.0, 34.0)
+		Ui.button(self, b_r, "교환", {"size": 14, "primary": p.guild_contrib >= int(sd["cost"])})
+		guild_shop_rects.append({"rect": b_r, "id": str(sd["id"])})
 
 func _draw_shop(p: Player) -> void:
 	var px := PANEL.position.x + 24.0

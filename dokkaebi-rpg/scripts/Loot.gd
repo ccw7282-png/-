@@ -38,6 +38,16 @@ func setup(p_world, p_kind: String, p_pos: Vector2, p_amount: int = 0, p_item: D
 		rarity = int(item.get("rarity", 0))
 		color = GameData.RARITY_COLORS[rarity]
 		tex = Ui.texture("res://assets/img/" + str(GameData.TAL_SETS.get(str(item.get("set", "rabbit")), GameData.TAL_SETS["rabbit"])["icon"]))
+	elif kind == "stone":
+		tex = Ui.texture("res://assets/img/icon_stone.png")
+		color = Color(1.0, 0.82, 0.45)
+	elif kind == "breakstone":
+		tex = Ui.texture("res://assets/img/icon_breakstone.png")
+		color = Color(1.0, 0.55, 0.5)
+	elif kind == "yeongdan":
+		var tier: String = str(item.get("tier", "low"))
+		color = GameData.YEONGDAN_COLORS.get(tier, Color(0.45, 0.9, 0.55))
+		tex = Ui.texture("res://assets/img/" + str(GameData.YEONGDAN_ICONS.get(tier, "icon_yeongdan_low.png")))
 	else:
 		rarity = int(item.get("rarity", 0))
 		color = GameData.RARITY_COLORS[rarity]

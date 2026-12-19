@@ -29,10 +29,21 @@ var banner_sub := ""
 var banner_t := 0.0
 var banner_col := Ui.GOLD
 var modal_open := false
+var modal_kind := "test"
 var test_tab := 0
 var test_btn_rects: Array = []
 var test_close_rect := Rect2()
 var test_panel_rect := Rect2()
+var yd_btn_rects: Array = []
+var yd_close_rect := Rect2()
+var yd_exchange_rect := Rect2()
+var yd_panel_rect := Rect2()
+var yd_results: Array = []
+var yd_reveal_n := 0
+var yd_anim_t := 0.0
+var yd_last_tier := ""
+var yd_last_count := 0
+var yd_open_flash := 0.0
 var _skill_tex: Array = []
 var _ult_tex: Texture2D = null
 var _ult_fam_cached := ""
@@ -49,7 +60,7 @@ func _refresh_textures() -> void:
 	if world == null or world.player == null:
 		return
 	_skill_tex.clear()
-	for i in GameData.DECK_SIZE:
+	for i in GameData.MAX_DECK:
 		var sid := str(world.player.deck[i]) if i < world.player.deck.size() else ""
 		if sid != "" and GameData.SKILLS.has(sid):
 			_skill_tex.append(Ui.texture("res://assets/img/" + str(GameData.SKILLS[sid]["icon"])))
@@ -84,6 +95,17 @@ func _process(delta: float) -> void:
 	evade_pulse = maxf(0.0, evade_pulse - delta)
 	quest_done_pulse = maxf(0.0, quest_done_pulse - delta)
 	banner_t = maxf(0.0, banner_t - delta)
+	yd_open_flash = maxf(0.0, yd_open_flash - delta)
+	if modal_open and modal_kind == "yeongdan" and yd_reveal_n < yd_results.size():
+		yd_anim_t += delta
+		while yd_anim_t >= 0.11 and yd_reveal_n < yd_results.size():
+			yd_anim_t -= 0.11
+			yd_reveal_n += 1
+			var res: Dictionary = yd_results[yd_reveal_n - 1]
+			yd_open_flash = 0.22
+			Sfx.play("coin" if str(res.get("kind", "")) == "gold" else "click", -5.0, 0.95 + 0.04 * float(yd_reveal_n))
+		if yd_reveal_n >= yd_results.size():
+			Sfx.play("talisman", -3.0, 1.25)
 	# 덱/궁극 아이콘 변경 감지
 	var fam_now: String = world.player.active_ult_family()
 	if fam_now != _ult_fam_cached:
@@ -207,7 +229,16 @@ func _ult_center() -> Vector2:
 	return Vector2(size.x - 146.0, size.y - 270.0)
 
 func _skill_centers() -> Array:
-	return [Vector2(size.x - 294.0, size.y - 120.0), Vector2(size.x - 296.0, size.y - 232.0), Vector2(size.x - 396.0, size.y - 300.0), Vector2(size.x - 518.0, size.y - 284.0), Vector2(size.x - 606.0, size.y - 198.0)]
+	return [Vector2(size.x - 294.0, size.y - 120.0), Vector2(size.x - 296.0, size.y - 232.0), Vector2(size.x - 396.0, size.y - 300.0), Vector2(size.x - 518.0, size.y - 284.0), Vector2(size.x - 606.0, size.y - 198.0), Vector2(size.x - 716.0, size.y - 292.0)]
+
+func _preset_rects() -> Array:
+	return [Rect2(size.x - 16.0 - 168.0 * 2.0 - 6.0, 122.0, 168.0, 46.0), Rect2(size.x - 16.0 - 168.0, 122.0, 168.0, 46.0)]
+
+func _potion_auto_rect() -> Rect2:
+	return Rect2(432.0, size.y - 124.0, 136.0, 34.0)
+
+func _yeongdan_rect() -> Rect2:
+	return Rect2(size.x - 16.0 - 132.0 - 8.0 - 104.0 - 8.0 - 72.0 - 8.0 - 72.0 - 8.0 - 78.0, 12.0, 78.0, 52.0)
 
 func _hp_pot_center() -> Vector2:
 	return Vector2(size.x - 668.0, size.y - 70.0)
@@ -252,10 +283,10 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if modal_open:
 		if event is InputEventScreenTouch and event.pressed:
-			_test_modal_press(event.position)
+			_modal_press(event.position)
 			accept_event()
 		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			_test_modal_press(event.position)
+			_modal_press(event.position)
 			accept_event()
 		return
 	if game.is_paused_by_ui():
@@ -285,7 +316,23 @@ func _press(pos: Vector2, id: int) -> void:
 	if _test_rect().has_point(pos):
 		Sfx.play("click", -3.0)
 		modal_open = true
+		modal_kind = "test"
 		_reset_joy()
+		return
+	if _yeongdan_rect().has_point(pos):
+		Sfx.play("click", -3.0)
+		_open_yeongdan_modal()
+		_reset_joy()
+		return
+	var prs: Array = _preset_rects()
+	if (prs[0] as Rect2).has_point(pos):
+		world.switch_preset("A")
+		return
+	if (prs[1] as Rect2).has_point(pos):
+		world.switch_preset("B")
+		return
+	if _potion_auto_rect().has_point(pos):
+		world.cycle_potion_auto()
 		return
 	if _save_rect().has_point(pos):
 		Sfx.play("click", -3.0)
@@ -322,9 +369,10 @@ func _press(pos: Vector2, id: int) -> void:
 		return
 	if p.dead:
 		return
-	# 스킬 5칸
+	# 스킬 슬롯 (기본 5칸 + 문파 통찰 석등 해금 시 6칸)
 	var scs: Array = _skill_centers()
-	for i in GameData.DECK_SIZE:
+	var slots: int = p.deck_slots()
+	for i in slots:
 		if pos.distance_to(scs[i]) <= 46.0:
 			press_fx["skill%d" % i] = 0.15
 			world.cast_skill(i, world.aim_world(joy_vec if joy_active else Vector2.ZERO))
@@ -403,9 +451,11 @@ func _draw() -> void:
 	_draw_quest_panel()
 	_draw_boss_bar()
 	_draw_target_bar()
+	_draw_preset_buttons(p)
 	_draw_top_buttons(p)
 	_draw_joystick()
 	_draw_action_buttons(p)
+	_draw_potion_auto_chip(p)
 	_draw_context_button()
 	_draw_toasts()
 	_draw_hints(p)
@@ -417,7 +467,11 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.0, 0.0, 0.55))
 		Ui.ctext(self, Rect2(0, size.y * 0.5 - 70, size.x, 60), "쓰 러 졌 다", 54, Color(1.0, 0.4, 0.35), Ui.serif(), 8)
 		Ui.ctext(self, Rect2(0, size.y * 0.5 + 4, size.x, 30), "잠시 후 구역 입구에서 다시 일어납니다  %.1f" % maxf(0.0, p.dead_t), 22, Ui.TEXT, Ui.sans(), 4)
-	_draw_test_modal()
+	if modal_open:
+		if modal_kind == "yeongdan":
+			_draw_yeongdan_modal()
+		else:
+			_draw_test_modal()
 
 func _draw_vignette() -> void:
 	if vignette <= 0.0:
@@ -454,8 +508,8 @@ func _draw_status(p: Player) -> void:
 	draw_circle(Vector2(31, 141), 8.5, Color(1.0, 0.82, 0.3))
 	draw_circle(Vector2(31, 141), 5.0, Color(1.0, 0.94, 0.65))
 	Ui.ltext(self, Vector2(48, 129), "%s G" % Ui.fmt(p.gold), 20, Ui.GOLD, Ui.sans(), 3)
-	Ui.rtext(self, Vector2(382, 131), "처치 %s · 화첩 %d/18" % [Ui.fmt(p.kills), GameData.codex_total_shards(p.codex)], 14, Ui.TEXT_DIM, Ui.sans(), 3)
-	Ui.ltext(self, Vector2(16, 158), "도감: 공격 +%d%% · 체력 +%d%% · 치명 +%d%%   |   회피 성공 %d회" % [GameData.codex_total_shards(p.codex) * 2, GameData.codex_total_shards(p.codex) * 2, GameData.codex_total_shards(p.codex), p.evade_count], 12, Color(0.85, 0.8, 0.68), Ui.sans(), 3)
+	Ui.rtext(self, Vector2(382, 131), "강화석 %d · 돌파석 %d" % [p.stones, p.break_stones], 13, Color(0.9, 0.82, 0.68), Ui.sans(), 3)
+	Ui.ltext(self, Vector2(16, 158), "도감 +%d%%  ·  처치 %s  ·  화첩 %d/18  ·  회피 %d회" % [GameData.codex_total_shards(p.codex) * 2, Ui.fmt(p.kills), GameData.codex_total_shards(p.codex), p.evade_count], 12, Color(0.85, 0.8, 0.68), Ui.sans(), 3)
 
 func _draw_quest_panel() -> void:
 	var q: Dictionary = world.quest_def()
@@ -568,6 +622,28 @@ func _draw_target_bar() -> void:
 	Ui.bar(self, bar_r, float(d["ratio"]), Color(0.86, 0.2, 0.16), Color(0.07, 0.02, 0.02, 0.9), 5)
 	Ui.ctext(self, bar_r, "%s / %s" % [Ui.fmt(int(ceil(float(d["hp"])))), Ui.fmt(int(float(d["max_hp"])))], 13, Color(1, 0.95, 0.9), Ui.sans(), 3)
 
+func _draw_preset_buttons(p: Player) -> void:
+	var prs: Array = _preset_rects()
+	var labels: Array = ["A", "B"]
+	var roles: Array = ["사냥 광역", "보스 단일"]
+	for i in 2:
+		var r: Rect2 = prs[i]
+		var key: String = labels[i]
+		var on: bool = p.active_preset == key
+		var bg: Color = Color(0.34, 0.22, 0.08, 0.95) if on else Color(0.10, 0.085, 0.07, 0.88)
+		Ui.panel(self, r, bg, Ui.GOLD if on else Color(0.45, 0.37, 0.24), 10, 2 if on else 1, 2)
+		draw_circle(Vector2(r.position.x + 20.0, r.position.y + 23.0), 6.0, Ui.GOLD if on else Color(0.45, 0.4, 0.32))
+		Ui.ltext(self, Vector2(r.position.x + 32.0, r.position.y + 4.0), "프리셋 %s" % key, 17, Ui.GOLD if on else Ui.TEXT, Ui.serif(), 2)
+		Ui.rtext(self, Vector2(r.end.x - 10.0, r.position.y + 9.0), str(roles[i]), 12, Ui.TEXT_DIM if not on else Color(1.0, 0.9, 0.68), Ui.sans(), 2)
+		Ui.ltext(self, Vector2(r.position.x + 32.0, r.position.y + 24.0), "장착 중" if on else "탭하여 전환", 11, Ui.GREEN if on else Color(0.7, 0.62, 0.5), Ui.sans(), 1)
+
+func _draw_potion_auto_chip(p: Player) -> void:
+	var r := _potion_auto_rect()
+	var pct: int = p.potion_auto_pct
+	var on: bool = pct > 0
+	Ui.panel(self, r, Color(0.20, 0.08, 0.07, 0.9) if on else Color(0.1, 0.1, 0.1, 0.78), Color(0.95, 0.5, 0.45) if on else Color(0.42, 0.4, 0.36), 9, 2 if on else 1, 2)
+	Ui.ctext(self, r, "물약 자동 %s" % ("%d%%" % pct if on else "끄기"), 14, Color(1.0, 0.86, 0.82) if on else Ui.TEXT_DIM, Ui.sans(), 2)
+
 func _draw_top_buttons(p: Player) -> void:
 	var ar := _auto_rect()
 	var on: bool = world.auto_hunt
@@ -589,15 +665,37 @@ func _draw_top_buttons(p: Player) -> void:
 	var ts := _test_rect()
 	Ui.panel(self, ts, Color(0.11, 0.09, 0.13, 0.95), Color(0.62, 0.58, 0.88, 0.9), 10, 2, 3)
 	Ui.ctext(self, ts, "TEST", 17, Color(0.84, 0.80, 1.0), Ui.sans(), 2)
-	# 지역 이동 버튼
+	# 영단(요괴 구슬) 버튼
+	var yr := _yeongdan_rect()
+	var yd_total: int = int(p.yeongdan.get("low", 0)) + int(p.yeongdan.get("mid", 0)) + int(p.yeongdan.get("high", 0))
+	Ui.panel(self, yr, Color(0.13, 0.10, 0.16, 0.95), Color(0.78, 0.58, 1.0) if yd_total > 0 else Color(0.42, 0.36, 0.48), 10, 2, 3)
+	Ui.ctext(self, yr, "영단", 17, Color(0.9, 0.82, 1.0) if yd_total > 0 else Ui.TEXT_DIM, Ui.sans(), 2)
+	if yd_total > 0:
+		var pulse: float = 0.65 + 0.35 * absf(sin(time * 5.0))
+		draw_circle(Vector2(yr.end.x - 9.0, yr.position.y + 9.0), 10.0, Color(0.55, 0.32, 0.9, 0.95))
+		Ui.ctext(self, Rect2(yr.end.x - 19.0, yr.position.y - 2.0, 20.0, 20.0), str(mini(yd_total, 99)), 11, Color(1, 0.96, 1.0), Ui.sans(), 0)
+		if pulse > 0.8:
+			draw_arc(Vector2(yr.end.x - 9.0, yr.position.y + 9.0), 12.0, 0.0, TAU, 18, Color(0.75, 0.55, 1.0, 0.7), 2.0, true)
+	# 지역 이동 버튼 + 숨은 보물상자 달성도(예: 2/3)
 	var zrs: Array = _zone_rects()
+	var short_names: Array = ["마을", "대숲", "안개", "제단"]
 	for i in GameData.ZONE_ORDER.size():
 		var zid: String = GameData.ZONE_ORDER[i]
 		var zr: Rect2 = zrs[i]
 		var cur: bool = zid == world.zone_id
-		Ui.panel(self, zr, Color(0.34, 0.22, 0.08, 0.95) if cur else Color(0.11, 0.09, 0.075, 0.9), Ui.GOLD if cur else Color(0.45, 0.37, 0.24), 9, 2 if cur else 1, 2)
-		var short_names: Array = ["마을", "대숲", "안개", "제단"]
-		Ui.ctext(self, zr, short_names[i], 16, Ui.GOLD if cur else Ui.TEXT, Ui.sans(), 2)
+		var opened_n := 0
+		for v in world.chests_state.get(zid, [0, 0, 0]):
+			if int(v) == 1:
+				opened_n += 1
+		var cleared: bool = int(p.zone_clear.get(zid, 0)) == 1
+		var bg2: Color = Color(0.34, 0.22, 0.08, 0.95) if cur else Color(0.11, 0.09, 0.075, 0.9)
+		if cleared and not cur:
+			bg2 = Color(0.12, 0.22, 0.13, 0.92)
+		var bd: Color = Ui.GOLD if cur else (Color(0.5, 0.9, 0.58) if cleared else Color(0.45, 0.37, 0.24))
+		Ui.panel(self, zr, bg2, bd, 9, 2 if cur else 1, 2)
+		Ui.ctext(self, zr, "%s %d/3" % [short_names[i], opened_n], 14, Ui.GOLD if cur else (Color(0.66, 0.95, 0.72) if cleared else Ui.TEXT), Ui.sans(), 2)
+		if cleared:
+			draw_circle(Vector2(zr.end.x - 8.0, zr.position.y + 8.0), 4.5, Color(0.55, 0.95, 0.62))
 	# 시점 회전
 	var rl := _rot_left_rect()
 	var rr := _rot_right_rect()
@@ -640,9 +738,10 @@ func _draw_action_buttons(p: Player) -> void:
 		draw_texture_rect(atex, Rect2(a.x - 40, a.y - 44, 80, 80), false)
 	Ui.ctext(self, Rect2(a.x - 50, a.y + ar - 24, 100, 18), "공격", 14, Color(1, 0.94, 0.8), Ui.sans(), 3)
 
-	# 스킬 5칸
+	# 스킬 슬롯 (기본 5칸 + 문파 해금 6칸)
 	var scs: Array = _skill_centers()
-	for i in GameData.DECK_SIZE:
+	var slots: int = p.deck_slots()
+	for i in slots:
 		var c: Vector2 = scs[i]
 		var sid := str(p.deck[i]) if i < p.deck.size() else ""
 		var r := 38.0
@@ -756,6 +855,12 @@ func _draw_context_button() -> void:
 	Ui.panel(self, r, Color(0.12, 0.10, 0.06, 0.94), Color(1.0, 0.84, 0.4, 0.7 + 0.3 * pul), 12, 2, 4)
 	Ui.ctext(self, r, str(ctx["text"]), 19, Ui.GOLD, Ui.serif(), 2)
 
+func _modal_press(pos: Vector2) -> void:
+	if modal_kind == "yeongdan":
+		_yeongdan_press(pos)
+	else:
+		_test_modal_press(pos)
+
 func _test_modal_press(pos: Vector2) -> void:
 	if test_close_rect.has_point(pos) or not test_panel_rect.has_point(pos):
 		modal_open = false
@@ -765,6 +870,116 @@ func _test_modal_press(pos: Vector2) -> void:
 		if (b["rect"] as Rect2).has_point(pos):
 			world.run_test_action(str(b["action"]))
 			return
+
+# ---------------- 영단(요괴 구슬) 개봉 모달 ----------------
+
+func _open_yeongdan_modal() -> void:
+	modal_open = true
+	modal_kind = "yeongdan"
+	yd_results.clear()
+	yd_reveal_n = 0
+	yd_anim_t = 0.0
+	_reset_joy()
+
+func _yeongdan_press(pos: Vector2) -> void:
+	if yd_close_rect.has_point(pos) or not yd_panel_rect.has_point(pos):
+		modal_open = false
+		Sfx.play("click", -4.0)
+		return
+	if yd_exchange_rect.has_point(pos):
+		var ex: Dictionary = world.exchange_skill_shards()
+		if not ex.is_empty():
+			yd_results = [{"text": str(ex.get("text", "")), "color": ex.get("color", Ui.GOLD), "kind": "gold"}]
+			yd_reveal_n = 1
+			Sfx.play("levelup", -3.0, 1.25)
+		return
+	for b in yd_btn_rects:
+		if (b["rect"] as Rect2).has_point(pos):
+			var tier: String = str(b["tier"])
+			var cnt: int = int(b["count"])
+			var lines: Array = world.open_yeongdan_tier(tier, cnt)
+			if not lines.is_empty():
+				yd_results = lines
+				yd_reveal_n = 0
+				yd_anim_t = 0.0
+				yd_last_tier = tier
+				yd_last_count = cnt
+				yd_open_flash = 0.35
+				Sfx.play("chest", -2.0, 1.05 + 0.1 * float(GameData.YEONGDAN_ORDER.find(tier)))
+			return
+
+func _draw_yeongdan_modal() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.015, 0.03, 0.72))
+	var w := 760.0
+	var h := 600.0
+	var r := Rect2(size.x * 0.5 - w * 0.5, size.y * 0.5 - h * 0.5, w, h)
+	yd_panel_rect = r
+	var x := r.position.x
+	var y := r.position.y
+	var glow: float = clampf(yd_open_flash / 0.35, 0.0, 1.0)
+	var border: Color = Color(0.72, 0.55, 1.0).lerp(Color(1, 0.9, 0.65), glow)
+	Ui.panel(self, r, Color(0.07, 0.06, 0.085, 0.985), border, 16, 2 + int(glow * 2.0), 8)
+	Ui.ltext(self, Vector2(x + 24, y + 12), "영단(요괴 구슬) 개봉", 28, Color(0.9, 0.82, 1.0), Ui.serif(), 3)
+	Ui.ltext(self, Vector2(x + 24, y + 48), "사냥·상자·퀘스트·분신 토벌령으로 얻은 영단을 쪼개 재화 · 도술 조각 · 장비를 얻습니다", 13, Ui.TEXT_DIM)
+	# 도술 조각 잔여
+	Ui.rtext(self, Vector2(x + w - 24, y + 18), "도술 조각  %d  (3개 → 미보유 도술 1종 / 400 G)" % world.player.skill_shards, 13, Color(0.86, 0.78, 1.0), Ui.sans(), 2)
+	# 상단 구분선
+	draw_line(Vector2(x + 20, y + 70), Vector2(x + w - 20, y + 70), Color(0.7, 0.58, 0.36, 0.4), 1.5)
+	yd_btn_rects.clear()
+	for i in GameData.YEONGDAN_ORDER.size():
+		var tier: String = str(GameData.YEONGDAN_ORDER[i])
+		var have: int = int(world.player.yeongdan.get(tier, 0))
+		var tc: Color = GameData.YEONGDAN_COLORS[tier]
+		var yy := y + 80.0 + i * 94.0
+		var rr := Rect2(x + 22.0, yy, w - 44.0, 86.0)
+		Ui.panel(self, rr, Color(0.11, 0.095, 0.12, 0.95), tc.darkened(0.35), 12, 2, 0)
+		var ic: Texture2D = Ui.texture("res://assets/img/" + str(GameData.YEONGDAN_ICONS[tier]))
+		if ic != null:
+			draw_texture_rect(ic, Rect2(rr.position.x + 12.0, rr.position.y + 12.0, 62.0, 62.0), false)
+		Ui.ltext(self, Vector2(rr.position.x + 86.0, rr.position.y + 8.0), str(GameData.YEONGDAN_NAMES[tier]), 22, tc.lightened(0.25), Ui.serif(), 2)
+		Ui.ltext(self, Vector2(rr.position.x + 86.0, rr.position.y + 38.0), "보유 %d개" % have, 16, Ui.GOLD if have > 0 else Ui.TEXT_DIM, Ui.sans(), 2)
+		var sub_desc: Array = ["엽전 35~80 · 강화석 · 가끔 도술 조각 / 일반 장비", "엽전 140~280 · 강화석 2~4 · 돌파석 확률 · 고급 장비", "엽전 400~750 · 강화석 5~9 · 돌파석 · 희귀~영웅 장비 · 부적"]
+		_clip(Vector2(rr.position.x + 86.0, rr.position.y + 60.0), sub_desc[i], rr.size.x - 86.0 - 246.0, 12, Ui.TEXT_DIM)
+		var b1 := Rect2(rr.end.x - 240.0, rr.position.y + 22.0, 106.0, 42.0)
+		var b10 := Rect2(rr.end.x - 126.0, rr.position.y + 22.0, 106.0, 42.0)
+		Ui.button(self, b1, "1개 개봉", {"size": 14, "primary": have >= 1, "disabled": have < 1})
+		Ui.button(self, b10, "10개 개봉", {"size": 14, "primary": have >= 10, "disabled": have < 10})
+		yd_btn_rects.append({"rect": b1, "tier": tier, "count": 1})
+		yd_btn_rects.append({"rect": b10, "tier": tier, "count": 10})
+	# 결과 영역
+	var res_r := Rect2(x + 22.0, y + 366.0, w - 44.0, 148.0)
+	Ui.panel(self, res_r, Color(0.05, 0.042, 0.06, 0.9), Color(0.45, 0.38, 0.55), 12, 1, 0)
+	if yd_results.is_empty():
+		Ui.ctext(self, res_r, "버튼을 눌러 영단을 개봉하세요 — 반짝이며 재화·도술 조각·장비가 쏟아집니다!", 15, Ui.TEXT_DIM)
+	else:
+		var shown: int = mini(yd_reveal_n, yd_results.size())
+		Ui.ltext(self, Vector2(res_r.position.x + 12.0, res_r.position.y + 4.0), "개봉 결과  %s × %d  (%d / %d)" % [GameData.YEONGDAN_NAMES.get(yd_last_tier, ""), yd_last_count, shown, yd_results.size()], 12, Color(0.85, 0.78, 0.95), Ui.sans(), 1)
+		var cols := 2
+		var cw := (res_r.size.x - 24.0) * 0.5
+		for i in shown:
+			var res: Dictionary = yd_results[i]
+			var col: int = i % cols
+			var row: int = int(i / 2.0)
+			if row >= 5:
+				continue
+			var pulse: float = 1.0
+			if i == shown - 1 and yd_open_flash > 0.0:
+				pulse = 1.0 + yd_open_flash * 0.9
+			var cr := Rect2(res_r.position.x + 12.0 + col * cw, res_r.position.y + 24.0 + row * 24.0, cw - 8.0, 21.0)
+			var cc: Color = res.get("color", Ui.TEXT)
+			Ui.panel(self, cr, Color(cc.r * 0.22, cc.g * 0.22, cc.b * 0.22, 0.9), Color(cc.r, cc.g, cc.b, 0.55), 6, 1, 0)
+			_clip(Vector2(cr.position.x + 8.0, cr.position.y + 2.0), str(res.get("text", "")), cr.size.x - 16.0, 13 + int(pulse * 1.0) - 1, cc.lightened(0.2))
+			if i == shown - 1 and yd_open_flash > 0.0:
+				draw_arc(Vector2(cr.position.x + 12.0, cr.position.y + 10.0), 6.0 + 14.0 * (1.0 - clampf(yd_open_flash / 0.22, 0.0, 1.0)), 0.0, TAU, 16, Color(cc.r, cc.g, cc.b, yd_open_flash * 2.0), 2.0, true)
+			if row == 4 and shown > 10:
+				break
+	# 하단 버튼
+	yd_exchange_rect = Rect2(x + 22.0, y + h - 66.0, 270.0, 44.0)
+	var can_ex: bool = world.player.skill_shards >= GameData.SHARD_EXCHANGE_COST
+	Ui.button(self, yd_exchange_rect, "도술 조각 3개 교환", {"size": 16, "primary": can_ex, "disabled": not can_ex})
+	Ui.ltext(self, Vector2(x + 304.0, y + h - 56.0), "사냥 중 획득한 영단은 [영단] 버튼에서 언제든 개봉", 12, Ui.TEXT_DIM)
+	yd_close_rect = Rect2(x + w - 144.0, y + h - 66.0, 122.0, 44.0)
+	Ui.button(self, yd_close_rect, "닫기", {"size": 17})
 
 func _draw_test_modal() -> void:
 	if not modal_open:
@@ -788,7 +1003,11 @@ func _draw_test_modal() -> void:
 		["skills", "전체 도술 16종 해금"],
 		["cosmetics", "전체 외형·탈것 해금"],
 		["talismans", "고등급 부적 5장 지급"],
-		["gear", "영웅 장비 2종 지급"],
+		["gear", "영웅 장비 6부위 지급"],
+		["stones", "강화석 +30 지급"],
+		["breakstones", "돌파석 +10 지급"],
+		["yeongdan", "영단 하/중/상급 지급"],
+		["contrib", "문파 공헌도 +100 지급"],
 		["boss", "적혈 도깨비왕 즉시 소환"],
 		["chests", "모든 보물상자 초기화"],
 		["codex", "도감(화첩) 전체 완성"],
@@ -796,17 +1015,18 @@ func _draw_test_modal() -> void:
 		["quest_skip", "현재 퀘스트 목표 달성"],
 		["", "닫기"],
 	]
-	var bw: float = (w - 26.0 * 2.0 - 14.0) * 0.5
+	var cols := 3
+	var bw: float = (w - 26.0 * 2.0 - 12.0 * float(cols - 1)) / float(cols)
 	var bh := 52.0
 	var by := y + 86.0
 	for i in defs.size():
-		var col: int = i % 2
-		var row: int = int(i / 2.0)
-		var br := Rect2(x + 26.0 + col * (bw + 14.0), by + row * (bh + 10.0), bw, bh)
+		var col: int = i % cols
+		var row: int = int(i / float(cols))
+		var br := Rect2(x + 26.0 + col * (bw + 12.0), by + row * (bh + 9.0), bw, bh)
 		var action: String = str(defs[i][0])
 		if action == "":
 			test_close_rect = br
-		Ui.button(self, br, str(defs[i][1]), {"size": 18, "primary": action == "boss"})
+		Ui.button(self, br, str(defs[i][1]), {"size": 15 if str(defs[i][1]).length() > 9 else 17, "primary": action == "boss"})
 		test_btn_rects.append({"rect": br, "action": action})
 
 func _draw_toasts() -> void:

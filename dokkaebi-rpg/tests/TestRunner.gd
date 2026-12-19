@@ -372,21 +372,27 @@ func _ready() -> void:
 	menu._pointer_up(start_pt + Vector2(0, 80))
 	_check(p.gear_inv.size() == inv_before, "drag on item list does NOT equip (over-click prevented)")
 	_check(menu.is_scrolling == false, "pointer released after drag resets scrolling state")
-	# 짧은 탭 시뮬레이션 → 장착되어야 함
+	# 짧은 탭 시뮬레이션 → 선택됨 → [장착] 버튼으로 장착
 	menu.scroll = 0
 	menu.queue_redraw()
 	await get_tree().process_frame
 	menu._pointer_down(start_pt, -1)
 	menu._pointer_up(start_pt + Vector2(1, 1))
-	_check(p.gear_inv.size() == inv_before - 1 or p.equipped.get("weapon", null) != eq_before_w, "short tap on item equips it (inventory %d -> %d)" % [inv_before, p.gear_inv.size()])
+	_check(menu.sel_kind == "inv_gear" or menu.sel_kind == "inv_tal", "short tap on item selects it (%s)" % menu.sel_kind)
+	menu._execute({"kind": "gear_act", "id": "equip"})
+	_check(p.gear_inv.size() == inv_before - 1 or p.equipped.get("weapon", null) != eq_before_w, "detail [장착] equips selected item (inventory %d -> %d)" % [inv_before, p.gear_inv.size()])
 	# 탭 전환 + 모든 탭 그리기 오류 없음
+	_check(Menu.TAB_NAMES.size() == 6 and Menu.TAB_NAMES[5] == "문파", "menu has 6 tabs including 문파")
+	var tab_ok := true
 	for t in Menu.TAB_NAMES.size():
 		menu.tab = t
 		menu.scroll = 0
 		menu.queue_redraw()
 		await get_tree().process_frame
 		await get_tree().process_frame
-	_check(menu.tab == 4, "all 5 menu tabs render without errors")
+		if menu.tab != t:
+			tab_ok = false
+	_check(tab_ok, "all 6 menu tabs render without errors")
 	# 외형/탈것 탭: 해금 후 변경
 	w.test_unlock_cosmetics()
 	menu.tab = 3
@@ -539,7 +545,7 @@ func _ready() -> void:
 	var p2: Player = w2.player
 	_check(w2.zone_id == save_zone, "continue restores zone (%s)" % w2.zone_id)
 	_check(p2.gold == save_gold and p2.level == save_lv, "continue restores gold/level")
-	_check(p2.deck == ["fireball", "fireburst", "fireblade", "rush", "thunder"], "continue restores skill deck")
+	_check(p2.deck.slice(0, 5) == ["fireball", "fireburst", "fireblade", "rush", "thunder"] and str(p2.deck[5]) == "", "continue restores skill deck (6-slot padded)")
 	_check(p2.active_ult_family() == "fire", "continue restores synergy ultimate")
 	_check(p2.outfit == "gold" and p2.mount == "lion", "continue restores outfit & mount")
 	_check(p2.codex == save_codex, "continue restores codex shards")
@@ -574,6 +580,381 @@ func _ready() -> void:
 	for k in 70:
 		w2._process(0.05)
 	_check(not p2.dead and p2.hp > 0.0, "player revives after death timer")
+
+	# ---------------- 18. 장비 강화·개방·돌파·각성 & 분해 환급 (v0.2.0) ----------------
+	w2.auto_hunt = false
+	p2.gold = 500000
+	p2.stones = 5000
+	p2.break_stones = 100
+	p2.gear_inv.clear()
+	p2.talismans.clear()
+	var w_it: Dictionary = GameData.make_gear("weapon", 1, 5, "sword")
+	p2.gear_inv.append(w_it)
+	var pw0: float = GameData.gear_power(w_it)
+	var base_atk: int = int(GameData.gear_stats(w_it)["atk"])
+	var g_enh0: int = p2.gold
+	var s_enh0: int = p2.stones
+	var ok_en: bool = w2.enhance_gear(w_it)
+	_check(ok_en and int(w_it["enh"]) == 1, "enhance +1 succeeds without failure")
+	_check(p2.gold == g_enh0 - int(GameData.enh_cost(0)["gold"]) and p2.stones == s_enh0 - int(GameData.enh_cost(0)["stone"]), "enhance consumes gold + 강화석")
+	_check(GameData.gear_mult(w_it) > 1.0, "enhance increases gear stat multiplier (x%.3f)" % GameData.gear_mult(w_it))
+	for k in 49:
+		w2.enhance_gear(w_it)
+	_check(int(w_it["enh"]) == 50, "failure-free enhance reaches +50 (enh=%d)" % int(w_it["enh"]))
+	_check(GameData.gear_power(w_it) > pw0 * 1.5 and int(GameData.gear_stats(w_it)["atk"]) > base_atk, "enhance raises effective stats/power at +50 (power %.0f -> %.0f)" % [pw0, GameData.gear_power(w_it)])
+	var inv_g: int = int(w_it["inv_gold"])
+	var inv_s: int = int(w_it["inv_stone"])
+	_check(not w2.enhance_gear(w_it), "cannot enhance past +50")
+	_check(not w2.open_gear(GameData.make_gear("armor", 1, 3)), "open fails before +50")
+	var bs0: int = p2.break_stones
+	_check(w2.open_gear(w_it) and int(w_it["opened"]) == 1, "개방 succeeds at +50 with 돌파석")
+	_check(p2.break_stones == bs0 - int(GameData.open_cost()["break"]), "개방 consumes 돌파석")
+	_check(w2.breakthrough_gear(w_it) and int(w_it["break_lv"]) == 1, "돌파 1 succeeds")
+	w2.breakthrough_gear(w_it); w2.breakthrough_gear(w_it)
+	_check(int(w_it["break_lv"]) == 3 and not w2.breakthrough_gear(w_it), "돌파 caps at 3")
+	_check(not w2.awaken_gear(w_it), "각성 fails without duplicate gear")
+	var dup_it: Dictionary = GameData.make_gear("weapon", 1, 3, "sword")
+	p2.gear_inv.append(dup_it)
+	var inv_n: int = p2.gear_inv.size()
+	_check(w2.awaken_gear(w_it) and int(w_it["awaken"]) == 1, "각성 succeeds with duplicate same gear")
+	_check(p2.gear_inv.size() == inv_n - 1, "각성 consumes the duplicate")
+	_check(not GameData.is_duplicate_gear(w_it, GameData.make_gear("weapon", 2, 3, "sword")), "different rarity/name is not duplicate")
+	var refund_w: Dictionary = GameData.gear_refund(w_it)
+	var g_pre: int = p2.gold
+	var s_pre: int = p2.stones
+	var b_pre: int = p2.break_stones
+	_check(int(refund_w["gold"]) >= inv_g and int(refund_w["stone"]) == inv_s and int(refund_w["break"]) > 0, "dismantle refund_w includes all invested materials")
+	_check(w2.dismantle_gear(w_it), "dismantle removes gear")
+	_check(p2.gold == g_pre + int(refund_w["gold"]) and p2.stones == s_pre + int(refund_w["stone"]) and p2.break_stones == b_pre + int(refund_w["break"]), "dismantle refunds 100% invested gold/stones/breakstones")
+	_check(not w2.dismantle_gear(w_it), "same item cannot be dismantled twice")
+	# 특화 스탯: 무기 유형(치명/명중/사거리) + 팔찌(회피) + 허리띠(자연회복)
+	var staff_it: Dictionary = GameData.make_gear("weapon", 2, 6, "staff")
+	var bow_it: Dictionary = GameData.make_gear("weapon", 2, 6, "bow")
+	var sword_it: Dictionary = GameData.make_gear("weapon", 2, 6, "sword")
+	_check(float(GameData.gear_stats(staff_it)["rng"]) > 0.0 and int(GameData.gear_stats(staff_it)["hp"]) > 0, "staff_it weapon grants hp + range")
+	_check(float(GameData.gear_stats(bow_it)["acc"]) > 0.0 and float(GameData.gear_stats(bow_it)["rng"]) > 0.0, "bow_it weapon grants accuracy + range")
+	_check(float(GameData.gear_stats(sword_it)["crit"]) > 0.0 and int(GameData.gear_stats(sword_it)["def"]) > 0, "sword weapon grants def + crit")
+	var helm_t: Dictionary = GameData.make_gear("helm", 2, 6)
+	var glove_t: Dictionary = GameData.make_gear("gloves", 2, 6)
+	var brc: Dictionary = GameData.make_gear("bracelet", 2, 6)
+	var blt: Dictionary = GameData.make_gear("belt", 2, 6)
+	_check(float(GameData.gear_stats(helm_t)["crit"]) > 0.0 and float(GameData.gear_stats(glove_t)["acc"]) > 0.0, "helm grants crit and gloves grant accuracy")
+	var old_eq2: Dictionary = p2.equipped.duplicate(true)
+	p2.gear_inv.clear()
+	p2.equipped["bracelet"] = brc
+	p2.equipped["belt"] = null
+	p2.recalc()
+	var eva_ok: bool = p2.evasion > 0.0
+	p2.hp = p2.max_hp * 0.5
+	for k in 20:
+		p2.update(0.05)
+	var hp_no_belt: float = p2.hp
+	p2.equipped["belt"] = blt
+	p2.recalc()
+	p2.hp = p2.max_hp * 0.5
+	for k in 20:
+		p2.update(0.05)
+	var hp_belt: float = p2.hp
+	_check(eva_ok and p2.regen_flat > 0.0, "bracelet grants evasion, belt grants natural regen (eva %.1f, regen %.1f/s)" % [p2.evasion, p2.regen_flat])
+	_check(hp_belt > hp_no_belt + p2.regen_flat * 0.7, "belt natural regen heals extra HP without potions (%.0f vs %.0f)" % [hp_belt, hp_no_belt])
+	p2.equipped = old_eq2
+	p2.recalc()
+
+	# ---------------- 19. 도술 프리셋 A/B 원터치 · 물약 자동 % ----------------
+	p2.unlocked = GameData.SKILLS.keys().duplicate()
+	p2.deck = ["fireball", "fireburst", "fireblade", "rush", "heal", ""]
+	p2.active_preset = "A"
+	p2.sync_preset()
+	p2.presets = {"A": p2.deck.duplicate(), "B": ["fireblade", "rush", "thunder", "fireball", "heal", ""]}
+	_check(p2.active_preset == "A" and p2.deck.has("fireburst"), "preset A active with AOE deck")
+	_check(w2.switch_preset("B"), "switch_preset to B succeeds")
+	_check(p2.active_preset == "B" and p2.deck.has("thunder") and not p2.deck.has("fireburst"), "preset B switches deck one-touch (single target)")
+	_check(w2.switch_preset("A") and p2.deck.has("fireburst"), "switch back to preset A restores AOE deck")
+	_check(not w2.switch_preset("A"), "switching to already active preset is a no-op")
+	p2.deck[0] = "whirl"
+	p2.sync_preset()
+	w2.switch_preset("B")
+	_check(not p2.deck.has("whirl"), "editing preset A does not leak into preset B")
+	w2.switch_preset("A")
+	_check(p2.deck[0] == "whirl", "preset A keeps its edited skill")
+	p2.deck = ["fireball", "fireburst", "fireblade", "rush", "heal", ""]
+	p2.sync_preset()
+	# 물약 자동 % + AUTO 연동
+	w2.auto_hunt = false
+	p2.potion_cd = 0.0
+	w2.set_potion_auto(0)
+	_check(p2.potion_auto_pct == 0, "potion auto can be set to off (0%)")
+	p2.hp_pot = 5
+	p2.hp = p2.max_hp * 0.45
+	w2._auto_hunt(0.05)
+	_check(p2.hp_pot == 5, "AUTO does not auto-drink when potion auto is OFF")
+	w2.set_potion_auto(70)
+	for i in GameData.MAX_DECK:
+		p2.skill_cd[i] = 99.0
+	p2.potion_cd = 0.0
+	p2.hp = p2.max_hp * 0.45
+	var pot_before: int = p2.hp_pot
+	w2._auto_hunt(0.05)
+	_check(p2.hp_pot == pot_before - 1, "AUTO drinks HP potion when hp is below the 70% threshold")
+	w2.set_potion_auto(30)
+	_check(p2.potion_auto_pct == 30, "potion auto set to 30%")
+	var cyc1: int = w2.cycle_potion_auto()
+	_check([0, 30, 50, 70].has(cyc1), "HUD potion auto cycle sets a valid threshold (%d)" % cyc1)
+	# HUD 프리셋/물약 버튼 렌더
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud._preset_rects().size() == 2, "HUD exposes two one-touch preset buttons (A/B)")
+
+	# ---------------- 20. 영단(요괴 구슬) 개봉 · 도술 조각 ----------------
+	p2.yeongdan = {"low": 5, "mid": 2, "high": 1}
+	var g_yd: int = p2.gold
+	var st_yd: int = p2.stones
+	var lines_low: Array = w2.open_yeongdan_tier("low", 10)
+	_check(p2.yeongdan["low"] == 0 and lines_low.size() > 0, "open_yeongdan_tier(10) opens all 5 owned low orbs and returns results")
+	_check(p2.gold > g_yd and p2.stones > st_yd, "opening low yeongdan grants gold and enhance stones")
+	var lines_mid: Array = w2.open_yeongdan_tier("mid", 1)
+	_check(p2.yeongdan["mid"] == 1 and lines_mid.size() > 0, "opening mid yeongdan returns rewards")
+	var lines_high: Array = w2.open_yeongdan_tier("high", 1)
+	_check(p2.yeongdan["high"] == 0 and lines_high.size() > 0, "opening high yeongdan returns rewards")
+	_check(w2.open_yeongdan_tier("low", 1).is_empty(), "opening with 0 orbs returns empty")
+	p2.unlocked = GameData.SKILLS.keys().duplicate()
+	p2.skill_shards = 3
+	var g_skill: int = p2.gold
+	w2.exchange_skill_shards()
+	_check(p2.skill_shards == 0 and p2.gold == g_skill + GameData.SHARD_FALLBACK_GOLD, "skill shards convert to gold when all skills unlocked")
+	# HUD 영단 개봉 모달
+	w2.give_yeongdan("low", 3)
+	main.hud._open_yeongdan_modal()
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.yd_btn_rects.size() == 6, "yeongdan modal builds 6 open buttons (3 tiers x 1/10)")
+	var low_btn: Dictionary = {}
+	for b in main.hud.yd_btn_rects:
+		if str(b["tier"]) == "low" and int(b["count"]) == 1:
+			low_btn = b
+	var lr: Rect2 = low_btn["rect"]
+	main.hud._yeongdan_press(lr.position + lr.size * 0.5)
+	_check(main.hud.yd_results.size() > 0 and int(p2.yeongdan["low"]) == 2, "tapping yeongdan modal button opens orb and fills results")
+	for k in 12:
+		main.hud._process(0.05)
+	_check(main.hud.yd_reveal_n >= 1, "yeongdan reveal animation progresses results")
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	main.hud.modal_open = false
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+
+	# ---------------- 21. 구역 올클리어 영구 보상 ----------------
+	w2.zone_id = "village"
+	w2.chests_state["village"] = [1, 1, 0]
+	w2.load_zone("village")
+	await get_tree().process_frame
+	for z in GameData.ZONE_ORDER:
+		p2.zone_clear[z] = 0
+	p2.recalc()
+	var hp_before_clear: float = p2.max_hp
+	var ok_clear: bool = w2.open_chest(2)
+	_check(ok_clear and int(p2.zone_clear["village"]) == 1, "opening all 3 chests clears the zone and grants permanent bonus")
+	_check(p2.max_hp > hp_before_clear, "zone clear permanent bonus applies to stats (max_hp %.0f -> %.0f)" % [hp_before_clear, p2.max_hp])
+	_check(int(p2.zone_clear["bamboo"]) == 0, "other zones remain uncleared")
+	var hp_after_clear: float = p2.max_hp
+	w2.chests_state["village"] = [1, 1, 1]
+	_check(not w2._check_zone_clear(), "zone clear reward not granted twice")
+	_check(absf(p2.max_hp - hp_after_clear) < 0.01, "max_hp unchanged on repeated clear check")
+
+	# ---------------- 22. 문파: 협력 수련 · 도술 슬롯 확장 · 분신 토벌령 · 상점 ----------------
+	p2.guild_contrib = 1000
+	p2.guild_lanterns = [0, 0, 0]
+	p2.recalc()
+	var atk_g0: float = p2.atk
+	_check(w2.guild_train(0) and int(p2.guild_lanterns[0]) == 1, "lantern training levels up and spends contribution")
+	_check(p2.guild_contrib == 1000 - int(GameData.GUILD_LANTERNS[0]["cost_base"]), "lantern training deducts correct contribution cost")
+	_check(p2.atk > atk_g0, "적월 석등 raises attack stat (guild shared stat)")
+	_check(p2.deck_slots() == 5, "deck slots start at 5 before insight lantern Lv.5")
+	for k in 4:
+		w2.guild_train(2)
+	_check(int(p2.guild_lanterns[2]) == 4 and p2.deck_slots() == 5, "insight lantern Lv.4 still gives 5 slots")
+	w2.guild_train(2)
+	_check(p2.deck_slots() == 6, "통찰 석등 Lv.5 unlocks 6th skill slot")
+	p2.deck[5] = "fireball"
+	p2.recalc()
+	p2.mp = p2.max_mp
+	p2.skill_cd[5] = 0.0
+	_check(w2.cast_skill(5, Vector2.RIGHT), "6th skill slot can cast a skill")
+	main.hud._refresh_textures()
+	await get_tree().process_frame
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	_check(main.hud._skill_tex.size() == 6, "HUD refreshes 6 skill textures after slot unlock")
+	# 분신 토벌령
+	p2.guild_weekly_dmg = 0.0
+	p2.guild_week_id = w2._week_id()
+	p2.guild_weekly_claimed = false
+	_check(w2.guild_claim_weekly().is_empty(), "weekly claim fails with insufficient boss damage")
+	w2.travel_to_zone("altar")
+	await get_tree().process_frame
+	w2._spawn_boss()
+	await get_tree().process_frame
+	var boss_ref = w2.boss
+	_check(boss_ref != null and boss_ref.is_boss, "boss spawned for weekly damage test")
+	var wd0: float = p2.guild_weekly_dmg
+	w2.player_damage(boss_ref, 5.0, 0.0, p2.pos, {"source": "skill"})
+	_check(p2.guild_weekly_dmg > wd0, "boss damage is recorded to weekly 분신 토벌령 damage")
+	p2.guild_weekly_dmg = 45000.0
+	p2.guild_week_id = w2._week_id()
+	p2.guild_weekly_claimed = false
+	var c_pre: int = p2.guild_contrib
+	var wk_t: Dictionary = w2.guild_claim_weekly()
+	_check(not wk_t.is_empty() and p2.guild_weekly_claimed, "weekly claim grants reward once at top tier")
+	_check(p2.guild_contrib == c_pre + int(GameData.GUILD_WEEKLY_TIERS[2]["contrib"]), "weekly reward adds contribution")
+	_check(w2.guild_claim_weekly().is_empty(), "weekly reward cannot be claimed twice in same week")
+	# 문파 상점
+	p2.guild_contrib = 500
+	var st_g: int = p2.stones
+	_check(w2.guild_buy("stones") and p2.stones == st_g + 5, "guild shop exchanges contribution for stones")
+	var br_g: int = p2.break_stones
+	_check(w2.guild_buy("breakstone") and p2.break_stones == br_g + 1, "guild shop exchanges contribution for breakstone")
+	var yd_g: int = int(p2.yeongdan["high"])
+	_check(w2.guild_buy("yeongdan_high") and int(p2.yeongdan["high"]) == yd_g + 1, "guild shop exchanges contribution for high yeongdan")
+	p2.guild_contrib = 0
+	_check(not w2.guild_buy("stones"), "guild shop rejects purchase without enough contribution")
+	main.open_menu(5)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var menu2: Menu = main.menu
+	_check(menu2.visible and menu2.tab == 5 and menu2.lantern_rects.size() == 3 and menu2.guild_shop_rects.size() == 6, "문파 tab renders 3 lanterns, weekly claim, 6 shop items")
+	main.close_menu()
+	await get_tree().process_frame
+
+	# ---------------- 23. TEST 패널 신규 지급 버튼 ----------------
+	var yd_b: int = int(p2.yeongdan["low"])
+	w2.run_test_action("yeongdan")
+	_check(int(p2.yeongdan["low"]) == yd_b + 5 and int(p2.yeongdan["mid"]) >= 3 and int(p2.yeongdan["high"]) >= 2, "TEST yeongdan grants low/mid/high orbs")
+	var bs_b: int = p2.break_stones
+	w2.run_test_action("breakstones")
+	_check(p2.break_stones == bs_b + 10, "TEST breakstones grants +10 돌파석")
+	var st_b: int = p2.stones
+	w2.run_test_action("stones")
+	_check(p2.stones == st_b + 30, "TEST stones grants +30 강화석")
+	var ct_b: int = p2.guild_contrib
+	w2.run_test_action("contrib")
+	_check(p2.guild_contrib == ct_b + 100, "TEST contrib grants +100 문파 공헌도")
+	main.hud.modal_open = true
+	main.hud.modal_kind = "test"
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.test_btn_rects.size() == 16, "TEST modal renders 16 buttons (15 actions + close) in 3 columns")
+	main.hud.modal_open = false
+
+	# ---------------- 24. 상단 지역 배너/토스트 지원 문자 (이모지 네모 깨짐 수정) ----------------
+	var sans_f: Font = Ui.sans()
+	_check(sans_f.has_char("◆".unicode_at(0)), "font supports ◆ banner symbol")
+	_check(not sans_f.has_char("【".unicode_at(0)), "font lacks 【 (removed from banner text)")
+	var src_world: String = FileAccess.get_file_as_string("res://scripts/World.gd")
+	var src_game: String = FileAccess.get_file_as_string("res://scripts/Game.gd")
+	var src_hud: String = FileAccess.get_file_as_string("res://scripts/HUD.gd")
+	_check(not ("【" in src_world) and not ("【" in src_game) and not ("【" in src_hud), "banner/toast strings no longer contain unsupported 【 】 glyphs")
+
+	# ---------------- 25. 이동·모션: 관성 · 다중 프레임 스프라이트 · 탈것 · 카메라 ----------------
+	_check(p2.sprite.hframes == 8 and p2.sprite.texture.get_width() >= p2.sprite.texture.get_height() * 4, "player uses 8-frame sprite sheet (hframes=%d)" % p2.sprite.hframes)
+	p2.guild_weekly_dmg = 0.0
+	p2.move_input = Vector2(1, 0)
+	p2.attack_anim = 0.0
+	p2.vel = Vector2.ZERO
+	p2.update(0.05)
+	var v1: float = p2.vel.length()
+	_check(v1 > 0.3 and v1 < p2.spd * 0.8, "player accelerates smoothly instead of instant max speed (v=%.2f / %.2f)" % [v1, p2.spd])
+	for k in 30:
+		p2.update(0.05)
+	_check(p2.vel.length() > p2.spd * 0.85, "player reaches near max speed after acceleration")
+	var max_v: float = p2.vel.length()
+	p2.move_input = Vector2.ZERO
+	p2.update(0.05)
+	var v_after: float = p2.vel.length()
+	_check(v_after > 0.0 and v_after < max_v, "player decelerates smoothly after input release (%.2f -> %.2f)" % [max_v, v_after])
+	for k in 40:
+		p2.update(0.05)
+	_check(p2.vel.length() < 0.1, "player comes to a stop after deceleration")
+	# 걷기 프레임 사이클
+	p2.move_input = Vector2(1, 0)
+	p2.attack_anim = 0.0
+	var frames_seen := {}
+	for k in 32:
+		p2.update(0.05)
+		frames_seen[int(p2.sprite.frame)] = true
+	_check(frames_seen.size() >= 3 and (frames_seen.has(0) or frames_seen.has(1) or frames_seen.has(2) or frames_seen.has(3)), "walking cycles multiple walk frames (%s)" % str(frames_seen.keys()))
+	p2.attack_anim = 0.3
+	p2.update(0.05)
+	_check(int(p2.sprite.frame) == 4 or int(p2.sprite.frame) == 5, "attack uses attack frame (frame=%d)" % int(p2.sprite.frame))
+	_check(p2.sprite.scale.x > 1.0 or absf(p2.sprite.position.x) > 0.0, "attack applies lunge/squash-stretch motion")
+	p2.attack_anim = 0.0
+	p2.move_input = Vector2.ZERO
+	for k in 40:
+		p2.update(0.05)
+	_check(int(p2.sprite.frame) == 6, "idle returns to idle frame 6")
+	# 탈것 질주 애니메이션
+	p2.mount = "tiger"
+	if not p2.mounts_owned.has("tiger"):
+		p2.mounts_owned.append("tiger")
+	p2.recalc()
+	p2.move_input = Vector2(1, 0)
+	var mframes := {}
+	var mbob_max := 0.0
+	for k in 40:
+		p2.update(0.05)
+		if p2.mount_sprite.hframes > 1:
+			mframes[int(p2.mount_sprite.frame)] = true
+		mbob_max = maxf(mbob_max, absf(p2.mount_sprite.position.y))
+	_check(p2.mount_sprite.visible and p2.mount_sprite.hframes == 8, "mount uses 8-frame gallop sheet")
+	_check(mframes.size() >= 3 and mbob_max > 0.05, "mount gallop animates legs and bounces (%d frames, bob %.2f)" % [mframes.size(), mbob_max])
+	_check(p2.sprite.position.y > 0.5, "rider sits on bouncing mount with separate phase")
+	p2.move_input = Vector2.ZERO
+	for k in 40:
+		p2.update(0.05)
+	p2.mount = "none"
+	p2.recalc()
+	# 몬스터 애니메이션 + 관성
+	var mob_t: Monster = w2._spawn_monster({"kind": "kid", "center": Vector2(0.0, 2.0), "radius": 1.5, "max": 1})
+	await get_tree().process_frame
+	_check(mob_t.sprite.hframes == 8, "monster uses 8-frame sprite sheet")
+	for k in 12:
+		mob_t.update(0.05)
+	p2.pos = mob_t.pos + Vector2(4.0, 0.0)
+	p2.hp = p2.max_hp
+	p2.dead = false
+	mob_t.aggro = true
+	mob_t.vel = Vector2.ZERO
+	mob_t.update(0.05)
+	var first_v: float = mob_t.vel.length()
+	mob_t.update(0.05)
+	_check(first_v > 0.0 and first_v < mob_t.speed * 0.8, "monster accelerates smoothly (v=%.2f / %.2f)" % [first_v, mob_t.speed])
+	var mv_frames := {}
+	for k in 30:
+		mob_t.update(0.05)
+		mv_frames[int(mob_t.sprite.frame)] = true
+	_check(mv_frames.size() >= 2 and (mv_frames.has(0) or mv_frames.has(1) or mv_frames.has(2) or mv_frames.has(3)), "monster animates walk frames while moving (%s)" % str(mv_frames.keys()))
+	mob_t.attack_anim = 0.3
+	mob_t.update(0.01)
+	_check(int(mob_t.sprite.frame) == 4 or int(mob_t.sprite.frame) == 5, "monster attack shows attack frame")
+	mob_t.queue_free()
+	w2.monsters.erase(mob_t)
+	# 카메라 look-ahead & 감쇠
+	w2.auto_hunt = false
+	p2.move_input = Vector2(1, 0)
+	for k in 25:
+		p2.update(0.05)
+		w2._update_camera(0.05)
+	var look_after: float = w2.cam_look.length()
+	_check(look_after > 0.2, "camera applies movement look-ahead (look=%.2f)" % look_after)
+	p2.move_input = Vector2.ZERO
+	for k in 45:
+		p2.update(0.05)
+		w2._update_camera(0.05)
+	_check(w2.cam_look.length() < look_after, "camera look-ahead eases back when stopping")
+	_check(w2.cam_rig.position.distance_to(Vector3(p2.pos.x, 0.0, p2.pos.y)) < 1.5, "camera rig follows player with smoothing")
 
 	# ---------------- 마무리 ----------------
 	_clear_save()

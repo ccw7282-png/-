@@ -10,15 +10,30 @@ var exp := 0
 var gold := 0
 var hp_pot := 5
 var mp_pot := 3
+var stones := 0
+var break_stones := 0
+var skill_shards := 0
+var yeongdan := {"low": 0, "mid": 0, "high": 0}
 var kills := 0
 var boss_kills := 0
 var playtime := 0.0
 var evade_count := 0
+var potion_auto_pct := 50
+var potion_cd := 0.0
+
+var presets := {"A": ["fireball", "fireburst", "fireblade", "rush", "heal", ""], "B": ["fireblade", "rush", "thunder", "fireball", "heal", ""]}
+var active_preset := "A"
+var zone_clear := {"village": 0, "bamboo": 0, "fog": 0, "altar": 0}
+var guild_contrib := 0
+var guild_lanterns := [0, 0, 0]
+var guild_weekly_dmg := 0.0
+var guild_week_id := 0
+var guild_weekly_claimed := false
 
 var unlocked: Array = []
 var deck: Array = []
 var ult_gauge := 100.0
-var equipped := {"weapon": null, "armor": null}
+var equipped := {"weapon": null, "armor": null, "helm": null, "gloves": null, "bracelet": null, "belt": null}
 var gear_inv: Array = []
 var talismans: Array = []
 var tal_eq: Array = [null, null, null, null, null]
@@ -45,6 +60,10 @@ var dodge_cd_mult := 1.0
 var move_mult := 1.0
 var evade_bonus := 25.0
 var regen_pct := 0.0
+var regen_flat := 0.0
+var accuracy := 0.0
+var range_bonus := 0.0
+var evasion := 0.0
 var has_evade_ult_bonus := false
 var buff_atk := 0.0
 var buff_t := 0.0
@@ -62,7 +81,7 @@ var input_locked := 0.0
 var facing := 1
 var aim := Vector2(1, 0)
 var atk_cd := 0.0
-var skill_cd := [0.0, 0.0, 0.0, 0.0, 0.0]
+var skill_cd := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var dodge_cd := 0.0
 var dodge_inv := 0.0
 var dodge_t := 0.0
@@ -77,6 +96,9 @@ var attack_anim := 0.0
 var potion_anim := 0.0
 var walk_t := 0.0
 var moving := false
+var vel := Vector2.ZERO
+var dust_t := 0.0
+var mount_phase := 0.0
 var levelup_glow := 0.0
 var time_alive := 0.0
 var last_hurt_time := -10.0
@@ -90,10 +112,10 @@ var _hero_tex: Texture2D
 
 func setup(p_world) -> void:
 	world = p_world
-	_hero_tex = Ui.texture("res://assets/img/char_hero.png")
-	sprite = make_billboard(_hero_tex, HERO_H, true)
+	_hero_tex = _sheet_tex("char_hero.png", "char_hero_sheet.png")
+	sprite = make_billboard(_hero_tex, HERO_H, true, 8)
 	add_child(sprite)
-	mount_sprite = make_billboard(Ui.texture("res://assets/img/mount_tiger.png"), 2.3, true)
+	mount_sprite = make_billboard(_sheet_tex("mount_tiger.png", "mount_tiger_sheet.png"), 2.3, true, 8)
 	mount_sprite.visible = false
 	add_child(mount_sprite)
 	# 발밑 그림자
@@ -135,13 +157,24 @@ func _shadow_mat() -> StandardMaterial3D:
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return m
 
-func make_billboard(tex: Texture2D, h: float, discard: bool = true) -> Sprite3D:
+func _sheet_tex(single: String, sheet: String) -> Texture2D:
+	if ResourceLoader.exists("res://assets/img/" + sheet):
+		return Ui.texture("res://assets/img/" + sheet)
+	return Ui.texture("res://assets/img/" + single)
+
+func make_billboard(tex: Texture2D, h: float, discard: bool = true, frames: int = 1) -> Sprite3D:
 	var s := Sprite3D.new()
 	s.texture = tex
 	s.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	s.shaded = false
 	s.double_sided = true
 	s.centered = true
+	if frames > 1:
+		s.hframes = frames
+		s.frame = 6 if frames == 8 else 0
+		if tex.get_width() < int(tex.get_height()) * 4:
+			s.hframes = 1
+			s.frame = 0
 	if discard:
 		s.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 		s.alpha_scissor_threshold = 0.4
@@ -159,7 +192,15 @@ func _apply_look() -> void:
 	sprite.modulate = dye
 	var md: Dictionary = GameData.MOUNTS.get(mount, GameData.MOUNTS["none"])
 	if str(md["sprite"]) != "":
-		mount_sprite.texture = Ui.texture("res://assets/img/" + str(md["sprite"]))
+		var single: String = str(md["sprite"])
+		var sheet: String = single.replace(".png", "_sheet.png")
+		mount_sprite.texture = _sheet_tex(single, sheet)
+		if mount_sprite.texture.get_width() >= mount_sprite.texture.get_height() * 4:
+			mount_sprite.hframes = 8
+			mount_sprite.frame = 6
+		else:
+			mount_sprite.hframes = 1
+			mount_sprite.frame = 0
 		var th: float = maxf(1.0, float(mount_sprite.texture.get_height()))
 		mount_sprite.pixel_size = float(md["h"]) / th
 		mount_sprite.offset = Vector2(0, th * 0.5)
@@ -182,6 +223,16 @@ func apply_save(save: Dictionary) -> void:
 	gold = int(save.get("gold", 0))
 	hp_pot = int(save.get("hp_pot", 5))
 	mp_pot = int(save.get("mp_pot", 3))
+	stones = int(save.get("stones", 0))
+	break_stones = int(save.get("break_stones", 0))
+	skill_shards = int(save.get("skill_shards", 0))
+	yeongdan = {"low": 0, "mid": 0, "high": 0}
+	var yd: Dictionary = save.get("yeongdan", {})
+	for k in GameData.YEONGDAN_ORDER:
+		yeongdan[k] = maxi(0, int(yd.get(k, 0)))
+	potion_auto_pct = int(save.get("potion_auto_pct", 50))
+	if not [0, 30, 50, 70].has(potion_auto_pct):
+		potion_auto_pct = 50
 	kills = int(save.get("kills", 0))
 	boss_kills = int(save.get("boss_kills", 0))
 	playtime = float(save.get("playtime", 0.0))
@@ -197,19 +248,68 @@ func apply_save(save: Dictionary) -> void:
 			deck.append(sid if unlocked.has(sid) else "")
 		else:
 			deck.append("")
-	while deck.size() < GameData.DECK_SIZE:
+	while deck.size() < GameData.MAX_DECK:
 		deck.append("")
-	if deck.size() > GameData.DECK_SIZE:
-		deck.resize(GameData.DECK_SIZE)
+	if deck.size() > GameData.MAX_DECK:
+		deck.resize(GameData.MAX_DECK)
+	# 프리셋 A/B
+	active_preset = str(save.get("active_preset", "A"))
+	if active_preset != "A" and active_preset != "B":
+		active_preset = "A"
+	presets = {}
+	var sp: Dictionary = save.get("presets", {})
+	if sp is Dictionary and not sp.is_empty():
+		for pk in ["A", "B"]:
+			var arr: Array = []
+			var src: Array = sp.get(pk, [])
+			for i in GameData.MAX_DECK:
+				var sid2 := str(src[i]) if i < src.size() else ""
+				arr.append(sid2 if (sid2 != "" and unlocked.has(sid2) and GameData.SKILLS.has(sid2)) else "")
+			presets[pk] = arr
+	else:
+		var pa: Array = deck.duplicate()
+		var pb: Array = []
+		for i in GameData.MAX_DECK:
+			var sid3 := str(GameData.DEFAULT_PRESET_B[i]) if i < GameData.DEFAULT_PRESET_B.size() else ""
+			pb.append(sid3 if unlocked.has(sid3) else "")
+		presets = {"A": pa, "B": pb}
+	if presets[active_preset] != deck:
+		# 저장된 덱을 활성 프리셋으로 동기화 (없거나 비어 있을 때만)
+		var cur_arr: Array = presets.get(active_preset, [])
+		var has_any := false
+		for v in cur_arr:
+			if str(v) != "":
+				has_any = true
+		if not has_any:
+			presets[active_preset] = deck.duplicate()
+		else:
+			deck = cur_arr.duplicate()
+	# 구역 올클리어
+	zone_clear = {}
+	var zc: Dictionary = save.get("zone_clear", {})
+	for z in GameData.ZONE_ORDER:
+		zone_clear[z] = 1 if int(zc.get(z, 0)) == 1 else 0
+	# 문파
+	guild_contrib = maxi(0, int(save.get("guild_contrib", 0)))
+	guild_lanterns = [0, 0, 0]
+	var gl: Array = save.get("guild_lanterns", [0, 0, 0])
+	for i in 3:
+		guild_lanterns[i] = clampi(int(gl[i]) if i < gl.size() else 0, 0, int(GameData.GUILD_LANTERNS[i]["max"]))
+	guild_weekly_dmg = maxf(0.0, float(save.get("guild_weekly_dmg", 0.0)))
+	guild_week_id = int(save.get("guild_week_id", 0))
+	guild_weekly_claimed = bool(save.get("guild_weekly_claimed", false))
 	ult_gauge = clampf(float(save.get("ult_gauge", 100.0)), 0.0, 100.0)
 	var eq: Dictionary = save.get("equipped", {})
 	for sl in GameData.GEAR_SLOTS:
 		var it = eq.get(sl, null)
-		equipped[sl] = it if (it is Dictionary and not it.is_empty()) else null
+		if it is Dictionary and not it.is_empty():
+			equipped[sl] = GameData.normalize_gear((it as Dictionary).duplicate(true))
+		else:
+			equipped[sl] = null
 	gear_inv = []
 	for it in save.get("gear_inv", []):
 		if it is Dictionary and not it.is_empty():
-			gear_inv.append(it)
+			gear_inv.append(GameData.normalize_gear((it as Dictionary).duplicate(true)))
 	talismans = []
 	for it in save.get("talismans", []):
 		if it is Dictionary and not it.is_empty():
@@ -254,31 +354,94 @@ func apply_save(save: Dictionary) -> void:
 	_apply_look()
 
 func to_save() -> Dictionary:
+	sync_preset()
+	var eq_out := {}
+	for sl in GameData.GEAR_SLOTS:
+		eq_out[sl] = equipped.get(sl, null)
 	return {
-		"ver": 1, "level": level, "exp": exp, "gold": gold, "hp_pot": hp_pot, "mp_pot": mp_pot,
+		"ver": GameData.SAVE_VER, "level": level, "exp": exp, "gold": gold, "hp_pot": hp_pot, "mp_pot": mp_pot,
+		"stones": stones, "break_stones": break_stones, "skill_shards": skill_shards, "yeongdan": yeongdan.duplicate(),
 		"kills": kills, "boss_kills": boss_kills, "playtime": playtime, "evade_count": evade_count,
-		"unlocked": unlocked.duplicate(), "deck": deck.duplicate(), "ult_gauge": ult_gauge,
-		"equipped": {"weapon": equipped.get("weapon", null), "armor": equipped.get("armor", null)},
+		"unlocked": unlocked.duplicate(), "deck": deck.duplicate(), "presets": presets.duplicate(true), "active_preset": active_preset,
+		"potion_auto_pct": potion_auto_pct, "ult_gauge": ult_gauge,
+		"equipped": eq_out,
 		"gear_inv": gear_inv.duplicate(true),
 		"talismans": talismans.duplicate(true), "tal_eq": tal_eq.duplicate(true),
 		"outfit": outfit, "mount": mount, "outfits_owned": outfits_owned.duplicate(), "mounts_owned": mounts_owned.duplicate(),
-		"codex": codex.duplicate(), "codex_kills": codex_kills.duplicate(),
+		"codex": codex.duplicate(), "codex_kills": codex_kills.duplicate(), "zone_clear": zone_clear.duplicate(),
+		"guild_contrib": guild_contrib, "guild_lanterns": guild_lanterns.duplicate(), "guild_weekly_dmg": guild_weekly_dmg,
+		"guild_week_id": guild_week_id, "guild_weekly_claimed": guild_weekly_claimed,
 		"hp": hp, "mp": mp,
 	}
 
-## 능력치 재계산 (레벨 + 장비 + 부적 세트 + 도감)
+## 현재 도술 슬롯 수 (기본 5칸 + 문파 통찰 석등 Lv.5 해금 1칸)
+func deck_slots() -> int:
+	var n: int = GameData.DECK_SIZE
+	if guild_lanterns.size() > 2 and int(guild_lanterns[2]) >= int(GameData.GUILD_LANTERNS[2].get("slot_at", 999)):
+		n += 1
+	return mini(n, GameData.MAX_DECK)
+
+func sync_preset() -> void:
+	if presets == null or presets.is_empty():
+		return
+	var arr: Array = deck.duplicate()
+	while arr.size() < GameData.MAX_DECK:
+		arr.append("")
+	if arr.size() > GameData.MAX_DECK:
+		arr.resize(GameData.MAX_DECK)
+	if deck_slots() < GameData.MAX_DECK:
+		for i in range(deck_slots(), GameData.MAX_DECK):
+			arr[i] = ""
+	presets[active_preset] = arr
+
+## 도술 프리셋 A/B 원터치 전환
+func set_active_preset(p: String) -> bool:
+	if not presets.has(p) or p == active_preset:
+		return false
+	sync_preset()
+	active_preset = p
+	var src: Array = presets.get(p, [])
+	deck = []
+	var slots: int = deck_slots()
+	for i in GameData.MAX_DECK:
+		var sid := str(src[i]) if i < src.size() else ""
+		if i < slots and sid != "" and unlocked.has(sid) and GameData.SKILLS.has(sid):
+			deck.append(sid)
+		else:
+			deck.append("")
+	recalc()
+	return true
+
+func add_guild_weekly_damage(dmg: float) -> void:
+	if dmg > 0.0:
+		guild_weekly_dmg += dmg
+
+func attack_range() -> float:
+	return 3.3 + range_bonus
+
+## 능력치 재계산 (레벨 + 장비 + 부적 세트 + 도감 + 구역 올클리어 + 문파 협력 수련)
 func recalc() -> void:
 	var b: Dictionary = GameData.base_stats(level)
 	var e_atk := 0.0
 	var e_def := 0.0
 	var e_hp := 0.0
 	var e_crit := 0.0
+	var e_acc := 0.0
+	var e_rng := 0.0
+	var e_eva := 0.0
+	var e_regen := 0.0
 	for sl in GameData.GEAR_SLOTS:
 		var it = equipped.get(sl, null)
-		if it != null:
-			e_atk += float(it.get("atk", 0))
-			e_def += float(it.get("def", 0))
-			e_hp += float(it.get("hp", 0))
+		if it != null and it is Dictionary and not it.is_empty():
+			var gs: Dictionary = GameData.gear_stats(it)
+			e_atk += float(gs["atk"])
+			e_def += float(gs["def"])
+			e_hp += float(gs["hp"])
+			e_crit += float(gs["crit"])
+			e_acc += float(gs["acc"])
+			e_rng += float(gs["rng"])
+			e_eva += float(gs["eva"])
+			e_regen += float(gs["regen"])
 	# 부적 개별 능력치
 	var t_atk := 0.0
 	var t_hp := 0.0
@@ -307,6 +470,7 @@ func recalc() -> void:
 	has_evade_ult_bonus = false
 	var atk_mult := 1.0
 	var hp_mult := 1.0
+	var def_mult := 1.0
 	if int(set_counts.get("rabbit", 0)) >= 2:
 		move_mult += 0.08
 		dodge_cd_mult -= 0.15
@@ -334,12 +498,39 @@ func recalc() -> void:
 	atk_mult += float(shards) * float(GameData.CODEX_BONUS_PER["atk_pct"])
 	hp_mult += float(shards) * float(GameData.CODEX_BONUS_PER["hp_pct"])
 	var codex_crit: float = float(shards) * float(GameData.CODEX_BONUS_PER["crit"])
+	# 구역 올클리어 영구 보상
+	var zc_crit := 0.0
+	for z in GameData.ZONE_ORDER:
+		if int(zone_clear.get(z, 0)) == 1 and GameData.ZONE_CLEAR_BONUS.has(z):
+			var zb: Dictionary = GameData.ZONE_CLEAR_BONUS[z]
+			atk_mult += float(zb.get("atk_pct", 0.0))
+			hp_mult += float(zb.get("hp_pct", 0.0))
+			def_mult += float(zb.get("def_pct", 0.0))
+			skill_mult += float(zb.get("skill_pct", 0.0))
+			ult_mult += float(zb.get("ult_pct", 0.0))
+			zc_crit += float(zb.get("crit", 0.0))
+	# 문파 협력 수련(석등 3종) 공용 스탯
+	for i in 3:
+		if i >= GameData.GUILD_LANTERNS.size():
+			break
+		var gd: Dictionary = GameData.GUILD_LANTERNS[i]
+		var glv: int = int(guild_lanterns[i]) if i < guild_lanterns.size() else 0
+		if glv <= 0:
+			continue
+		atk_mult += float(gd.get("atk_pct", 0.0)) * float(glv)
+		hp_mult += float(gd.get("hp_pct", 0.0)) * float(glv)
+		def_mult += float(gd.get("def_pct", 0.0)) * float(glv)
+		skill_mult += float(gd.get("skill_pct", 0.0)) * float(glv)
 	max_hp = (float(b["max_hp"]) + e_hp + t_hp) * hp_mult
 	max_mp = float(b["max_mp"])
 	atk = (float(b["atk"]) + e_atk + t_atk) * atk_mult
-	defense = float(b["def"]) + e_def + t_def
+	defense = (float(b["def"]) + e_def + t_def) * def_mult
 	spd = float(b["spd"]) * move_mult
-	crit = float(b["crit"]) + e_crit + t_crit + codex_crit
+	crit = float(b["crit"]) + e_crit + t_crit + codex_crit + zc_crit
+	accuracy = e_acc
+	range_bonus = e_rng
+	evasion = e_eva
+	regen_flat = e_regen
 	hp = minf(hp, max_hp)
 	mp = minf(mp, max_mp)
 	_apply_look()
@@ -379,6 +570,13 @@ func is_invulnerable() -> bool:
 func take_damage(dmg: float) -> float:
 	if dead or is_invulnerable():
 		return 0.0
+	# 팔찌 회피: 수치만큼 피격을 무효화할 확률
+	if evasion > 0.0 and randf() < clampf(evasion * 0.002, 0.0, 0.25):
+		invuln = 0.18
+		if world != null:
+			world.fx.popup(pos, "회피!", Color(0.65, 0.9, 1.0), 24)
+		Sfx.play("dash", -6.0, 1.3)
+		return 0.0
 	var reduced: float = maxf(1.0, dmg - (defense + buff_def) * 0.6)
 	if shield_hp > 0.0:
 		var absorbed: float = minf(shield_hp, reduced)
@@ -413,9 +611,10 @@ func use_hp_potion() -> bool:
 			world.hud.toast("체력 물약이 부족합니다!")
 			Sfx.play("click", -8.0)
 		return false
-	if hp >= max_hp - 0.5:
+	if hp >= max_hp - 0.5 or potion_cd > 0.0:
 		return false
 	hp_pot -= 1
+	potion_cd = 0.7
 	var amt: float = (max_hp * 0.45 + 40.0) * heal_mult
 	hp = minf(max_hp, hp + amt)
 	potion_anim = 0.35
@@ -506,14 +705,15 @@ func update(delta: float) -> void:
 	if dead:
 		dead_t -= delta
 		sprite.modulate = Color(0.55, 0.55, 0.62, 0.7)
-		sprite.rotation.z = lerpf(sprite.rotation.z, deg_to_rad(80.0 * facing), 8.0 * delta)
+		sprite.rotation.z = lerpf(sprite.rotation.z, deg_to_rad(80.0 * facing), clampf(8.0 * delta, 0.0, 1.0))
 		if mount_sprite.visible:
 			mount_sprite.modulate = Color(0.5, 0.5, 0.55, 0.5)
 		_apply_pos()
 		return
 	playtime += delta
 	atk_cd = maxf(0.0, atk_cd - delta)
-	for i in GameData.DECK_SIZE:
+	potion_cd = maxf(0.0, potion_cd - delta)
+	for i in GameData.MAX_DECK:
 		skill_cd[i] = maxf(0.0, skill_cd[i] - delta)
 	dodge_cd = maxf(0.0, dodge_cd - delta)
 	dodge_inv = maxf(0.0, dodge_inv - delta)
@@ -533,6 +733,8 @@ func update(delta: float) -> void:
 		buff_def = 0.0
 	if regen_pct > 0.0:
 		hp = minf(max_hp, hp + max_hp * regen_pct * delta)
+	if regen_flat > 0.0:
+		hp = minf(max_hp, hp + regen_flat * delta)
 
 	if dodge_t > 0.0:
 		dodge_t -= delta
@@ -547,16 +749,42 @@ func update(delta: float) -> void:
 		return
 
 	var inp := get_inp()
-	moving = inp.length() > 0.08
-	if moving:
-		pos += inp * spd * delta
+	var want_move: bool = inp.length() > 0.08
+	# 부드러운 가속·감속(관성)
+	if want_move:
+		var target_vel: Vector2 = inp.limit_length(1.0) * spd
+		vel = vel.lerp(target_vel, clampf(10.0 * delta, 0.0, 1.0))
 		if absf(inp.x) > 0.1:
 			facing = 1 if inp.x > 0.0 else -1
-		walk_t += delta * 11.0
+	else:
+		vel = vel.lerp(Vector2.ZERO, clampf(13.0 * delta, 0.0, 1.0))
+		if vel.length() < 0.08:
+			vel = Vector2.ZERO
+	pos += vel * delta
+	var cur_spd: float = vel.length()
+	moving = cur_spd > 0.25
+	if moving:
+		walk_t += delta * (10.0 + cur_spd * 0.9)
+		if mount_sprite.visible:
+			mount_phase += delta * (9.5 + cur_spd * 1.5)
+		else:
+			mount_phase += delta * (4.0 + cur_spd * 0.6)
 		hp = minf(max_hp, hp + max_hp * 0.004 * delta)
 		mp = minf(max_mp, mp + max_mp * 0.012 * delta)
+		# 발밑 먼지 / 발굽 파티클
+		dust_t -= delta
+		if dust_t <= 0.0 and world != null:
+			if mount_sprite.visible:
+				dust_t = 0.085
+				var dp: Vector2 = pos + Vector2(-float(facing) * 0.7, 0.1)
+				world.fx.ring(dp, 0.18, Color(0.85, 0.76, 0.58, 0.5), 0.26, 0.14, 0.85)
+				world.fx.sparks(dp, Color(0.82, 0.72, 0.54), 2, 1.1, 0.13)
+			else:
+				dust_t = 0.17
+				world.fx.sparks(pos + Vector2(-float(facing) * 0.45, 0.05), Color(0.8, 0.72, 0.58), 1, 0.9, 0.15)
 	else:
-		walk_t = lerpf(walk_t, 0.0, 10.0 * delta)
+		walk_t = lerpf(walk_t, 0.0, clampf(10.0 * delta, 0.0, 1.0))
+		mount_phase = lerpf(mount_phase, 0.0, clampf(8.0 * delta, 0.0, 1.0))
 		hp = minf(max_hp, hp + max_hp * 0.015 * delta)
 		mp = minf(max_mp, mp + max_mp * 0.035 * delta)
 	_clamp_pos()
@@ -574,16 +802,63 @@ func _apply_pos() -> void:
 func _update_visual(delta: float) -> void:
 	sprite.flip_h = facing < 0
 	mount_sprite.flip_h = facing < 0
-	var bob: float = absf(sin(walk_t)) * 0.12 if moving else sin(time_alive * 2.2) * 0.03
+	var cur_spd: float = vel.length()
+	var spd_ratio: float = clampf(cur_spd / maxf(spd, 0.01), 0.0, 1.0)
+	var fsign: float = float(facing)
+	# ---- 프레임 애니메이션 (8프레임 시트: 0..3 보행, 4..5 공격, 6 대기, 7 시전/웅크림) ----
+	var atk_phase: float = 0.0
+	if attack_anim > 0.0:
+		atk_phase = clampf(1.0 - attack_anim / 0.3, 0.0, 1.0)
+	var rider_frame := 6
+	if attack_anim > 0.0:
+		rider_frame = 4 if attack_anim > 0.14 else 5
+	elif moving:
+		rider_frame = posmod(int(walk_t * 0.55), 4)
+	if sprite.hframes > 1:
+		sprite.frame = rider_frame
+	var mount_frame := 6
+	if attack_anim > 0.0:
+		mount_frame = 4 if attack_anim > 0.14 else 5
+	elif moving:
+		mount_frame = posmod(int(mount_phase * 0.62), 4)
+	if mount_sprite.hframes > 1:
+		mount_sprite.frame = mount_frame
+	var bob: float = 0.0
 	var lunge := 0.0
 	if attack_anim > 0.0:
-		lunge = sin(clampf(attack_anim / 0.2, 0.0, 1.0) * PI) * 0.35 * facing
-	var tilt: float = sin(walk_t) * 0.03 if moving else 0.0
-	var base_y := 0.72 if mount_sprite.visible else 0.0
-	sprite.position = Vector3(lunge, base_y + bob, 0.0)
-	sprite.rotation.z = lerpf(sprite.rotation.z, tilt, 12.0 * delta)
+		lunge = sin(clampf(attack_anim / 0.2, 0.0, 1.0) * PI) * 0.42 * fsign
+	var tilt_t := 0.0
+	var sq := 0.0  # 스쿼시&스트레치 (+면 납작해짐)
+	var base_y := 0.0
 	if mount_sprite.visible:
-		mount_sprite.position = Vector3(lunge * 0.5, bob * 0.4, 0.0)
+		# 탈것: 질주 바운스(발굽 리듬) + 전방 기울임, 기수는 위상이 다른 탄성 바운드
+		var m_bounce: float = absf(sin(mount_phase)) * 0.24 * (0.3 + 0.7 * spd_ratio)
+		var m_tilt: float = (sin(mount_phase * 0.5) * 0.05 * spd_ratio + 0.06 * spd_ratio) * fsign + sin(atk_phase * PI) * 0.10 * fsign
+		mount_sprite.position = Vector3(lunge * 0.5, m_bounce, 0.0)
+		mount_sprite.rotation.z = lerpf(mount_sprite.rotation.z, -m_tilt, clampf(12.0 * delta, 0.0, 1.0))
+		var r_bounce: float = absf(sin(mount_phase - 0.75)) * 0.15 * (0.3 + 0.7 * spd_ratio)
+		base_y = 0.72 + r_bounce
+		tilt_t = (sin(mount_phase - 0.75) * 0.06 * spd_ratio + 0.05 * spd_ratio) * fsign + sin(atk_phase * PI) * 0.14 * fsign
+		sq = (absf(sin(mount_phase - 0.75)) - 0.5) * 0.05 * spd_ratio
+	else:
+		if moving:
+			var stride: float = absf(sin(walk_t * 0.55))
+			bob = stride * 0.11 * spd_ratio
+			sq = (stride - 0.5) * 0.055 * spd_ratio
+			tilt_t = 0.045 * spd_ratio * fsign
+		base_y = bob
+	if attack_anim > 0.0:
+		var ap: float = sin(atk_phase * PI)
+		sq += 0.07 * ap
+		tilt_t += 0.11 * ap * fsign
+		if mount_sprite.visible:
+			base_y += 0.05 * ap
+	var tilt: float = sin(walk_t) * 0.02 if moving and not mount_sprite.visible else 0.0
+	sprite.position = Vector3(lunge, base_y, 0.0)
+	sprite.rotation.z = lerpf(sprite.rotation.z, tilt - tilt_t, clampf(12.0 * delta, 0.0, 1.0))
+	sprite.scale = Vector3(1.0 + sq, 1.0 - sq, 1.0)
+	if not mount_sprite.visible:
+		mount_sprite.position = Vector3(lunge * 0.5, 0.0, 0.0)
 	var od: Dictionary = GameData.OUTFITS.get(outfit, GameData.OUTFITS["default"])
 	var dye: Color = od["dye"]
 	var col := Color(dye.r, dye.g, dye.b, 1.0)
@@ -596,6 +871,12 @@ func _update_visual(delta: float) -> void:
 	elif dodge_inv > 0.0:
 		col = Color(0.6, 0.85, 1.0, 0.72)
 	sprite.modulate = col
+	if mount_sprite.visible:
+		mount_sprite.modulate = Color(dye.r, dye.g, dye.b, 1.0).lerp(Color(1, 1, 1), 0.55)
+		if hurt_flash > 0.0:
+			mount_sprite.modulate = Color(1.0, 0.5, 0.45, 1.0)
+	elif dodge_inv > 0.0:
+		mount_sprite.modulate = Color(0.62, 0.85, 1.0, 0.78)
 	ring_node.visible = true
 	var sc: float = 1.05 + (0.25 if levelup_glow > 0.0 else 0.0)
 	ring_node.scale = Vector3(sc, 1.0, sc)

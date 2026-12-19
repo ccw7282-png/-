@@ -42,6 +42,8 @@ var field_list: Array = []
 var save_t := 0.0
 var cam_yaw := 0.0
 var cam_target_yaw := 0.0
+var cam_look := Vector2.ZERO
+var npc_time := 0.0
 var portal_spin := 0.0
 
 var zone_id := "village"
@@ -122,6 +124,7 @@ func setup(p_game, save: Dictionary) -> void:
 	player.pos = Vector2(-6.0, 3.5)
 	if st.has("pos") and st["pos"] is Array and st["pos"].size() >= 2:
 		player.pos = Vector2(float(st["pos"][0]), float(st["pos"][1]))
+	_guild_refresh_week()
 	load_zone(zone_id, true)
 
 func _make_env() -> void:
@@ -207,7 +210,7 @@ func load_zone(zid: String, initial: bool = false) -> void:
 	var pp := Vector3(player.pos.x, 0.0, player.pos.y)
 	cam_rig.position = pp
 	if hud != null and not initial:
-		hud.toast("【%s】 %s" % [zd["name"], zd["sub"]], Ui.GOLD)
+		hud.toast("◆ %s ◆  %s" % [zd["name"], zd["sub"]], Ui.GOLD)
 	if hud != null:
 		hud.banner(str(zd["name"]), str(zd["sub"]))
 
@@ -602,13 +605,17 @@ func _add_npc(id: String, name: String, sp: String, h: float, pos: Vector2, labe
 	var root := Node3D.new()
 	root.position = Vector3(pos.x, 0, pos.y)
 	stage.add_child(root)
-	var tex: Texture2D = Ui.texture("res://assets/img/" + sp)
+	var sheet: String = sp.replace(".png", "_sheet.png")
+	var tex: Texture2D = Ui.texture("res://assets/img/" + sheet) if ResourceLoader.exists("res://assets/img/" + sheet) else Ui.texture("res://assets/img/" + sp)
 	var spr := Sprite3D.new()
 	spr.texture = tex
 	spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	spr.shaded = false
 	spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if tex.get_width() >= tex.get_height() * 4:
+		spr.hframes = 8
+		spr.frame = 6
 	var th: float = maxf(1.0, float(tex.get_height()))
 	spr.pixel_size = h / th
 	spr.offset = Vector2(0, th * 0.5)
@@ -704,11 +711,19 @@ func _update_camera(delta: float) -> void:
 	if absf(cam_yaw - cam_target_yaw) < 0.002:
 		cam_yaw = cam_target_yaw
 	cam_rig.rotation.y = cam_yaw
-	var want := Vector3(player.pos.x, 0.0, player.pos.y)
+	# 진행 방향 시선 선행(look-ahead) + 부드러운 댐핑
+	var desired_look := Vector2.ZERO
+	if player != null and player.vel.length() > 0.5:
+		desired_look = player.vel.normalized() * minf(player.vel.length() * 0.42, 1.9)
 	if delta > 0.0:
-		cam_rig.position = cam_rig.position.lerp(want, clampf(7.5 * delta, 0.0, 1.0))
+		cam_look = cam_look.lerp(desired_look, clampf(2.6 * delta, 0.0, 1.0))
 	else:
-		cam_rig.position = cam_rig.position.lerp(want, 0.25)
+		cam_look = Vector2.ZERO
+	var want := Vector3(player.pos.x + cam_look.x, 0.0, player.pos.y + cam_look.y)
+	if delta > 0.0:
+		cam_rig.position = cam_rig.position.lerp(want, clampf(5.0 * delta, 0.0, 1.0))
+	else:
+		cam_rig.position = want
 	if shake > 0.0:
 		cam.h_offset = randf_range(-1.0, 1.0) * shake * 0.45
 		cam.v_offset = randf_range(-1.0, 1.0) * shake * 0.45
@@ -721,6 +736,12 @@ func _update_camera(delta: float) -> void:
 		var ring := portal_node.get_node_or_null("Ring")
 		if ring != null:
 			ring.rotation.y += delta * 1.8
+	# NPC 미세 호흡 바운드
+	npc_time += delta
+	for i in npcs.size():
+		var nn = npcs[i].get("node", null)
+		if nn != null and is_instance_valid(nn):
+			nn.position.y = sin(npc_time * 2.1 + float(i) * 1.7) * 0.035
 
 func rotate_camera(dir: int) -> void:
 	cam_target_yaw += deg_to_rad(45.0) * float(dir)
@@ -896,6 +917,7 @@ func _tick(delta: float) -> void:
 	save_t += delta
 	if save_t >= 8.0:
 		save_t = 0.0
+		_guild_refresh_week()
 		save_game()
 
 func _clamp_player_pos() -> void:
@@ -993,10 +1015,10 @@ func _skill_aim_range(s: Dictionary) -> float:
 	if s["kind"] == "heal" or s["kind"] == "shield" or s["kind"] == "purify":
 		return 0.0
 	if s["kind"] == "melee_multi" or s["kind"] == "aoe_self" or s["kind"] == "storm":
-		return AIM_RANGE_MELEE
+		return AIM_RANGE_MELEE + player.range_bonus * 0.5
 	if s["kind"] == "dash":
 		return maxf(AIM_RANGE_MELEE, float(s.get("range", 0.0)) + 2.0)
-	return AIM_RANGE_RANGED
+	return AIM_RANGE_RANGED + player.range_bonus
 
 func do_basic_attack(dir: Vector2) -> void:
 	if player.dead or player.atk_cd > 0.0 or dash_t > 0.0:
@@ -1022,9 +1044,10 @@ func do_basic_attack(dir: Vector2) -> void:
 	combo_t = 0.85
 	var mult: float = [1.0, 1.0, 1.45][combo_count]
 	var col := Color(1.0, 0.86, 0.55) if combo_count == 2 else Color(0.92, 0.96, 1.0)
-	fx.slash(origin, dir.angle(), BASE_ATTACK_RANGE * 0.72, 130.0, col, 0.22, 18.0 if combo_count == 2 else 13.0, 90.0)
+	var arange: float = player.attack_range()
+	fx.slash(origin, dir.angle(), arange * 0.72, 130.0, col, 0.22, 18.0 if combo_count == 2 else 13.0, 90.0)
 	Sfx.play("swing", -5.0, 1.0 + combo_count * 0.12)
-	var hits: Array = _cone_hits(origin, dir, BASE_ATTACK_RANGE, 118.0)
+	var hits: Array = _cone_hits(origin, dir, arange, 118.0)
 	for m in hits:
 		player_damage(m, mult, player.crit, player.pos, {"source": "basic"})
 	if combo_count == 2 and hits.size() > 0:
@@ -1033,7 +1056,7 @@ func do_basic_attack(dir: Vector2) -> void:
 		_clamp_player_pos()
 
 func cast_skill(idx: int, dir: Vector2) -> bool:
-	if player.dead or idx < 0 or idx >= GameData.DECK_SIZE or dash_t > 0.0:
+	if player.dead or idx < 0 or idx >= GameData.MAX_DECK or dash_t > 0.0:
 		return false
 	var sid := str(player.deck[idx]) if idx < player.deck.size() else ""
 	if sid == "" or not GameData.SKILLS.has(sid):
@@ -1286,9 +1309,12 @@ func player_damage(m: Monster, mult: float, crit_chance: float, from_pos: Vector
 	base *= m.status_dmg_mult()
 	if is_crit:
 		base *= player.crit_mult
-	var dmg: float = maxf(1.0, base - m.defense * 0.75)
+	var eff_def: float = maxf(0.0, m.defense * 0.75 - player.accuracy)
+	var dmg: float = maxf(1.0, base - eff_def)
 	dmg *= randf_range(0.93, 1.07)
 	var final := int(round(dmg))
+	if m.is_boss:
+		player.add_guild_weekly_damage(float(final))
 	m.take_damage(float(final), is_crit, from_pos, 9.0 if m.is_boss else 14.0, 0.0)
 	var hit_pos := m.pos + Vector2(0.0, -m.height * 0.5)
 	if is_crit:
@@ -1418,7 +1444,9 @@ func _auto_hunt(delta: float) -> void:
 	player.auto_move = Vector2.ZERO
 	if player.dead:
 		return
-	if player.hp < player.max_hp * 0.4 and player.hp_pot > 0:
+	# 자동 물약: 유저가 설정한 체력 임계치(%)
+	var auto_pct: int = player.potion_auto_pct
+	if auto_pct > 0 and player.hp < player.max_hp * float(auto_pct) / 100.0 and player.hp_pot > 0:
 		player.use_hp_potion()
 	if player.mp < player.max_mp * 0.22 and player.mp_pot > 0:
 		player.use_mp_potion()
@@ -1481,7 +1509,7 @@ func _auto_hunt(delta: float) -> void:
 	_auto_use_skills(t, dist, dirn)
 	_try_auto_ult(t, dist, dirn)
 
-	var reach: float = BASE_ATTACK_RANGE - 0.55
+	var reach: float = player.attack_range() - 0.55
 	if dist > reach:
 		player.auto_move = dirn
 		auto_stuck_t += delta
@@ -1746,8 +1774,13 @@ func on_monster_killed(m: Monster) -> void:
 		for k in 3:
 			_spawn_loot("gear", pos, 0, GameData.roll_gear(player.level + 1, 0.35))
 		_spawn_loot("talisman", pos, 0, GameData.make_talisman(GameData.TAL_SET_ORDER[randi() % GameData.TAL_SET_ORDER.size()], 2 + (1 if randf() < 0.4 else 0), player.level + 2))
-		var ensured: Dictionary = GameData.make_gear(GameData.GEAR_SLOTS[randi() % 2], 2 + (1 if randf() < 0.35 else 0), player.level + 2)
+		var ensured: Dictionary = GameData.make_gear(GameData.GEAR_SLOTS[randi() % GameData.GEAR_SLOTS.size()], 2 + (1 if randf() < 0.35 else 0), player.level + 2)
 		_spawn_loot("gear", pos, 0, ensured)
+		# 보스 확정 드랍: 영단(중급·상급) · 돌파석 · 강화석
+		_spawn_loot("yeongdan", pos, 2, {"tier": "mid"})
+		_spawn_loot("yeongdan", pos, 1, {"tier": "high"})
+		_spawn_loot("breakstone", pos, 1, {})
+		_spawn_loot("stone", pos, 6, {})
 	else:
 		if randf() < 0.20:
 			_spawn_loot("hp", pos, 1, {})
@@ -1757,6 +1790,11 @@ func on_monster_killed(m: Monster) -> void:
 			_spawn_loot("gear", pos, 0, GameData.roll_gear(player.level, 0.0))
 		if randf() < (0.22 if m.is_elite else 0.08):
 			_spawn_loot("talisman", pos, 0, GameData.roll_talisman(player.level, 0.1))
+		# 영단(요괴 구슬) · 강화석 드랍
+		if randf() < (0.58 if m.is_elite else 0.32):
+			_spawn_loot("yeongdan", pos, 1, {"tier": "low" if randf() < (0.55 if m.is_elite else 0.9) else "mid"})
+		if randf() < (0.55 if m.is_elite else 0.30):
+			_spawn_loot("stone", pos, randi_range(1, 2 if m.is_elite else 1), {})
 
 func _spawn_loot(kind: String, pos: Vector2, amount: int, item: Dictionary) -> void:
 	var l := Loot.new()
@@ -1780,21 +1818,39 @@ func pickup_loot(l: Loot) -> void:
 			Sfx.play("potion", -5.0, 1.1)
 			if hud != null:
 				hud.toast("마나 물약 +%d" % l.amount)
+		"stone":
+			player.stones += l.amount
+			Sfx.play("coin", -7.0, 1.25)
+			if hud != null:
+				hud.toast("강화석 +%d" % l.amount, Color(1.0, 0.82, 0.45))
+		"breakstone":
+			player.break_stones += l.amount
+			Sfx.play("talisman", -6.0, 0.9)
+			if hud != null:
+				hud.toast("돌파석 +%d" % l.amount, Color(1.0, 0.55, 0.5))
+		"yeongdan":
+			var tier: String = str(l.item.get("tier", "low"))
+			player.yeongdan[tier] = int(player.yeongdan.get(tier, 0)) + l.amount
+			Sfx.play("potion", -6.0, 1.35)
+			if hud != null:
+				hud.toast("%s +%d — 상단 [영단]에서 개봉!" % [GameData.YEONGDAN_NAMES[tier], l.amount], GameData.YEONGDAN_COLORS[tier])
 		"gear":
 			give_gear(l.item)
 		"talisman":
 			give_talisman(l.item)
 
-func give_gear(item: Dictionary) -> void:
+func give_gear(item: Dictionary, silent: bool = false) -> void:
+	if item.is_empty():
+		return
 	if player.gear_inv.size() >= 40:
 		player.gold += int(item.get("price", 10))
-		if hud != null:
+		if hud != null and not silent:
 			hud.toast("가방이 가득 차 [%s] %s 자동 판매 (+%s G)" % [GameData.RARITY_NAMES[int(item["rarity"])], item["name"], Ui.fmt(int(item.get("price", 10)))])
 		Sfx.play("coin", -4.0)
 		return
-	player.gear_inv.append(item)
+	player.gear_inv.append(GameData.normalize_gear(item))
 	var better: bool = _gear_is_upgrade(item)
-	if hud != null:
+	if hud != null and not silent:
 		var txt: String = "획득: [%s] %s" % [GameData.RARITY_NAMES[int(item["rarity"])], item["name"]]
 		if better:
 			txt += "  ▲전투력 상승!"
@@ -1802,15 +1858,15 @@ func give_gear(item: Dictionary) -> void:
 		hud.toast(txt, GameData.RARITY_COLORS[int(item["rarity"])])
 	Sfx.play("click", -5.0, 1.3)
 
-func give_talisman(item: Dictionary) -> void:
+func give_talisman(item: Dictionary, silent: bool = false) -> void:
 	if player.talismans.size() >= 40:
 		player.gold += int(item.get("price", 10))
-		if hud != null:
+		if hud != null and not silent:
 			hud.toast("부적 주머니가 가득 차 %s 자동 판매 (+%s G)" % [item["name"], Ui.fmt(int(item.get("price", 10)))])
 		Sfx.play("coin", -4.0)
 		return
 	player.talismans.append(item)
-	if hud != null:
+	if hud != null and not silent:
 		hud.toast("부적 획득: %s" % item["name"], GameData.RARITY_COLORS[int(item["rarity"])])
 		hud.bag_pulse = 1.0
 	Sfx.play("talisman", -3.0, 1.2)
@@ -2115,6 +2171,16 @@ func open_chest(idx: int) -> bool:
 			var got_k: String = give_codex_shard("")
 			if got_k != "":
 				parts.append("화첩 조각 [%s]" % GameData.MONSTERS[got_k]["name"])
+	if int(reward.get("stones", 0)) > 0:
+		player.stones += int(reward["stones"])
+		parts.append("강화석 %d" % int(reward["stones"]))
+	if int(reward.get("break", 0)) > 0:
+		player.break_stones += int(reward["break"])
+		parts.append("돌파석 %d" % int(reward["break"]))
+	if str(reward.get("yeongdan", "")) != "":
+		var yt: String = str(reward["yeongdan"])
+		player.yeongdan[yt] = int(player.yeongdan.get(yt, 0)) + 1
+		parts.append("%s 1" % GameData.YEONGDAN_NAMES[yt])
 	if hud != null:
 		hud.toast("보물상자 개봉!  " + " · ".join(parts), Ui.GOLD)
 		hud.bag_pulse = 1.0
@@ -2126,7 +2192,35 @@ func open_chest(idx: int) -> bool:
 			auto_hunt = false
 			player.auto_move = Vector2.ZERO
 	_quest_on_chest()
+	_check_zone_clear()
 	save_game()
+	return true
+
+## 구역 숨은 보물상자 3/3 달성 → 영구 보상 지급
+func _check_zone_clear() -> bool:
+	var st: Array = chests_state.get(zone_id, [0, 0, 0])
+	var all_open := true
+	for v in st:
+		if int(v) == 0:
+			all_open = false
+	if not all_open:
+		return false
+	if int(player.zone_clear.get(zone_id, 0)) == 1:
+		return false
+	player.zone_clear[zone_id] = 1
+	player.recalc()
+	var zb: Dictionary = GameData.ZONE_CLEAR_BONUS[zone_id]
+	var zname: String = str(GameData.ZONES[zone_id]["name"])
+	fx.ring(player.pos, 1.6, Ui.GOLD, 0.8, 0.24, 3.2)
+	fx.glow(player.pos, 3.4, Color(1.0, 0.84, 0.42), 0.8)
+	fx.pillar(player.pos, 1.3, Color(1.0, 0.85, 0.45), 0.7, 6.0)
+	fx.popup(player.pos + Vector2(0, -4.4), "구역 올클리어!", Ui.GOLD, 38, true)
+	if hud != null:
+		hud.banner("구역 올클리어!", "%s — 영구 보상: %s" % [zname, str(zb["desc"])], Ui.GOLD)
+		hud.toast("◆ %s ◆ 보물상자 3/3 달성! [%s] 영구 보상: %s" % [zname, str(zb["name"]), str(zb["desc"])], Ui.GOLD)
+		hud.flash_screen(Color(1.0, 0.86, 0.45, 0.35), 0.35)
+	Sfx.play("levelup", -1.0)
+	Sfx.play("chest", -2.0, 1.2)
 	return true
 
 func near_context() -> Dictionary:
@@ -2230,6 +2324,16 @@ func claim_quest_reward() -> bool:
 	if int(q.get("mp_pot", 0)) > 0:
 		player.mp_pot += int(q["mp_pot"])
 		parts.append("마나 물약 %d개" % int(q["mp_pot"]))
+	if int(q.get("stones", 0)) > 0:
+		player.stones += int(q["stones"])
+		parts.append("강화석 %d" % int(q["stones"]))
+	if int(q.get("break", 0)) > 0:
+		player.break_stones += int(q["break"])
+		parts.append("돌파석 %d" % int(q["break"]))
+	if str(q.get("yd", "")) != "" and GameData.YEONGDAN_ORDER.has(str(q["yd"])):
+		var qyd: String = str(q["yd"])
+		player.yeongdan[qyd] = int(player.yeongdan.get(qyd, 0)) + 1
+		parts.append("%s 1" % GameData.YEONGDAN_NAMES[qyd])
 	for it_def in q.get("items", []):
 		var ilvl: int = maxi(int(it_def.get("ilvl", 1)), lvl_now)
 		var item: Dictionary = GameData.make_gear(str(it_def["slot"]), int(it_def["rarity"]), ilvl)
@@ -2347,6 +2451,478 @@ func _start_chest_guide() -> void:
 	Sfx.play("click", -2.0, 1.15)
 
 # =====================================================================
+#  v0.2.0 — 장비 강화·개방·돌파·각성 / 분해 환급
+# =====================================================================
+
+func enhance_gear(it: Dictionary) -> bool:
+	if it == null or it.is_empty():
+		return false
+	GameData.normalize_gear(it)
+	var lvl: int = int(it.get("enh", 0))
+	if lvl >= GameData.ENH_MAX:
+		if hud != null:
+			hud.toast("이미 +%d 최대 강화입니다 — [개방]으로 돌파 단계를 여세요" % GameData.ENH_MAX, Ui.GOLD)
+		return false
+	var c: Dictionary = GameData.enh_cost(lvl)
+	var need_g: int = int(c["gold"])
+	var need_s: int = int(c["stone"])
+	if player.gold < need_g or player.stones < need_s:
+		if hud != null:
+			hud.toast("강화 재료 부족 — 필요: %s G · 강화석 %d (보유 %s G · %d)" % [Ui.fmt(need_g), need_s, Ui.fmt(player.gold), player.stones])
+		Sfx.play("click", -8.0)
+		return false
+	player.gold -= need_g
+	player.stones -= need_s
+	it["enh"] = lvl + 1
+	it["inv_gold"] = int(it.get("inv_gold", 0)) + need_g
+	it["inv_stone"] = int(it.get("inv_stone", 0)) + need_s
+	player.recalc()
+	if hud != null:
+		var next_lbl: String = "+%d" % (lvl + 1)
+		if lvl + 1 == GameData.ENH_MAX:
+			hud.toast("강화 완료! [%s] +%d — [개방] 가능! (실패 없는 강화)" % [it["name"], GameData.ENH_MAX], Ui.GOLD)
+		else:
+			hud.toast("강화 성공! [%s] %s (재료 %s G · 강화석 %d · 실패 없음)" % [it["name"], next_lbl, Ui.fmt(need_g), need_s], Color(1.0, 0.86, 0.5))
+	Sfx.play("click", -3.0, 1.05 + 0.004 * float(lvl))
+	if (lvl + 1) % 10 == 0:
+		Sfx.play("levelup", -8.0, 1.2)
+		if hud != null:
+			hud.bag_pulse = 1.0
+	if _is_gear_in_inventory(it):
+		_check_gear_auto_equip_hint(it)
+	save_game()
+	return true
+
+func _is_gear_in_inventory(it: Dictionary) -> bool:
+	for g in player.gear_inv:
+		if is_same(g, it):
+			return true
+	return false
+
+func _check_gear_auto_equip_hint(_it: Dictionary) -> void:
+	pass
+
+func open_gear(it: Dictionary) -> bool:
+	if it == null or it.is_empty():
+		return false
+	GameData.normalize_gear(it)
+	if int(it.get("enh", 0)) < GameData.ENH_MAX:
+		if hud != null:
+			hud.toast("%s 개방에는 +%d 강화가 필요합니다 (현재 +%d)" % [it["name"], GameData.ENH_MAX, int(it.get("enh", 0))])
+		Sfx.play("click", -8.0)
+		return false
+	if int(it.get("opened", 0)) == 1:
+		if hud != null:
+			hud.toast("이미 개방된 장비입니다 — [돌파]로 성장하세요")
+		return false
+	var c: Dictionary = GameData.open_cost()
+	if player.gold < int(c["gold"]) or player.break_stones < int(c["break"]):
+		if hud != null:
+			hud.toast("개방 재료 부족 — 필요: %s G · 돌파석 %d (보유 %d)" % [Ui.fmt(int(c["gold"])), int(c["break"]), player.break_stones])
+		Sfx.play("click", -8.0)
+		return false
+	player.gold -= int(c["gold"])
+	player.break_stones -= int(c["break"])
+	it["opened"] = 1
+	it["inv_gold"] = int(it.get("inv_gold", 0)) + int(c["gold"])
+	it["inv_break"] = int(it.get("inv_break", 0)) + int(c["break"])
+	player.recalc()
+	if hud != null:
+		hud.toast("개방 성공! [%s] — 능력치 +10%% · 돌파 %d단계 개방 (돌파석 %d · %s G)" % [it["name"], GameData.BREAK_MAX, int(c["break"]), Ui.fmt(int(c["gold"]))], Ui.GOLD)
+		hud.flash_screen(Color(1.0, 0.8, 0.4, 0.18), 0.25)
+	Sfx.play("levelup", -4.0, 1.05)
+	save_game()
+	return true
+
+func breakthrough_gear(it: Dictionary) -> bool:
+	if it == null or it.is_empty():
+		return false
+	GameData.normalize_gear(it)
+	if int(it.get("opened", 0)) != 1:
+		if hud != null:
+			hud.toast("먼저 [+50 강화 → 개방]을 완료하세요")
+		Sfx.play("click", -8.0)
+		return false
+	var bl: int = int(it.get("break_lv", 0))
+	if bl >= GameData.BREAK_MAX:
+		if hud != null:
+			hud.toast("이미 최대 돌파(%d/%d) — [각성]에 도전하세요" % [GameData.BREAK_MAX, GameData.BREAK_MAX], Ui.GOLD)
+		return false
+	var c: Dictionary = GameData.break_cost(bl)
+	if player.gold < int(c["gold"]) or player.break_stones < int(c["break"]):
+		if hud != null:
+			hud.toast("돌파 재료 부족 — 필요: %s G · 돌파석 %d (보유 %d)" % [Ui.fmt(int(c["gold"])), int(c["break"]), player.break_stones])
+		Sfx.play("click", -8.0)
+		return false
+	player.gold -= int(c["gold"])
+	player.break_stones -= int(c["break"])
+	it["break_lv"] = bl + 1
+	it["inv_gold"] = int(it.get("inv_gold", 0)) + int(c["gold"])
+	it["inv_break"] = int(it.get("inv_break", 0)) + int(c["break"])
+	player.recalc()
+	if hud != null:
+		hud.toast("돌파 성공! [%s] 돌파 %d/%d — 능력치 상승 (돌파석 %d · %s G)" % [it["name"], bl + 1, GameData.BREAK_MAX, int(c["break"]), Ui.fmt(int(c["gold"]))], Ui.GOLD)
+	Sfx.play("levelup", -4.0, 1.12)
+	if bl + 1 == GameData.BREAK_MAX:
+		Sfx.play("ult", -10.0, 1.3)
+	save_game()
+	return true
+
+func find_duplicate_gear_index(it: Dictionary) -> int:
+	for i in player.gear_inv.size():
+		if is_same(player.gear_inv[i], it):
+			continue
+		if GameData.is_duplicate_gear(it, player.gear_inv[i]):
+			return i
+	return -1
+
+func awaken_gear(it: Dictionary) -> bool:
+	if it == null or it.is_empty():
+		return false
+	GameData.normalize_gear(it)
+	if int(it.get("break_lv", 0)) < GameData.BREAK_MAX:
+		if hud != null:
+			hud.toast("각성에는 돌파 %d/%d 완료가 필요합니다" % [GameData.BREAK_MAX, GameData.BREAK_MAX])
+		Sfx.play("click", -8.0)
+		return false
+	var aw: int = int(it.get("awaken", 0))
+	if aw >= GameData.AWAKEN_MAX:
+		if hud != null:
+			hud.toast("이미 최대 각성(%d/%d)입니다" % [GameData.AWAKEN_MAX, GameData.AWAKEN_MAX], Ui.GOLD)
+		return false
+	var dup: int = find_duplicate_gear_index(it)
+	if dup < 0:
+		if hud != null:
+			hud.toast("동일 장비가 필요합니다 — 같은 이름의 [%s]를 1개 더 모으세요" % str(it["name"]))
+		Sfx.play("click", -8.0)
+		return false
+	var c: Dictionary = GameData.awaken_cost(aw)
+	if player.gold < int(c["gold"]):
+		if hud != null:
+			hud.toast("각성 재료 부족 — 필요: %s G" % Ui.fmt(int(c["gold"])))
+		Sfx.play("click", -8.0)
+		return false
+	player.gold -= int(c["gold"])
+	player.gear_inv.remove_at(dup)
+	it["awaken"] = aw + 1
+	it["inv_gold"] = int(it.get("inv_gold", 0)) + int(c["gold"])
+	player.recalc()
+	if hud != null:
+		hud.toast("각성 성공! [%s] 각성 %d/%d — 동일 장비 1개 소모, 능력치 +%d%%" % [it["name"], aw + 1, GameData.AWAKEN_MAX, int(GameData.AWAKEN_PCT_PER * 100.0)], Ui.GOLD)
+		hud.banner("각성 성공!", "%s  각성 %d" % [it["name"], aw + 1], Color(1.0, 0.82, 0.45))
+		hud.flash_screen(Color(1.0, 0.86, 0.45, 0.28), 0.3)
+	Sfx.play("ult", -10.0, 1.45)
+	Sfx.play("levelup", -3.0)
+	save_game()
+	return true
+
+## 분해: 소모된 강화 재료(엽전·강화석·돌파석)를 100% 환급하여 상위 장비로 손해 없이 갈아탄다
+func dismantle_gear(it: Dictionary) -> bool:
+	if it == null or it.is_empty():
+		return false
+	var removed := false
+	for i in player.gear_inv.size():
+		if is_same(player.gear_inv[i], it):
+			player.gear_inv.remove_at(i)
+			removed = true
+			break
+	if not removed:
+		for sl in GameData.GEAR_SLOTS:
+			if is_same(player.equipped.get(sl, null), it):
+				player.equipped[sl] = null
+				removed = true
+				break
+	if not removed:
+		return false
+	var r: Dictionary = GameData.gear_refund(it)
+	player.gold += int(r["gold"])
+	player.stones += int(r["stone"])
+	player.break_stones += int(r["break"])
+	player.recalc()
+	if hud != null:
+		var parts: Array = ["+%s G" % Ui.fmt(int(r["gold"]))]
+		if int(r["stone"]) > 0:
+			parts.append("강화석 +%d" % int(r["stone"]))
+		if int(r["break"]) > 0:
+			parts.append("돌파석 +%d" % int(r["break"]))
+		hud.toast("분해 완료 [%s] — 강화 재료 환급: %s" % [str(it["name"]), " · ".join(parts)], Ui.GOLD)
+	Sfx.play("coin", -1.0, 1.15)
+	save_game()
+	return true
+
+# =====================================================================
+#  v0.2.0 — 도술 프리셋 A/B · 물약 자동 %
+# =====================================================================
+
+func switch_preset(p: String) -> bool:
+	if not player.set_active_preset(p):
+		return false
+	if hud != null:
+		hud._refresh_textures()
+		var role: String = "사냥 광역" if p == "A" else "보스 단일"
+		hud.toast("도술 프리셋 %s [%s] 원터치 전환!" % [p, role], Ui.GOLD)
+	Sfx.play("click", -2.0, 1.15 if p == "A" else 0.88)
+	save_game()
+	return true
+
+func cycle_preset() -> String:
+	var nxt: String = "B" if player.active_preset == "A" else "A"
+	switch_preset(nxt)
+	return nxt
+
+func set_potion_auto(pct: int) -> void:
+	if not [0, 30, 50, 70].has(pct):
+		pct = 50
+	player.potion_auto_pct = pct
+	if hud != null:
+		var lbl: String = "끄기" if pct == 0 else "%d%% 이하" % pct
+		hud.toast("체력 물약 자동 복용: %s" % lbl, Color(1.0, 0.62, 0.58) if pct > 0 else Ui.TEXT_DIM)
+	Sfx.play("click", -4.0, 1.05)
+	save_game()
+
+func cycle_potion_auto() -> int:
+	var arr: Array = [0, 30, 50, 70]
+	var i: int = arr.find(player.potion_auto_pct)
+	var nxt: int = int(arr[(i + 1) % arr.size()]) if i >= 0 else 50
+	set_potion_auto(nxt)
+	return nxt
+
+# =====================================================================
+#  v0.2.0 — 영단(요괴 구슬) 개봉
+# =====================================================================
+
+func give_yeongdan(tier: String, n: int = 1) -> void:
+	if not GameData.YEONGDAN_ORDER.has(tier):
+		return
+	player.yeongdan[tier] = int(player.yeongdan.get(tier, 0)) + n
+
+func open_yeongdan_tier(tier: String, count: int = 1) -> Array:
+	if not GameData.YEONGDAN_ORDER.has(tier):
+		return []
+	var have: int = int(player.yeongdan.get(tier, 0))
+	count = mini(count, have)
+	if count <= 0:
+		if hud != null:
+			hud.toast("%s이(가) 부족합니다 — 사냥·상자·퀘스트로 모으세요" % GameData.YEONGDAN_NAMES[tier])
+		Sfx.play("click", -8.0)
+		return []
+	player.yeongdan[tier] = have - count
+	var acc := {"gold": 0, "stones": 0, "break": 0, "shards": 0, "items": [], "talismans": []}
+	for i in count:
+		_roll_yeongdan(tier, acc)
+	var lines: Array = []
+	if int(acc["gold"]) > 0:
+		player.gold += int(acc["gold"])
+		lines.append({"text": "+%s G" % Ui.fmt(int(acc["gold"])), "color": Ui.GOLD, "kind": "gold"})
+	if int(acc["stones"]) > 0:
+		player.stones += int(acc["stones"])
+		lines.append({"text": "강화석 +%d" % int(acc["stones"]), "color": Color(1.0, 0.82, 0.45)})
+	if int(acc["break"]) > 0:
+		player.break_stones += int(acc["break"])
+		lines.append({"text": "돌파석 +%d" % int(acc["break"]), "color": Color(1.0, 0.55, 0.5)})
+	if int(acc["shards"]) > 0:
+		player.skill_shards += int(acc["shards"])
+		lines.append({"text": "도술 조각 +%d" % int(acc["shards"]), "color": Color(0.85, 0.75, 1.0)})
+	for it in acc["items"]:
+		give_gear(it, true)
+		lines.append({"text": "[%s] %s" % [GameData.RARITY_NAMES[int(it["rarity"])], str(it["name"])], "color": GameData.RARITY_COLORS[int(it["rarity"])]})
+	for t in acc["talismans"]:
+		give_talisman(t, true)
+		lines.append({"text": "부적: %s" % str(t["name"]), "color": GameData.RARITY_COLORS[int(t["rarity"])]})
+	if lines.is_empty():
+		lines.append({"text": "변방의 티끌... (+0 G)", "color": Ui.TEXT_DIM})
+	save_game()
+	return lines
+
+func _roll_yeongdan(tier: String, acc: Dictionary) -> void:
+	var lvl: int = player.level
+	var nslots: int = GameData.GEAR_SLOTS.size()
+	match tier:
+		"low":
+			acc["gold"] = int(acc["gold"]) + randi_range(35, 80)
+			if randf() < 0.50:
+				acc["stones"] = int(acc["stones"]) + 1
+			if randf() < 0.18:
+				acc["stones"] = int(acc["stones"]) + 1
+			if randf() < 0.10:
+				acc["shards"] = int(acc["shards"]) + 1
+			if randf() < 0.05:
+				acc["items"].append(GameData.make_gear(GameData.GEAR_SLOTS[randi() % nslots], 0 if randf() < 0.8 else 1, maxi(1, lvl)))
+			if randf() < 0.06:
+				acc["gold"] = int(acc["gold"]) + 60
+		"mid":
+			acc["gold"] = int(acc["gold"]) + randi_range(140, 280)
+			acc["stones"] = int(acc["stones"]) + randi_range(2, 4)
+			if randf() < 0.45:
+				acc["break"] = int(acc["break"]) + 1
+			if randf() < 0.32:
+				acc["shards"] = int(acc["shards"]) + 1
+			if randf() < 0.32:
+				acc["items"].append(GameData.make_gear(GameData.GEAR_SLOTS[randi() % nslots], randi_range(1, 2), lvl + 1))
+			if randf() < 0.14:
+				var ts: Array = GameData.TAL_SET_ORDER
+				acc["talismans"].append(GameData.make_talisman(str(ts[randi() % ts.size()]), 1, lvl + 1))
+		"high":
+			acc["gold"] = int(acc["gold"]) + randi_range(400, 750)
+			acc["stones"] = int(acc["stones"]) + randi_range(5, 9)
+			acc["break"] = int(acc["break"]) + randi_range(1, 2)
+			acc["shards"] = int(acc["shards"]) + 1 + (1 if randf() < 0.4 else 0)
+			acc["items"].append(GameData.make_gear(GameData.GEAR_SLOTS[randi() % nslots], 2 + (1 if randf() < 0.4 else 0), lvl + 2))
+			if randf() < 0.35:
+				var ts2: Array = GameData.TAL_SET_ORDER
+				acc["talismans"].append(GameData.make_talisman(str(ts2[randi() % ts2.size()]), 2, lvl + 2))
+
+func exchange_skill_shards() -> Dictionary:
+	var cost: int = GameData.SHARD_EXCHANGE_COST
+	if player.skill_shards < cost:
+		if hud != null:
+			hud.toast("도술 조각이 부족합니다 (%d / %d)" % [player.skill_shards, cost])
+		Sfx.play("click", -8.0)
+		return {}
+	var locked: Array = []
+	for sid in GameData.SKILLS.keys():
+		if not player.unlocked.has(sid):
+			locked.append(sid)
+	player.skill_shards -= cost
+	var out: Dictionary = {}
+	if locked.is_empty():
+		player.gold += GameData.SHARD_FALLBACK_GOLD
+		out = {"text": "도술 조각 %d개 → +%s G" % [cost, Ui.fmt(GameData.SHARD_FALLBACK_GOLD)], "color": Ui.GOLD}
+	else:
+		var got: String = str(locked[randi() % locked.size()])
+		unlock_skill(got, true)
+		out = {"text": "도술 조각 %d개 → 새 도술 [%s] 해금!" % [cost, GameData.skill_name(got)], "color": Ui.GOLD}
+	if hud != null:
+		hud.toast(str(out["text"]), Ui.GOLD)
+	Sfx.play("levelup", -5.0, 1.25)
+	save_game()
+	return out
+
+# =====================================================================
+#  v0.2.0 — 문파(길드) 프로토타입: 협력 수련 · 분신 토벌령 · 문파 상점
+# =====================================================================
+
+func _week_id() -> int:
+	return int(Time.get_unix_time_from_system() / 604800.0)
+
+func _guild_refresh_week() -> void:
+	if player == null:
+		return
+	var wid: int = _week_id()
+	if player.guild_week_id != wid:
+		player.guild_week_id = wid
+		player.guild_weekly_dmg = 0.0
+		player.guild_weekly_claimed = false
+
+func guild_train(idx: int) -> bool:
+	if idx < 0 or idx >= GameData.GUILD_LANTERNS.size():
+		return false
+	var gd: Dictionary = GameData.GUILD_LANTERNS[idx]
+	var lv: int = int(player.guild_lanterns[idx])
+	if lv >= int(gd["max"]):
+		if hud != null:
+			hud.toast("%s은(는) 이미 최고 단계입니다" % str(gd["name"]), Ui.GOLD)
+		return false
+	var cost: int = int(gd["cost_base"]) + lv * int(gd["cost_grow"])
+	if player.guild_contrib < cost:
+		if hud != null:
+			hud.toast("문파 공헌도가 부족합니다 — 필요 %d (보유 %d)" % [cost, player.guild_contrib])
+		Sfx.play("click", -8.0)
+		return false
+	player.guild_contrib -= cost
+	player.guild_lanterns[idx] = lv + 1
+	player.recalc()
+	var msg: String = "%s Lv.%d 달성! %s" % [str(gd["name"]), lv + 1, str(gd["desc"])]
+	if int(gd.get("slot_at", -1)) == lv + 1:
+		var slots: int = player.deck_slots()
+		msg = "통찰 석등 Lv.%d 달성 — 도술 슬롯 %d칸으로 확장!" % [lv + 1, slots]
+		if hud != null:
+			hud.banner("도술 슬롯 확장!", "문파 협력 수련 — 도술 슬롯 %d칸 해금" % slots, Ui.GOLD)
+			hud._refresh_textures()
+		Sfx.play("levelup", -1.0)
+	else:
+		Sfx.play("levelup", -6.0, 1.1)
+	if hud != null:
+		hud.toast(msg, Ui.GOLD)
+	save_game()
+	return true
+
+func guild_weekly_tier() -> int:
+	_guild_refresh_week()
+	var t := -1
+	for i in GameData.GUILD_WEEKLY_TIERS.size():
+		if player.guild_weekly_dmg >= float(GameData.GUILD_WEEKLY_TIERS[i]["dmg"]):
+			t = i
+	return t
+
+func guild_claim_weekly() -> Dictionary:
+	_guild_refresh_week()
+	var t: int = guild_weekly_tier()
+	if t < 0:
+		if hud != null:
+			hud.toast("분신 토벌령 기록이 부족합니다 — 보스 누적 딜 3,000 이상 필요 (현재 %s)" % Ui.fmt(int(player.guild_weekly_dmg)))
+		Sfx.play("click", -8.0)
+		return {}
+	if player.guild_weekly_claimed:
+		if hud != null:
+			hud.toast("이번 주 분신 토벌령 보상은 이미 수령했습니다 — 다음 주에 다시 기록하세요")
+		return {}
+	var tier: Dictionary = GameData.GUILD_WEEKLY_TIERS[t]
+	player.guild_weekly_claimed = true
+	player.guild_contrib += int(tier["contrib"])
+	player.stones += int(tier["stones"])
+	player.break_stones += int(tier["break"])
+	var parts: Array = ["공헌도 +%d" % int(tier["contrib"]), "강화석 +%d" % int(tier["stones"])]
+	if int(tier["break"]) > 0:
+		parts.append("돌파석 +%d" % int(tier["break"]))
+	if int(tier.get("yd_high", 0)) > 0:
+		player.yeongdan["high"] = int(player.yeongdan.get("high", 0)) + int(tier["yd_high"])
+		parts.append("상급 영단 +%d" % int(tier["yd_high"]))
+	if hud != null:
+		hud.toast("분신 토벌령 주간 보상 [%s] 수령!  %s" % [str(tier["name"]), " · ".join(parts)], Ui.GOLD)
+		hud.flash_screen(Color(1.0, 0.84, 0.42, 0.25), 0.3)
+	Sfx.play("coin", -1.0)
+	Sfx.play("levelup", -8.0, 1.15)
+	save_game()
+	return tier
+
+func guild_buy(id: String) -> bool:
+	_guild_refresh_week()
+	var def: Dictionary = {}
+	for d in GameData.GUILD_SHOP:
+		if str(d["id"]) == id:
+			def = d
+			break
+	if def.is_empty():
+		return false
+	var cost: int = int(def["cost"])
+	if player.guild_contrib < cost:
+		if hud != null:
+			hud.toast("문파 공헌도가 부족합니다 — %d 필요 (보유 %d)" % [cost, player.guild_contrib])
+		Sfx.play("click", -8.0)
+		return false
+	player.guild_contrib -= cost
+	match id:
+		"stones":
+			player.stones += 5
+		"breakstone":
+			player.break_stones += 1
+		"yeongdan_mid":
+			player.yeongdan["mid"] = int(player.yeongdan.get("mid", 0)) + 1
+		"yeongdan_high":
+			player.yeongdan["high"] = int(player.yeongdan.get("high", 0)) + 1
+		"shards":
+			player.skill_shards += 2
+		"talisman":
+			var ts: Array = GameData.TAL_SET_ORDER
+			give_talisman(GameData.make_talisman(str(ts[randi() % ts.size()]), 1 + (1 if randf() < 0.3 else 0), player.level + 2), true)
+	Sfx.play("talisman", -4.0, 1.1)
+	if hud != null:
+		hud.toast("문파 상점 교환: %s (-%d 공헌도)" % [str(def["name"]), cost], Ui.GOLD)
+	save_game()
+	return true
+
+# =====================================================================
 #  개발자 TEST 패널
 # =====================================================================
 
@@ -2358,6 +2934,10 @@ func run_test_action(action: String) -> void:
 		"cosmetics": test_unlock_cosmetics()
 		"talismans": test_give_talismans()
 		"gear": test_give_hero_gear()
+		"stones": test_give_stones()
+		"breakstones": test_give_breakstones()
+		"yeongdan": test_give_yeongdan()
+		"contrib": test_give_contrib()
 		"boss":
 			if zone_id != "altar":
 				travel_to_zone("altar")
@@ -2418,10 +2998,39 @@ func test_give_talismans(n: int = 5) -> int:
 func test_give_hero_gear() -> int:
 	var ilvl: int = maxi(player.level + 3, 6)
 	for sl in GameData.GEAR_SLOTS:
-		give_gear(GameData.make_gear(sl, 3, ilvl))
+		give_gear(GameData.make_gear(sl, 3, ilvl), true)
 	if hud != null:
-		hud.toast("TEST: 영웅 장비 2종(무기·법의) 지급", Ui.GOLD)
-	return 2
+		hud.toast("TEST: 영웅 장비 6부위(무기·법의·투구·장갑·팔찌·허리띠) 지급", Ui.GOLD)
+	return GameData.GEAR_SLOTS.size()
+
+func test_give_stones(n: int = 30) -> int:
+	player.stones += n
+	if hud != null:
+		hud.toast("TEST: 강화석 +%d 지급" % n, Color(1.0, 0.82, 0.45))
+	Sfx.play("coin", -3.0, 1.2)
+	return n
+
+func test_give_breakstones(n: int = 10) -> int:
+	player.break_stones += n
+	if hud != null:
+		hud.toast("TEST: 돌파석 +%d 지급" % n, Color(1.0, 0.55, 0.5))
+	Sfx.play("talisman", -3.0, 0.9)
+	return n
+
+func test_give_yeongdan(low: int = 5, mid: int = 3, high: int = 2) -> void:
+	player.yeongdan["low"] = int(player.yeongdan.get("low", 0)) + low
+	player.yeongdan["mid"] = int(player.yeongdan.get("mid", 0)) + mid
+	player.yeongdan["high"] = int(player.yeongdan.get("high", 0)) + high
+	if hud != null:
+		hud.toast("TEST: 영단 하급 +%d · 중급 +%d · 상급 +%d 지급" % [low, mid, high], Color(0.85, 0.75, 1.0))
+	Sfx.play("potion", -3.0, 1.3)
+
+func test_give_contrib(n: int = 100) -> int:
+	player.guild_contrib += n
+	if hud != null:
+		hud.toast("TEST: 문파 공헌도 +%d 지급" % n, Ui.GOLD)
+	Sfx.play("talisman", -3.0, 1.1)
+	return n
 
 func test_reset_chests() -> void:
 	for z in GameData.ZONE_ORDER:
@@ -2479,6 +3088,6 @@ static func read_save() -> Dictionary:
 	var txt := f.get_as_text()
 	f.close()
 	var parsed = JSON.parse_string(txt)
-	if parsed is Dictionary and int(parsed.get("ver", 0)) == 1 and parsed.has("deck"):
+	if parsed is Dictionary and int(parsed.get("ver", 0)) in [1, 2] and parsed.has("deck"):
 		return parsed
 	return {}
