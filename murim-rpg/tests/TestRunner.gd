@@ -803,6 +803,8 @@ func _test_save_compat_and_growth(main) -> void:
 			if w.claim_quest_reward():
 				claimed += 1
 				quest_log.append("%s @%.0fs Lv.%d" % [title_before, t_sim, p.level])
+				if p.level >= 10 and level10_t < 0.0:
+					level10_t = t_sim
 			continue
 		if q["type"] == "equip":
 			w.optimize_equip()
