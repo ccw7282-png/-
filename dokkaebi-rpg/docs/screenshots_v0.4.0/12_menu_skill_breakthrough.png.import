@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dq4icvdu3wvks"
-path="res://.godot/imported/12_menu_skill_breakthrough.png-cea80f18dcbac94606079fd3a3dff64e.ctex"
+path="res://.godot/imported/12_menu_skill_breakthrough.png-8c460982ff8445635bc5a57af2dad797.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tools/shots_v4/12_menu_skill_breakthrough.png"
-dest_files=["res://.godot/imported/12_menu_skill_breakthrough.png-cea80f18dcbac94606079fd3a3dff64e.ctex"]
+source_file="res://docs/screenshots_v0.4.0/12_menu_skill_breakthrough.png"
+dest_files=["res://.godot/imported/12_menu_skill_breakthrough.png-8c460982ff8445635bc5a57af2dad797.ctex"]
 
 [params]
 

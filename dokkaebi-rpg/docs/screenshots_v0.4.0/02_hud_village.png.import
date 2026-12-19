@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://sjg3vp2jc7q7"
-path="res://.godot/imported/02_hud_village.png-ff755e7f2abcbc0a0de3616ee19bfef5.ctex"
+path="res://.godot/imported/02_hud_village.png-a8589c2045d2e5c464959f84fa9c6263.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tools/shots_v4/02_hud_village.png"
-dest_files=["res://.godot/imported/02_hud_village.png-ff755e7f2abcbc0a0de3616ee19bfef5.ctex"]
+source_file="res://docs/screenshots_v0.4.0/02_hud_village.png"
+dest_files=["res://.godot/imported/02_hud_village.png-a8589c2045d2e5c464959f84fa9c6263.ctex"]
 
 [params]
 

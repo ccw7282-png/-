@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://byo18jgpuau2b"
-path="res://.godot/imported/25_dungeon_modal_v4.png-a6922bcefe6eb85369e76b2677c42e12.ctex"
+path="res://.godot/imported/25_dungeon_modal_v4.png-e79902bd60b3f9e0f83b803b99c01ad8.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tools/shots_v4/25_dungeon_modal_v4.png"
-dest_files=["res://.godot/imported/25_dungeon_modal_v4.png-a6922bcefe6eb85369e76b2677c42e12.ctex"]
+source_file="res://docs/screenshots_v0.4.0/25_dungeon_modal_v4.png"
+dest_files=["res://.godot/imported/25_dungeon_modal_v4.png-e79902bd60b3f9e0f83b803b99c01ad8.ctex"]
 
 [params]
 

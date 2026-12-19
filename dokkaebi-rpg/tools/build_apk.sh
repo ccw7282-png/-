@@ -11,6 +11,9 @@ export JAVA_HOME="${JAVA_HOME:-/workspace/work/toolchain/jdk-17.0.21.1+2}"
 export ANDROID_HOME="${ANDROID_HOME:-/workspace/work/toolchain/android-sdk}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export PATH="$JAVA_HOME/bin:$PATH"
+# apksigner(Java) 임시 파일용 — /tmp(tmpfs 128MB) 부족으로 서명이 실패하는 것을 막기 위해 워크스페이스 임시 디렉터리를 사용
+export TMPDIR="${TMPDIR:-/workspace/tmpbig}"
+mkdir -p "$TMPDIR"
 
 KS="${DOKKAEBI_KEYSTORE:-/workspace/.android/dokkaebi-release.keystore}"
 KS_USER="${DOKKAEBI_KEYSTORE_USER:-dokkaebi}"

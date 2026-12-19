@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bejffu2dpao8f"
-path="res://.godot/imported/16_menu_gi_reroll.png-69963af082412ac593d69c76a4948d01.ctex"
+path="res://.godot/imported/16_menu_gi_reroll.png-b175d54c295931a7891cd3886a74dc2e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tools/shots_v4/16_menu_gi_reroll.png"
-dest_files=["res://.godot/imported/16_menu_gi_reroll.png-69963af082412ac593d69c76a4948d01.ctex"]
+source_file="res://docs/screenshots_v0.4.0/16_menu_gi_reroll.png"
+dest_files=["res://.godot/imported/16_menu_gi_reroll.png-b175d54c295931a7891cd3886a74dc2e.ctex"]
 
 [params]
 

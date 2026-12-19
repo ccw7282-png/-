@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d31ndsb3l7rr0"
-path="res://.godot/imported/07_arena_defense_wave2.png-003b2ba03fb2ad6f8ceeeae8fba7e8b3.ctex"
+path="res://.godot/imported/07_arena_defense_wave2.png-07abaa9eabe6e12031a7bb2a94144eff.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tools/shots_v4/07_arena_defense_wave2.png"
-dest_files=["res://.godot/imported/07_arena_defense_wave2.png-003b2ba03fb2ad6f8ceeeae8fba7e8b3.ctex"]
+source_file="res://docs/screenshots_v0.4.0/07_arena_defense_wave2.png"
+dest_files=["res://.godot/imported/07_arena_defense_wave2.png-07abaa9eabe6e12031a7bb2a94144eff.ctex"]
 
 [params]
 

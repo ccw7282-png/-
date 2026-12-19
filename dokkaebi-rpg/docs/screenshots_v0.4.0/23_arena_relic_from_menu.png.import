@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dvtnkgxi47k0d"
-path="res://.godot/imported/23_arena_relic_from_menu.png-7712303dad7ac6e0e3bff2352db40353.ctex"
+path="res://.godot/imported/23_arena_relic_from_menu.png-9e55dc568ef49ecc109a16407df54f5e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tools/shots_v4/23_arena_relic_from_menu.png"
-dest_files=["res://.godot/imported/23_arena_relic_from_menu.png-7712303dad7ac6e0e3bff2352db40353.ctex"]
+source_file="res://docs/screenshots_v0.4.0/23_arena_relic_from_menu.png"
+dest_files=["res://.godot/imported/23_arena_relic_from_menu.png-9e55dc568ef49ecc109a16407df54f5e.ctex"]
 
 [params]
 

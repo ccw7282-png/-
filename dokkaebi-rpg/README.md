@@ -84,6 +84,7 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.
 - 파일: **`dokkaebi-rpg-v0.5.0.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36, versionCode 6)
 - 패키지명: `com.siuju.dokkaebirpg` · 앱 이름: **도깨비전: 여명록** · 가로(landscape) 전용
 - 서명: 자체 서명 릴리즈 키 (**APK Signature Scheme v2/v3** `apksigner verify` 통과)
+- 크기: **52.7MB** — v0.5.0부터 스프라이트 시트·바닥·배경 텍스처를 손실 WebP(품질 0.82)로 임포트해 대확장에도 이전 버전(56.8MB)보다 작습니다.
 - 설치: APK를 폰으로 받아 탭 → *출처를 알 수 없는 앱 설치* 허용.
   Play Protect가 "보안 위험" 경고를 띄우면 **"무시하고 설치(계속)"** 를 선택하세요. (자체 서명 APK라 정상)
 

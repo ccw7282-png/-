@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://hiina73kp8yh"
-path="res://.godot/imported/27_menu_deck_v4.png-440533975a450cb79d9b1884e155fd91.ctex"
+path="res://.godot/imported/27_menu_deck_v4.png-6794a6022aca16e046cc418efbfce666.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tools/shots_v4/27_menu_deck_v4.png"
-dest_files=["res://.godot/imported/27_menu_deck_v4.png-440533975a450cb79d9b1884e155fd91.ctex"]
+source_file="res://docs/screenshots_v0.4.0/27_menu_deck_v4.png"
+dest_files=["res://.godot/imported/27_menu_deck_v4.png-6794a6022aca16e046cc418efbfce666.ctex"]
 
 [params]
 

@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ib58kjg6m1i8"
-path="res://.godot/imported/14_menu_gi_tab.png-8ce027a8dc05f5c37ce533f645ce62be.ctex"
+path="res://.godot/imported/14_menu_gi_tab.png-68039655b3ae0f198518a590f1f34a3a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tools/shots_v4/14_menu_gi_tab.png"
-dest_files=["res://.godot/imported/14_menu_gi_tab.png-8ce027a8dc05f5c37ce533f645ce62be.ctex"]
+source_file="res://docs/screenshots_v0.4.0/14_menu_gi_tab.png"
+dest_files=["res://.godot/imported/14_menu_gi_tab.png-68039655b3ae0f198518a590f1f34a3a.ctex"]
 
 [params]
 

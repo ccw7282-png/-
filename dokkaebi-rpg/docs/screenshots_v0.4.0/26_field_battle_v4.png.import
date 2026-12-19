@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b0nf83smojnhe"
-path="res://.godot/imported/26_field_battle_v4.png-74346af097df438860d95dde373472ad.ctex"
+path="res://.godot/imported/26_field_battle_v4.png-6998adf786af791376e8c93bdd5ae62d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tools/shots_v4/26_field_battle_v4.png"
-dest_files=["res://.godot/imported/26_field_battle_v4.png-74346af097df438860d95dde373472ad.ctex"]
+source_file="res://docs/screenshots_v0.4.0/26_field_battle_v4.png"
+dest_files=["res://.godot/imported/26_field_battle_v4.png-6998adf786af791376e8c93bdd5ae62d.ctex"]
 
 [params]
 

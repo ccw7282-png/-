@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bmbv0u83p0drn"
-path="res://.godot/imported/17_menu_guild_v4.png-469883cf763a7e28bdcbab28f4622468.ctex"
+path="res://.godot/imported/17_menu_guild_v4.png-575c1fc7efec4be0264b2736b383e310.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tools/shots_v4/17_menu_guild_v4.png"
-dest_files=["res://.godot/imported/17_menu_guild_v4.png-469883cf763a7e28bdcbab28f4622468.ctex"]
+source_file="res://docs/screenshots_v0.4.0/17_menu_guild_v4.png"
+dest_files=["res://.godot/imported/17_menu_guild_v4.png-575c1fc7efec4be0264b2736b383e310.ctex"]
 
 [params]
 

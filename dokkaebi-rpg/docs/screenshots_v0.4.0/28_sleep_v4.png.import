@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b7t0veh10s2sv"
-path="res://.godot/imported/28_sleep_v4.png-ea2f0e74f10618e27b01d00b2382d238.ctex"
+path="res://.godot/imported/28_sleep_v4.png-325db9a4c07f69298b942348478b4275.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tools/shots_v4/28_sleep_v4.png"
-dest_files=["res://.godot/imported/28_sleep_v4.png-ea2f0e74f10618e27b01d00b2382d238.ctex"]
+source_file="res://docs/screenshots_v0.4.0/28_sleep_v4.png"
+dest_files=["res://.godot/imported/28_sleep_v4.png-325db9a4c07f69298b942348478b4275.ctex"]
 
 [params]
 
