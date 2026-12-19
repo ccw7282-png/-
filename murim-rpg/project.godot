@@ -7,7 +7,7 @@ config_version=5
 
 config/name="무림전기: 혈풍"
 config/description="2D 쿼터뷰 무협 액션 RPG — 무사·술사·도사 3직업, 자동사냥, 필드 보스"
-config/version="0.1.1"
+config/version="0.2.0"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.png"

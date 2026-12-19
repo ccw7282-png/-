@@ -41,6 +41,18 @@ var poison_tick := 0.0
 var save_t := 0.0
 var npc_shout_t := 12.0
 
+## 가이드 퀘스트 상태 (save.json 에 저장되어 이어하기 지원)
+var quest_idx := 0
+var quest_prog := 0
+## 퀘스트 패널 탭으로 지정된 길잡이 대상 몬스터 kind ("" 이면 길잡이 없음, "*" 아무 몬스터, "boss" 보스)
+var quest_guide_kind := ""
+## 퀘스트 패널 탭으로 AUTO가 시작되었는지 (보상 수령 시 AUTO 종료 판단용)
+var quest_auto_tap := false
+
+## 현재 플레이어가 공격/자동조준/자동사냥/추적 중인 몬스터 (타겟 링 + 상단 타겟 정보용)
+var target_monster: Monster = null
+var target_t := 0.0
+
 ## 수동 공격/스킬 자동 조준 범위 (근거리 / 원거리)
 const AIM_RANGE_MELEE := 220.0
 const AIM_RANGE_RANGED := 550.0
@@ -70,11 +82,19 @@ func setup(p_game, class_id: String, save: Dictionary) -> void:
 			player.position.y = clampf(player.position.y, GameData.PLAY_RECT.position.y + 20.0, GameData.PLAY_RECT.end.y + 20.0)
 		auto_hunt = bool(save.get("auto", false))
 		boss_kill_bonus = float(player.boss_kills) * 0.3
+		# v0.2.0: 퀘스트 상태 이어하기 (v0.1.0/v0.1.1 세이브에는 없는 키라 기본값 0으로 시작)
+		quest_idx = clampi(int(save.get("quest_idx", 0)), 0, GameData.QUESTS.size() - 1)
+		quest_prog = maxi(0, int(save.get("quest_prog", 0)))
 	else:
 		player.recalc()
 		player.hp = player.max_hp
 		player.mp = player.max_mp
 		player.position = Vector2(960, 840)
+		quest_idx = 0
+		quest_prog = 0
+	quest_prog = clampi(quest_prog, 0, int(quest_def()["need"]))
+	# 이미 장비를 장착 중이면 장비 퀘스트는 즉시 완료 상태
+	_quest_refresh_auto(true)
 
 	camera = Camera2D.new()
 	add_child(camera)
@@ -146,6 +166,17 @@ func _process(delta: float) -> void:
 func _tick(delta: float) -> void:
 	player.update(delta)
 
+	# 타겟이 죽었거나 사라졌으면 타겟 링/정보 해제 — 수동 공격 후에는 잠시 유지 후 해제
+	if target_monster != null:
+		if not is_instance_valid(target_monster) or not target_monster.alive:
+			_set_target(null)
+		elif auto_hunt and auto_target == target_monster:
+			target_t = 2.5
+		else:
+			target_t -= delta
+			if target_t <= 0.0:
+				_set_target(null)
+
 	# 대시 스킬 처리
 	if dash_t > 0.0:
 		dash_t -= delta
@@ -174,6 +205,11 @@ func _tick(delta: float) -> void:
 			_auto_hunt(delta)
 		else:
 			player.auto_move = Vector2.ZERO
+			if quest_guide_kind != "" or quest_auto_tap:
+				# AUTO를 끄면 길잡이 해제
+				quest_guide_kind = ""
+				quest_auto_tap = false
+				_set_target(null)
 		# 독 피해
 		if player_poison > 0.0:
 			player_poison -= delta
@@ -385,6 +421,26 @@ func _auto_aim_dir(aim_range: float) -> Vector2:
 		return Vector2.ZERO
 	return d.normalized()
 
+## 범위 안의 가장 가까운 살아 있는 몬스터 1마리 (없으면 null)
+func _nearest_monster(from: Vector2, max_dist: float) -> Monster:
+	var near: Array = _nearest_monsters(from, 1, max_dist)
+	if near.is_empty():
+		return null
+	return near[0]
+
+## 타겟 변경 — 이전 타겟의 링을 끄고 새 타겟에 붉은 타겟 링을 켠다.
+func _set_target(m: Monster) -> void:
+	if target_monster != null and is_instance_valid(target_monster) and target_monster != m:
+		target_monster.show_ring = false
+	if m != null and is_instance_valid(m) and m.alive:
+		if target_monster != m:
+			target_monster = m
+			m.show_ring = true
+		target_t = 2.5
+	else:
+		target_monster = null
+		target_t = 0.0
+
 func do_basic_attack(dir: Vector2) -> void:
 	if player.dead or player.atk_cd > 0.0 or dash_t > 0.0:
 		return
@@ -394,9 +450,12 @@ func do_basic_attack(dir: Vector2) -> void:
 		var aim_range: float = AIM_RANGE_MELEE
 		if c["atk_kind"] == "ranged":
 			aim_range = maxf(AIM_RANGE_RANGED, float(c["atk_range"]))
-		var auto_dir: Vector2 = _auto_aim_dir(aim_range)
-		if auto_dir != Vector2.ZERO:
-			dir = auto_dir
+		var near_m: Monster = _nearest_monster(player.global_position, aim_range)
+		if near_m != null:
+			var auto_dir: Vector2 = _auto_aim_dir(aim_range)
+			if auto_dir != Vector2.ZERO:
+				dir = auto_dir
+			_set_target(near_m)
 	if dir.length() < 0.01:
 		dir = Vector2(player.facing, 0)
 	dir = dir.normalized()
@@ -461,9 +520,12 @@ func cast_skill(idx: int, dir: Vector2) -> bool:
 			"proj_aoe", "multi_proj", "wave", "chain_strike":
 				aim_range = AIM_RANGE_RANGED
 		if aim_range > 0.0:
-			var auto_dir: Vector2 = _auto_aim_dir(aim_range)
-			if auto_dir != Vector2.ZERO:
-				dir = auto_dir
+			var near_m: Monster = _nearest_monster(player.global_position, aim_range)
+			if near_m != null:
+				var auto_dir: Vector2 = _auto_aim_dir(aim_range)
+				if auto_dir != Vector2.ZERO:
+					dir = auto_dir
+				_set_target(near_m)
 	if dir.length() < 0.01:
 		dir = Vector2(player.facing, 0)
 	dir = dir.normalized()
@@ -488,6 +550,9 @@ func cast_skill(idx: int, dir: Vector2) -> bool:
 		"aoe_self":
 			player.attack_anim = 0.3
 			var rad: float = float(s["radius"])
+			var near_aoe: Monster = _nearest_monster(origin, rad + 40.0)
+			if near_aoe != null:
+				_set_target(near_aoe)
 			fx.slash(origin + Vector2(0, -55), 0.0, rad * 0.8, 360.0, Color(1.0, 0.75, 0.35), 0.3, 22.0, 220.0)
 			fx.ring(origin + Vector2(0, -40), rad * 0.35, Color(1.0, 0.6, 0.3), 0.4, 10.0, 140.0)
 			add_shake(6.0)
@@ -539,6 +604,7 @@ func cast_skill(idx: int, dir: Vector2) -> bool:
 				if hud != null and not auto_hunt:
 					hud.toast("낙뢰를 내릴 적이 없습니다")
 				return false
+			_set_target(targets[0])
 			Sfx.play("lightning", -1.0)
 			if hud != null:
 				hud.flash_screen(Color(0.75, 0.65, 1.0, 0.45), 0.22)
@@ -550,6 +616,9 @@ func cast_skill(idx: int, dir: Vector2) -> bool:
 			cpos.x = clampf(cpos.x, pr2.position.x + 120.0, pr2.end.x - 120.0)
 			cpos.y = clampf(cpos.y, pr2.position.y + 80.0, pr2.end.y)
 			fire_field.append({"center": cpos, "radius": float(s["radius"]), "t": 0.0, "pulses": int(s["pulses"]), "next": 0.0})
+			var near_field: Monster = _nearest_monster(player.global_position, float(s["radius"]))
+			if near_field != null:
+				_set_target(near_field)
 			fx.telegraph(cpos, float(s["radius"]), Color(1.0, 0.45, 0.12), 0.5)
 			Sfx.play("fire", 0.0, 0.65)
 			add_shake(8.0)
@@ -558,6 +627,8 @@ func cast_skill(idx: int, dir: Vector2) -> bool:
 		"multi_proj":
 			var cnt: int = int(s["count"])
 			var targets2: Array = _nearest_monsters(origin + Vector2(0, -50), cnt, float(s["range"]) + 120.0)
+			if targets2.size() > 0:
+				_set_target(targets2[0])
 			var base_ang := dir.angle()
 			for k in cnt:
 				var p2 := Projectile.new()
@@ -653,11 +724,13 @@ func _auto_hunt(delta: float) -> void:
 	if auto_think <= 0.0:
 		auto_think = 0.12
 		auto_target = _pick_auto_target()
+		_set_target(auto_target)
 
 	var t: Monster = auto_target
 	if t != null and (not is_instance_valid(t) or not t.alive):
 		t = null
 		auto_target = null
+		_set_target(null)
 
 	if dash_t > 0.0:
 		return
@@ -707,8 +780,13 @@ func _pick_auto_target() -> Monster:
 	var best: Monster = null
 	var best_score := 1e9
 	var ppos: Vector2 = player.global_position
+	# 길잡이 퀘스트 진행 중에는 목표 종류의 몬스터만 우선 추적한다. ("*" 나 "boss" 는 전체 대상)
+	var want: String = quest_guide_kind
+	var filter_kind: bool = want != "" and want != "*" and want != "boss"
 	for m in monsters:
 		if not is_instance_valid(m) or not m.alive:
+			continue
+		if filter_kind and m.kind != want:
 			continue
 		var d: float = m.global_position.distance_to(ppos)
 		var score: float = d
@@ -720,6 +798,10 @@ func _pick_auto_target() -> Monster:
 	return best
 
 func _pick_roam_point() -> Vector2:
+	if quest_guide_kind != "":
+		var gc: Vector2 = _guide_roam_center()
+		if gc != Vector2.INF:
+			return gc + Vector2(randf_range(-36.0, 36.0), randf_range(-22.0, 22.0))
 	var alive_zones: Array = []
 	for z in GameData.SPAWN_ZONES:
 		var c: Vector2 = z["center"]
@@ -765,6 +847,9 @@ func _auto_use_skills(t: Monster, dist: float, dirn: Vector2) -> void:
 
 func on_monster_killed(m: Monster) -> void:
 	var pos: Vector2 = m.global_position
+	if target_monster == m:
+		_set_target(null)
+	_quest_on_kill(m)
 	var cx: Vector2 = pos + Vector2(0, -m.height * 0.45)
 	Sfx.play("death", -3.0, 1.0 if not m.is_boss else 0.6)
 	fx.sparks(cx, Color(1.0, 0.75, 0.4), 12 if not m.is_boss else 30, 260.0 if not m.is_boss else 460.0, 4.5, true)
@@ -950,6 +1035,7 @@ func equip_from_inventory(index: int) -> bool:
 	Sfx.play("click", -2.0, 1.1)
 	if hud != null:
 		hud.toast("[%s] %s 장착!" % [GameData.RARITY_NAMES[int(it["rarity"])], it["name"]], GameData.RARITY_COLORS[int(it["rarity"])])
+	_quest_on_equip()
 	save_game()
 	return true
 
@@ -994,6 +1080,213 @@ func sell_index(index: int) -> void:
 		hud.toast("[%s] 판매 (+%s G)" % [it["name"], Ui.fmt(int(it.get("price", 0)))])
 	save_game()
 
+# ---------------- 가이드 퀘스트 ----------------
+
+func quest_def() -> Dictionary:
+	return GameData.QUESTS[clampi(quest_idx, 0, GameData.QUESTS.size() - 1)]
+
+func quest_is_done() -> bool:
+	return quest_prog >= int(quest_def()["need"])
+
+func _has_any_equipped() -> bool:
+	for s in ["weapon", "armor", "ring"]:
+		if player.equipped.get(s, null) != null:
+			return true
+	return false
+
+## 퀘스트 진입/로드 시 자동 판정 (장비 퀘스트: 이미 장착 중이면 즉시 완료)
+func _quest_refresh_auto(silent: bool = false) -> void:
+	var q: Dictionary = quest_def()
+	if q["type"] == "equip" and quest_prog < int(q["need"]) and _has_any_equipped():
+		quest_prog = int(q["need"])
+		if not silent:
+			_quest_completed_notify()
+
+func _quest_completed_notify() -> void:
+	var q: Dictionary = quest_def()
+	if hud != null:
+		hud.toast("퀘스트 목표 달성! [%s] — 퀘스트 패널을 탭해 보상을 받으세요" % q["title"], Ui.GOLD)
+		hud.quest_done_pulse = 1.0
+	Sfx.play("click", -2.0, 1.4)
+
+func _quest_on_kill(m: Monster) -> void:
+	var q: Dictionary = quest_def()
+	if q["type"] != "kill" or quest_is_done():
+		return
+	var tgt: String = str(q["target"])
+	if tgt != "*" and tgt != m.kind:
+		return
+	quest_prog = mini(int(q["need"]), quest_prog + 1)
+	if quest_is_done():
+		_quest_completed_notify()
+
+func _quest_on_equip() -> void:
+	var q: Dictionary = quest_def()
+	if q["type"] == "equip" and not quest_is_done() and _has_any_equipped():
+		quest_prog = int(q["need"])
+		_quest_completed_notify()
+
+## 목표 달성된 퀘스트 보상을 수령하고 다음 단계로 진행한다.
+func claim_quest_reward() -> bool:
+	if not quest_is_done():
+		return false
+	var q: Dictionary = quest_def()
+	var lvl_now: int = player.level
+	var reward_parts: Array = []
+	var gold_amt: int = int(q.get("gold", 0))
+	if gold_amt > 0:
+		player.gold += gold_amt
+		reward_parts.append("%s G" % Ui.fmt(gold_amt))
+	var hp_amt: int = int(q.get("hp_pot", 0))
+	if hp_amt > 0:
+		player.hp_pot += hp_amt
+		reward_parts.append("체력 물약 %d개" % hp_amt)
+	var mp_amt: int = int(q.get("mp_pot", 0))
+	if mp_amt > 0:
+		player.mp_pot += mp_amt
+		reward_parts.append("마나 물약 %d개" % mp_amt)
+	for it_def in q.get("items", []):
+		var ilvl: int = maxi(int(it_def.get("ilvl", 1)), lvl_now)
+		var item: Dictionary = GameData.make_item(str(it_def["slot"]), int(it_def["rarity"]), ilvl)
+		give_item(item)
+		reward_parts.append("[%s] %s" % [GameData.RARITY_NAMES[int(item["rarity"])], item["name"]])
+		if hud != null:
+			hud.bag_pulse = 1.0
+	var exp_amt: int = int(q.get("exp", 0))
+	if exp_amt > 0:
+		reward_parts.append("EXP %d" % exp_amt)
+		player.gain_exp(float(exp_amt))
+	var claimed_title: String = str(q["title"])
+	if bool(q.get("repeat", false)):
+		quest_prog = 0
+	else:
+		quest_idx = mini(quest_idx + 1, GameData.QUESTS.size() - 1)
+		quest_prog = 0
+	# 보상 수령 시 길잡이 해제 — 퀘스트 패널 탭으로 시작한 AUTO였다면 함께 종료
+	quest_guide_kind = ""
+	if quest_auto_tap:
+		quest_auto_tap = false
+		if auto_hunt:
+			auto_hunt = false
+		player.auto_move = Vector2.ZERO
+	_set_target(null)
+	_quest_refresh_auto(false)
+	if hud != null:
+		hud.toast("퀘스트 보상 수령! [%s]  →  %s" % [claimed_title, " · ".join(reward_parts)], Ui.GOLD)
+		hud.flash_screen(Color(1.0, 0.85, 0.45, 0.22), 0.3)
+	Sfx.play("coin", -1.0)
+	Sfx.play("levelup", -8.0, 1.2)
+	save_game()
+	return true
+
+## 퀘스트 패널 원터치: 목표 달성이면 보상 수령, 장비 퀘스트는 가방 열기, 처치 퀘스트는 구역으로 자동 이동 + AUTO 사냥.
+func quest_panel_tapped() -> void:
+	if quest_is_done():
+		claim_quest_reward()
+		return
+	var q: Dictionary = quest_def()
+	if q["type"] == "equip":
+		if game != null:
+			game.open_inventory()
+		if hud != null:
+			hud.toast("가방에서 장비를 탭해 1개 이상 장착하세요", Ui.GOLD)
+		Sfx.play("click", -3.0)
+		return
+	quest_guide_kind = str(q["target"])
+	auto_hunt = true
+	quest_auto_tap = true
+	auto_target = null
+	auto_think = 0.0
+	auto_roam_t = 0.0
+	auto_stuck_t = 0.0
+	if hud != null:
+		hud.auto_pulse = 1.0
+		if str(q["target"]) == "*":
+			hud.toast("[%s] 길잡이 시작 — 자동 이동·사냥을 시작합니다 (AUTO)" % q["title"], Ui.GOLD)
+		else:
+			hud.toast("[%s] 길잡이 시작 — %s 구역으로 자동 이동·사냥합니다 (AUTO)" % [q["title"], q["target_name"]], Ui.GOLD)
+	Sfx.play("click", -2.0, 1.15)
+
+## 길잡이 퀘스트의 안내 구역 중심 좌표
+func _guide_roam_center() -> Vector2:
+	var want: String = quest_guide_kind
+	if want == "boss":
+		return Vector2(960, 640)
+	var best := Vector2.INF
+	var bd := 1e9
+	for z in GameData.SPAWN_ZONES:
+		if want == "*" or str(z["kind"]) == want:
+			var c: Vector2 = z["center"]
+			var d: float = c.distance_to(player.global_position)
+			if d < bd:
+				bd = d
+				best = c
+	return best
+
+# ---------------- 개발자 테스트 기능 (TEST 모달) ----------------
+
+func run_test_action(action: String) -> void:
+	match action:
+		"gold":
+			test_grant_gold()
+		"level":
+			test_level_up()
+		"hero_items":
+			test_give_hero_items()
+		"boss":
+			test_spawn_boss()
+		"heal":
+			test_full_heal()
+		"potion":
+			test_give_potions()
+		_:
+			pass
+
+func test_grant_gold(amount: int = 1000) -> void:
+	player.gold += amount
+	if hud != null:
+		hud.toast("TEST: +%s G 지급" % Ui.fmt(amount), Ui.GOLD)
+	Sfx.play("coin", -3.0)
+
+func test_level_up() -> bool:
+	if player.level >= 99:
+		return false
+	player.gain_exp(float(GameData.exp_needed(player.level)))
+	if hud != null:
+		hud.toast("TEST: 즉시 레벨업 (+1 Lv) → Lv.%d" % player.level, Ui.GOLD)
+	return true
+
+func test_give_hero_items() -> int:
+	var ilvl: int = maxi(player.level + 2, 5)
+	for s in ["weapon", "armor", "ring"]:
+		give_item(GameData.make_item(s, 3, ilvl))
+	if hud != null:
+		hud.toast("TEST: 영웅 장비 3종(무기·갑옷·반지) 지급", Ui.GOLD)
+	return 3
+
+func test_spawn_boss() -> void:
+	if boss_alive and boss != null and is_instance_valid(boss) and boss.alive:
+		if hud != null:
+			hud.toast("TEST: 혈마거인이 이미 출현 중입니다")
+		return
+	boss_cd = 0.0
+	_spawn_boss()
+
+func test_full_heal() -> void:
+	if not player.dead:
+		player.hp = player.max_hp
+		player.mp = player.max_mp
+	if hud != null:
+		hud.toast("TEST: HP/MP 완전 회복")
+	Sfx.play("heal", -3.0)
+
+func test_give_potions(n: int = 10) -> void:
+	player.hp_pot += n
+	player.mp_pot += n
+	if hud != null:
+		hud.toast("TEST: 체력·마나 물약 +%d개" % n)
+	Sfx.play("potion", -4.0)
+
 # ---------------- 저장 ----------------
 
 func save_game() -> void:
@@ -1002,7 +1295,9 @@ func save_game() -> void:
 	var d: Dictionary = player.to_save()
 	d["pos"] = [player.position.x, player.position.y]
 	d["auto"] = auto_hunt
-	d["ver"] = 1
+	d["ver"] = 2
+	d["quest_idx"] = quest_idx
+	d["quest_prog"] = quest_prog
 	var f := FileAccess.open("user://save.json", FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify(d))

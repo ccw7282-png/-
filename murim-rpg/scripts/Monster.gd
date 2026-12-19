@@ -43,6 +43,8 @@ var slam_t := -1.0
 var slam_pos := Vector2.ZERO
 var slam_radius := 180.0
 var is_summon := false
+## 플레이어가 현재 공격/자동조준/자동사냥 중인 타겟이면 발밑에 붉은 타겟 링을 그린다.
+var show_ring := false
 
 var sprite: Sprite2D
 var mat: ShaderMaterial
@@ -131,6 +133,7 @@ func die() -> void:
 	if not alive:
 		return
 	alive = false
+	show_ring = false
 	dead_t = 0.5
 	windup = -1.0
 	slam_t = -1.0
@@ -301,6 +304,12 @@ func _update_visual(delta: float) -> void:
 func _draw() -> void:
 	draw_set_transform(Vector2(0, 2), 0.0, Vector2(1.0, 0.4))
 	draw_circle(Vector2.ZERO, shadow_w, Color(0, 0, 0, 0.32))
+	if show_ring and alive:
+		# 타겟 링 — 은은한 펄스 애니메이션 (붉은색 이중 링)
+		var pul: float = 0.5 + 0.5 * sin(time_alive * 6.0)
+		var rr: float = shadow_w * 1.25 + 18.0 + 4.0 * pul
+		draw_arc(Vector2.ZERO, rr, 0.0, TAU, 48, Color(1.0, 0.20, 0.15, 0.55 + 0.35 * pul), 5.0, true)
+		draw_arc(Vector2.ZERO, rr - 9.0, 0.0, TAU, 48, Color(1.0, 0.48, 0.32, 0.28 + 0.24 * pul), 3.0, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if not alive:
 		return

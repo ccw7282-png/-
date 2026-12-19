@@ -24,6 +24,12 @@ var hint_t := 12.0
 var auto_pulse := 0.0
 var press_fx := {}
 var time := 0.0
+var quest_done_pulse := 0.0
+## 개발자 테스트 모달 상태 / 생성된 버튼 영역
+var test_modal_open := false
+var test_btn_rects: Array = []
+var test_close_rect := Rect2()
+var test_panel_rect := Rect2()
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -45,6 +51,7 @@ func _process(delta: float) -> void:
 	vignette = maxf(0.0, vignette - delta)
 	hint_t = maxf(0.0, hint_t - delta)
 	auto_pulse = maxf(0.0, auto_pulse - delta)
+	quest_done_pulse = maxf(0.0, quest_done_pulse - delta)
 	for k in press_fx.keys():
 		press_fx[k] -= delta
 		if press_fx[k] <= 0.0:
@@ -56,7 +63,10 @@ func _process(delta: float) -> void:
 			toasts.remove_at(i)
 		i -= 1
 
-	# 키보드 이동 (데스크톱 테스트용)
+	# 키보드 이동 (데스크톱 테스트용) — 모달/가방 열림 중에는 무시
+	if test_modal_open or (game != null and game.is_paused_by_ui()):
+		queue_redraw()
+		return
 	var k := Vector2.ZERO
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
 		k.x -= 1.0
@@ -153,6 +163,12 @@ func _bag_rect() -> Rect2:
 func _title_rect() -> Rect2:
 	return Rect2(size.x - 16.0 - 146.0 - 10.0 - 104.0 - 8.0 - 76.0, 14.0, 76.0, 56.0)
 
+func _test_rect() -> Rect2:
+	return Rect2(size.x - 16.0 - 146.0 - 10.0 - 104.0 - 8.0 - 76.0 - 8.0 - 76.0, 14.0, 76.0, 56.0)
+
+func _quest_rect() -> Rect2:
+	return Rect2(14.0, 166.0, 322.0, 186.0)
+
 func _aim_dir() -> Vector2:
 	if joy_active and joy_vec.length() > 0.2:
 		return joy_vec.normalized()
@@ -175,6 +191,16 @@ func _aim_dir() -> Vector2:
 
 func _gui_input(event: InputEvent) -> void:
 	if world == null or game == null:
+		return
+	if test_modal_open:
+		if event is InputEventScreenTouch:
+			if event.pressed:
+				_test_modal_press(event.position)
+			accept_event()
+		elif event is InputEventMouseButton:
+			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+				_test_modal_press(event.position)
+			accept_event()
 		return
 	if game.is_paused_by_ui():
 		return
@@ -210,6 +236,13 @@ func _press(pos: Vector2, id: int) -> void:
 		return
 	if _auto_rect().has_point(pos):
 		_set_auto(not world.auto_hunt)
+		return
+	if _test_rect().has_point(pos):
+		Sfx.play("click", -3.0)
+		test_modal_open = true
+		return
+	if _quest_rect().has_point(pos):
+		world.quest_panel_tapped()
 		return
 	if p.dead:
 		return
@@ -275,7 +308,9 @@ func _draw() -> void:
 	var p: Player = world.player
 	_draw_vignette()
 	_draw_status(p)
+	_draw_quest_panel()
 	_draw_boss_bar()
+	_draw_target_bar()
 	_draw_top_buttons(p)
 	_draw_joystick()
 	_draw_action_buttons(p)
@@ -290,6 +325,7 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.0, 0.0, 0.55))
 		Ui.ctext(self, Rect2(0, size.y * 0.5 - 70, size.x, 60), "쓰 러 졌 다", 54, Color(1.0, 0.4, 0.35), Ui.serif(), 8)
 		Ui.ctext(self, Rect2(0, size.y * 0.5 + 4, size.x, 30), "잠시 후 성채 중앙에서 다시 일어납니다  %.1f" % maxf(0.0, p.dead_t), 22, Ui.TEXT, Ui.sans(), 4)
+	_draw_test_modal()
 
 func _draw_vignette() -> void:
 	if vignette <= 0.0:
@@ -330,6 +366,71 @@ func _draw_status(p: Player) -> void:
 	Ui.ltext(self, Vector2(48, 131), "%s G" % Ui.fmt(p.gold), 20, Ui.GOLD, Ui.sans(), 3)
 	Ui.rtext(self, Vector2(376, 133), "처치 %s" % Ui.fmt(p.kills), 16, Ui.TEXT_DIM, Ui.sans(), 3)
 
+func _draw_quest_panel() -> void:
+	var q: Dictionary = world.quest_def()
+	var done: bool = world.quest_is_done()
+	var r := _quest_rect()
+	var x := r.position.x
+	var y := r.position.y
+	var w := r.size.x
+	var h := r.size.y
+	var repeat_q: bool = bool(q.get("repeat", false))
+	var pulse: float = 0.5 + 0.5 * sin(time * 5.5)
+	if done:
+		var glow: float = 0.5 * pulse + clampf(quest_done_pulse, 0.0, 1.0)
+		draw_style_box(Ui.sb(Color(1.0, 0.82, 0.35, 0.10 + 0.12 * glow), Color(1.0, 0.86, 0.42, 0.30 + 0.45 * glow), 16, 3, 0), r.grow(2.0 + 3.0 * glow))
+		Ui.panel(self, r, Color(0.14, 0.10, 0.04, 0.90), Color(1.0, 0.84, 0.38, 0.85 + 0.15 * pulse), 12, 3, 6)
+	else:
+		Ui.panel(self, r, Color(0.05, 0.04, 0.033, 0.66), Color(0.76, 0.62, 0.33, 0.72), 12, 2, 3)
+	# 헤더
+	Ui.ltext(self, Vector2(x + 14, y + 8), "가이드 퀘스트", 15, Color(1.0, 0.9, 0.55) if done else Ui.GOLD, Ui.serif(), 2)
+	var step_txt: String = "무한 반복" if repeat_q else "%d / %d" % [world.quest_idx + 1, GameData.QUEST_MAIN_COUNT]
+	Ui.rtext(self, Vector2(x + w - 14, y + 11), step_txt, 13, Color(1.0, 0.88, 0.55) if done else Ui.TEXT_DIM, Ui.sans(), 2)
+	# 제목
+	Ui.ltext(self, Vector2(x + 14, y + 28), str(q["title"]), 22, Color(1.0, 0.9, 0.62) if done else Ui.GOLD, Ui.serif(), 3)
+	# 목표 / 진행 수치
+	var need: int = int(q["need"])
+	var prog: int = mini(world.quest_prog, need)
+	Ui.ltext(self, Vector2(x + 14, y + 60), str(q["desc"]), 15, Ui.TEXT, Ui.sans(), 2)
+	var prog_txt: String = "달성!" if done else "%d / %d" % [prog, need]
+	Ui.rtext(self, Vector2(x + w - 14, y + 60), prog_txt, 15, Ui.GREEN if done else Color(0.95, 0.85, 0.62), Ui.sans(), 2)
+	# 진행 바
+	var bar_r := Rect2(x + 14, y + 85, w - 28, 7)
+	Ui.bar(self, bar_r, float(prog) / float(maxi(1, need)), Color(1.0, 0.8, 0.3) if done else Color(0.86, 0.68, 0.3), Color(0.04, 0.03, 0.025, 0.9), 4)
+	# 보상 1줄: 금화 / 물약 / EXP
+	var parts: Array = []
+	if int(q.get("gold", 0)) > 0:
+		parts.append("%s G" % Ui.fmt(int(q["gold"])))
+	if int(q.get("hp_pot", 0)) > 0:
+		parts.append("체력 물약 %d개" % int(q["hp_pot"]))
+	if int(q.get("mp_pot", 0)) > 0:
+		parts.append("마나 물약 %d개" % int(q["mp_pot"]))
+	if int(q.get("exp", 0)) > 0:
+		parts.append("EXP %d" % int(q["exp"]))
+	Ui.ltext(self, Vector2(x + 14, y + 98), "보상  " + " · ".join(parts), 13, Color(0.95, 0.85, 0.62), Ui.sans(), 2)
+	# 보상 2줄: 퀘스트 장비
+	var item_names: Array = GameData.quest_reward_item_names(q)
+	if item_names.size() > 0:
+		var items_q: Array = q.get("items", [])
+		var rc: Color = GameData.RARITY_COLORS[int(items_q[0]["rarity"])]
+		Ui.ltext(self, Vector2(x + 14, y + 118), "장비  " + " · ".join(item_names), 13, rc, Ui.sans(), 2)
+	# 하단 스트립: 보상 받기 / 원터치 안내
+	var foot := Rect2(x + 10, y + h - 42, w - 20, 30)
+	if done:
+		Ui.panel(self, foot, Color(1.0, 0.80, 0.32, 0.92 + 0.08 * pulse), Color(1.0, 0.95, 0.7), 8, 2, 4)
+		Ui.ctext(self, foot, "보상 받기  ▶", 17, Color(0.16, 0.09, 0.02), Ui.serif(), 0)
+	else:
+		Ui.panel(self, foot, Color(0.10, 0.08, 0.055, 0.82), Color(0.6, 0.5, 0.28, 0.6), 8, 1, 0)
+		var guide_on: bool = world.auto_hunt and str(q["target"]) != "" and world.quest_guide_kind == str(q["target"])
+		var hint_txt: String = "탭 → 자동 이동 · AUTO 사냥"
+		if q["type"] == "equip":
+			hint_txt = "탭 → 가방 열기 · 장비 장착"
+		elif str(q["target"]) == "boss":
+			hint_txt = "탭 → 보스 구역으로 이동 · AUTO"
+		if guide_on:
+			hint_txt = "● 길잡이 진행 중 — 자동 이동·사냥"
+		Ui.ctext(self, foot, hint_txt, 13, Ui.GREEN if guide_on else Color(0.9, 0.8, 0.58), Ui.sans(), 2)
+
 func _draw_boss_bar() -> void:
 	if not world.boss_alive:
 		return
@@ -346,6 +447,29 @@ func _draw_boss_bar() -> void:
 	# 남은 체력 게이지 광택
 	draw_rect(Rect2(bar_r.position.x + 3, bar_r.position.y + 3, (bar_r.size.x - 6) * b.hp_ratio(), 4), Color(1, 0.65, 0.55, 0.35))
 	Ui.ctext(self, bar_r, "%s / %s" % [Ui.fmt(int(ceil(b.hp))), Ui.fmt(int(b.max_hp))], 15, Color(1, 0.95, 0.9), Ui.sans(), 3)
+
+func _target_bar_data() -> Dictionary:
+	# 보스 혈마거인 등장 중에는 기존 보스 체력바를 우선한다.
+	if world.boss_alive and world.boss != null and is_instance_valid(world.boss) and world.boss.alive:
+		return {}
+	var t: Monster = world.target_monster
+	if t == null or not is_instance_valid(t) or not t.alive or t.is_boss:
+		return {}
+	return {"name": t.mname, "level": t.level, "hp": t.hp, "max_hp": t.max_hp, "ratio": t.hp_ratio()}
+
+func _draw_target_bar() -> void:
+	var d: Dictionary = _target_bar_data()
+	if d.is_empty():
+		return
+	var left_bound := 392.0
+	var right_bound := size.x - 372.0
+	var w: float = clampf(right_bound - left_bound, 220.0, 340.0)
+	var x: float = clampf(size.x * 0.5 - w * 0.5, left_bound, maxf(left_bound, right_bound - w))
+	Ui.panel(self, Rect2(x - 8, 8, w + 16, 66), Color(0.05, 0.03, 0.025, 0.80), Color(0.72, 0.28, 0.22, 0.85), 10, 2, 3)
+	Ui.ctext(self, Rect2(x, 12, w, 22), "%s   Lv.%d" % [d["name"], int(d["level"])], 19, Color(1.0, 0.80, 0.68), Ui.serif(), 3)
+	var bar_r := Rect2(x, 42, w, 20)
+	Ui.bar(self, bar_r, float(d["ratio"]), Color(0.86, 0.2, 0.16), Color(0.07, 0.02, 0.02, 0.9), 5)
+	Ui.ctext(self, bar_r, "%s / %s" % [Ui.fmt(int(ceil(float(d["hp"])))), Ui.fmt(int(float(d["max_hp"])))], 13, Color(1, 0.95, 0.9), Ui.sans(), 3)
 
 func _draw_top_buttons(p: Player) -> void:
 	# AUTO
@@ -371,6 +495,10 @@ func _draw_top_buttons(p: Player) -> void:
 	var tr := _title_rect()
 	Ui.panel(self, tr, Color(0.12, 0.10, 0.09, 0.95), Ui.GOLD_DIM, 10, 2, 3)
 	Ui.ctext(self, tr, "저장", 20, Ui.TEXT_DIM, Ui.sans(), 2)
+	# 개발자 TEST 버튼
+	var ts := _test_rect()
+	Ui.panel(self, ts, Color(0.11, 0.09, 0.13, 0.95), Color(0.62, 0.58, 0.88, 0.9), 10, 2, 3)
+	Ui.ctext(self, ts, "TEST", 18, Color(0.84, 0.80, 1.0), Ui.sans(), 2)
 
 func _has_upgrade(p: Player) -> bool:
 	for it in p.inventory:
@@ -471,6 +599,52 @@ func _draw_potion(c: Vector2, _kind: String, count: int, col: Color, label: Stri
 	draw_rect(Rect2(c.x - 6.0, c.y - 17.0, 12.0, 4.0), Color(0.45, 0.32, 0.2, a))
 	Ui.ctext(self, Rect2(c.x - 30, c.y - 36, 60, 16), label, 14, col.lightened(0.25), Ui.sans(), 3)
 	Ui.ctext(self, Rect2(c.x + 8, c.y + 6, 34, 26), "×%d" % count, 17, Color(1, 1, 1) if count > 0 else Color(0.6, 0.55, 0.5), Ui.sans(), 4)
+
+func _test_modal_press(pos: Vector2) -> void:
+	if test_close_rect.has_point(pos) or not test_panel_rect.has_point(pos):
+		test_modal_open = false
+		Sfx.play("click", -4.0)
+		return
+	for b in test_btn_rects:
+		if (b["rect"] as Rect2).has_point(pos):
+			world.run_test_action(str(b["action"]))
+			return
+
+func _draw_test_modal() -> void:
+	if not test_modal_open:
+		return
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.015, 0.012, 0.62))
+	var w := 620.0
+	var h := 392.0
+	var r := Rect2(size.x * 0.5 - w * 0.5, size.y * 0.5 - h * 0.5, w, h)
+	test_panel_rect = r
+	var x := r.position.x
+	var y := r.position.y
+	Ui.panel(self, r, Color(0.075, 0.06, 0.05, 0.98), Ui.GOLD, 16, 2, 8)
+	Ui.ltext(self, Vector2(x + 26, y + 14), "개발자 테스트", 28, Ui.GOLD, Ui.serif(), 3)
+	Ui.rtext(self, Vector2(x + w - 26, y + 22), "TEST", 18, Ui.TEXT_DIM, Ui.sans(), 2)
+	Ui.ltext(self, Vector2(x + 26, y + 50), "테스트용 지급 기능 — 즉시 게임에 반영됩니다", 13, Ui.TEXT_DIM)
+	draw_line(Vector2(x + 20, y + 74), Vector2(x + w - 20, y + 74), Color(0.75, 0.6, 0.3, 0.35), 1.5)
+	test_btn_rects.clear()
+	var defs: Array = [
+		["gold", "+1,000 G 지급"],
+		["level", "즉시 레벨업 (+1 Lv)"],
+		["hero_items", "영웅 장비 3종 지급"],
+		["boss", "보스 혈마거인 즉시 소환"],
+		["heal", "HP/MP 완전 회복"],
+		["potion", "물약 +10개"],
+	]
+	var bw: float = (w - 26.0 * 2.0 - 14.0) * 0.5
+	var bh := 56.0
+	var by := y + 88.0
+	for i in defs.size():
+		var col: int = i % 2
+		var row: int = int(i / 2.0)
+		var br := Rect2(x + 26.0 + col * (bw + 14.0), by + row * (bh + 12.0), bw, bh)
+		Ui.button(self, br, str(defs[i][1]), {"size": 19, "primary": str(defs[i][0]) == "level"})
+		test_btn_rects.append({"rect": br, "action": str(defs[i][0])})
+	test_close_rect = Rect2(r.position.x + w * 0.5 - 90.0, r.end.y - 62.0, 180.0, 44.0)
+	Ui.button(self, test_close_rect, "닫기", {"size": 20})
 
 func _draw_toasts() -> void:
 	var y := 122.0 if world.boss_alive else 92.0

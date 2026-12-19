@@ -95,7 +95,7 @@ func close_inventory() -> void:
 		world.save_game()
 
 func is_paused_by_ui() -> bool:
-	return inventory != null and inventory.visible
+	return (inventory != null and inventory.visible) or (hud != null and hud.test_modal_open)
 
 func return_to_title() -> void:
 	if world != null:

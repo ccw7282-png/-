@@ -1,6 +1,6 @@
 # ⚔️ 무림전기 : 혈풍 (Murim Chronicle: Bloodwind)
 
-**2D 쿼터뷰 무협 액션 RPG — 1단계 체험판 (v0.1.1)**
+**2D 쿼터뷰 무협 액션 RPG — 1단계 체험판 (v0.2.0)**
 
 Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드용 2D 무협 RPG 첫 번째 APK입니다.
 서비스 종료된 고전 모바일 무협 RPG의 감성(전사·술사·도사 3직업, 자동사냥, 파밍, 필드 보스, 장비 강화)을
@@ -10,13 +10,17 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드용 2D 무�
 |---|---|---|
 | ![title](docs/screenshots/01_title.png) | ![class](docs/screenshots/02_class_select.png) | ![battle](docs/screenshots/03_battle.png) |
 
-| 가방(장비) | 사냥터 |
-|---|---|
-| ![inv](docs/screenshots/04_inventory.png) | ![field](docs/screenshots/05_field.png) |
+| 가이드 퀘스트 · 타겟 링 | 가방(장비) | 퀘스트 보상 받기 |
+|---|---|---|
+| ![quest](docs/screenshots/06_quest_guide.png) | ![inv](docs/screenshots/04_inventory.png) | ![claim](docs/screenshots/05_field.png) |
+
+| 개발자 TEST 패널 |
+|---|
+| ![test](docs/screenshots/07_test_panel.png) |
 
 ## 📲 설치
 
-- 파일: **`murim-rpg-v0.1.1.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36)
+- 파일: **`murim-rpg-v0.2.0.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36)
 - 패키지명: `com.siuju.murimrpg` · 앱 이름: **무림전기: 혈풍** · 가로(landscape) 전용
 - 서명: 자체 서명 릴리즈 키 (**APK Signature Scheme v2/v3** 검증 통과)
 - 설치: APK를 폰으로 받아 탭 → *출처를 알 수 없는 앱 설치* 허용.
@@ -24,6 +28,24 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드용 2D 무�
   (스토어 배포용이 아닌 자체 서명 APK라 Play Protect 경고가 뜨는 것이 정상입니다.)
 
 ## 🎮 게임 내용 (1단계)
+
+### 가이드 퀘스트 (v0.2.0)
+- 화면 좌측(체력바 아래 · 조이스틱 위)에 반투명 무협풍 **가이드 퀘스트 패널** 상시 표시.
+- 초반 1~20레벨 속행 루프: `초입 수련`(요괴 멧돼지 5) → `장비 갖추기`(장비 1개 장착) → `거미 소굴 정리`(독혈 거미 8)
+  → `흑풍 산적 토벌`(흑풍 산적 10) → `고성의 위협`(혈마거인 1회) → `무림 정예 토벌`(아무 몬스터 15, 무한 반복).
+- **원터치 동작**: 진행 중 패널을 탭하면 목표 몬스터 구역으로 **자동 이동 + AUTO 사냥** 시작 (장비 퀘스트는 가방 자동 오픈).
+- 목표 달성 시 패널이 **금빛**으로 강조되는 `보상 받기 ▶` 버튼을 직접 탭해 보상을 수령 (토스트 + 효과음 + 금화·물약·장비·EXP 획득).
+- 보상 예: `[고급] 청강도` · `[고급] 흑철 갑주` · `[희귀] 청옥 호반지` · `[영웅] 천마 참월도` (장비는 수령 시점 레벨에 맞춰 지급).
+- `user://save.json`에 `quest_idx`·`quest_prog`를 저장해 이어하기 지원. v0.1.0/v0.1.1 세이브와 호환(기본값 0에서 시작).
+- 경험치 곡선을 조율해 퀘스트를 따라가면 **5~10분 내 Lv.10 이상**에 막힘없이 성장 (헤드리스 시뮬레이션 약 5.1분).
+
+### 전투 표준 UX (v0.2.0)
+- 현재 공격·자동조준·자동사냥·추적 중인 몬스터 발밑에 **붉은 타겟 링**(은은한 펄스) 표시.
+- 일반 몬스터 타겟 중에는 화면 상단 중앙에 **타겟 이름·레벨·체력바** 표시. 보스 혈마거인 등장 중에는 기존 보스 체력바 우선.
+
+### 개발자 테스트 패널 (v0.2.0)
+- 우측 상단 `저장` 왼쪽의 `TEST` 버튼 → 테스트 모달: `+1,000 G 지급`, `즉시 레벨업 (+1 Lv)`, `영웅 장비 3종 지급`,
+  `보스 혈마거인 즉시 소환`, `HP/MP 완전 회복`, `물약 +10개` (모달 열림 중 게임 일시정지).
 
 ### 3직업 + 타이틀
 | 직업 | 특징 | 스킬 |
@@ -43,6 +65,7 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드용 2D 무�
   가장 가까운 적을 자동으로 바라보고 조준해 발사합니다. 범위 안에 적이 없을 때만 보던/입력한 방향으로 나갑니다.
 - **가방 버튼**: 장착 장비 / 보유 장비의 전투력 증감(▲▼) 비교, 짧게 탭하면 장착·해제, 드래그하면 스크롤(드래그 중에는
   장착되지 않음), **최적 장착** 버튼으로 슬롯별 최고 전투력 장비를 한 번에 교체, 일괄 판매.
+- **가이드 퀘스트 패널 탭**: 목표 구역 자동 이동 + AUTO 사냥 시작 / 장비 퀘스트는 가방 열기 / 달성 시 보상 받기.
 - 데스크톱 테스트용 키보드: `WASD` 이동, `Space` 공격, `1·2·3` 스킬, `Q·E` 물약, `T` 자동사냥, `B` 가방, `Esc` 저장 후 타이틀.
 
 ### 전투 연출
@@ -59,7 +82,7 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드용 2D 무�
 - 장비 등급 **일반 / 고급 / 희귀 / 영웅** × 부위 **무기 / 갑옷 / 반지** (등급별 고유 이름·광선 연출)
 - 가방 최대 40칸, 초과 시 자동 판매, 전투력 비교 및 일괄 판매
 - **로컬 자동 저장** `user://save.json` (8초마다 + 가방 닫기·타이틀 복귀·앱 백그라운드 시)
-  — 직업/레벨/경험치/금화/물약/장착 장비/가방/처치 수/위치/자동사냥 상태
+  — 직업/레벨/경험치/금화/물약/장착 장비/가방/처치 수/위치/자동사냥 상태 + 퀘스트 진행(`quest_idx`, `quest_prog`)
 - 사망 시 2.6초 후 성채 중앙에서 부활(체력 60%)
 
 ## 🛠 빌드 방법
@@ -75,8 +98,8 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드용 2D 무�
 export MURIM_KEYSTORE=/path/to/murim-release.keystore
 export MURIM_KEYSTORE_USER=murim
 export MURIM_KEYSTORE_PASS=****
-tools/build_apk.sh build/murim-rpg-v0.1.1.apk
-apksigner verify --verbose build/murim-rpg-v0.1.1.apk
+tools/build_apk.sh build/murim-rpg-v0.2.0.apk
+apksigner verify --verbose build/murim-rpg-v0.2.0.apk
 ```
 - 키스토어가 없으면 Godot 에디터 설정의 디버그 키로 `--export-debug` 를 사용할 수 있습니다.
 - 첫 빌드 전 `godot --headless --path . --import` 로 리소스 임포트가 필요합니다.
@@ -85,10 +108,11 @@ apksigner verify --verbose build/murim-rpg-v0.1.1.apk
 ```bash
 godot --headless --path . res://tests/Test.tscn
 # 3직업 스킬/자동사냥 60초 시뮬레이션/보스/인벤토리/장착/판매/저장·이어하기/사망·부활 검증
+# v0.2.0: 퀘스트 진행·보상 수령·원터치 길잡이 자동 이동/타겟 링·상단 타겟 정보/TEST 패널 지급 기능/세이브 호환·성장 곡선
 ```
 ### 웹 빌드 화면 검증 (선택)
-`tools/web_shot.py` — 웹 export 후 Playwright Chromium으로 타이틀→직업선택→전투→가방→조이스틱까지
-스크린샷을 찍어 레이아웃을 확인합니다. (`docs/screenshots/`는 이 방법으로 캡처)
+`tools/web_shot.py` — 웹 export 후 Playwright Chromium으로 타이틀→직업선택→전투→가이드 퀘스트→가방→TEST 패널→
+보스까지 스크린샷을 찍어 레이아웃을 확인합니다. (`docs/screenshots/`는 이 방법으로 캡처)
 
 ## 📁 프로젝트 구조
 ```
@@ -98,9 +122,9 @@ scenes/Main.tscn        루트 씬 (Game.gd)
 scripts/
   Game.gd               화면 전환(타이틀↔직업선택↔게임), 저장 연결
   GameData.gd           직업·스킬·몬스터·아이템·밸런스·월드 데이터
-  World.gd              전투/자동사냥/보스/드랍/인벤토리 동작/저장
+  World.gd              전투/자동사냥/보스/드랍/인벤토리 동작/저장/가이드 퀘스트/타겟/TEST 기능
   Player.gd Monster.gd Projectile.gd Loot.gd Fx.gd Sfx.gd
-  HUD.gd                상태바·조이스틱·공격/스킬/물약·AUTO·가방·토스트
+  HUD.gd                상태바·조이스틱·공격/스킬/물약·AUTO·가방·퀘스트 패널·타겟 바·TEST 모달·토스트
   Inventory.gd          가방 모달
   TitleScreen.gd ClassSelect.gd Ui.gd
 shaders/flash.gdshader  피격 플래시

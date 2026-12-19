@@ -101,11 +101,64 @@ const WORLD_SIZE := Vector2(1920, 1080)
 # 플레이 가능 영역 (배경의 성채 마당)
 const PLAY_RECT := Rect2(230, 470, 1560, 500)
 
+## 원터치 가이드 퀘스트 (초반 1~20레벨 속행 루프). 마지막 항목은 무한 반복.
+## type: kill(몬스터 처치) / equip(장비 1개 이상 장착)
+## target: kill 퀘스트의 대상 몬스터 kind — "*"는 아무 몬스터, "boss"는 필드 보스
+const QUESTS := [
+	{
+		"title": "초입 수련", "type": "kill", "target": "boar", "target_name": "요괴 멧돼지", "need": 5,
+		"desc": "요괴 멧돼지 5마리 처치",
+		"gold": 100, "exp": 60, "hp_pot": 0, "mp_pot": 0,
+		"items": [{"slot": "weapon", "rarity": 1, "ilvl": 3}],
+	},
+	{
+		"title": "장비 갖추기", "type": "equip", "target": "", "target_name": "가방", "need": 1,
+		"desc": "가방에서 장비 1개 이상 장착",
+		"gold": 120, "exp": 80, "hp_pot": 5, "mp_pot": 0,
+		"items": [],
+	},
+	{
+		"title": "거미 소굴 정리", "type": "kill", "target": "spider", "target_name": "독혈 거미", "need": 8,
+		"desc": "독혈 거미 8마리 처치",
+		"gold": 180, "exp": 140, "hp_pot": 0, "mp_pot": 0,
+		"items": [{"slot": "armor", "rarity": 1, "ilvl": 5}],
+	},
+	{
+		"title": "흑풍 산적 토벌", "type": "kill", "target": "bandit", "target_name": "흑풍 산적", "need": 10,
+		"desc": "흑풍 산적 10마리 처치",
+		"gold": 300, "exp": 240, "hp_pot": 0, "mp_pot": 0,
+		"items": [{"slot": "ring", "rarity": 2, "ilvl": 7}],
+	},
+	{
+		"title": "고성의 위협", "type": "kill", "target": "boss", "target_name": "혈마거인", "need": 1,
+		"desc": "필드 보스 혈마거인 1회 처치",
+		"gold": 800, "exp": 500, "hp_pot": 0, "mp_pot": 0,
+		"items": [{"slot": "weapon", "rarity": 3, "ilvl": 10}],
+	},
+	{
+		"title": "무림 정예 토벌", "type": "kill", "target": "*", "target_name": "아무 몬스터", "need": 15,
+		"desc": "아무 몬스터 15마리 처치", "repeat": true,
+		"gold": 250, "exp": 200, "hp_pot": 0, "mp_pot": 0,
+		"items": [],
+	},
+]
+const QUEST_MAIN_COUNT := 5
+
 static func class_def(id: String) -> Dictionary:
 	return CLASSES.get(id, CLASSES["musa"])
 
+## 레벨업 필요 경험치 — 퀘스트를 따라가면 5~10분 내 Lv.10 이상에 도달하도록 v0.2.0에서 완만하게 조율.
 static func exp_needed(level: int) -> int:
-	return int(42 + level * level * 9 + level * 16)
+	return int(80 + level * level * 30 + level * 36)
+
+## 퀘스트 보상 아이템 표시용 이름 목록 (예: "[고급] 청강도")
+static func quest_reward_item_names(q: Dictionary) -> Array:
+	var out: Array = []
+	for it in q.get("items", []):
+		var r: int = clampi(int(it.get("rarity", 0)), 0, 3)
+		var slot: String = str(it.get("slot", "weapon"))
+		out.append("[%s] %s" % [RARITY_NAMES[r], ITEM_NAMES[slot][r]])
+	return out
 
 static func base_stats(class_id: String, level: int) -> Dictionary:
 	var c: Dictionary = class_def(class_id)
@@ -161,10 +214,11 @@ static func item_summary(it: Dictionary) -> String:
 
 static func new_save(class_id: String) -> Dictionary:
 	return {
-		"ver": 1, "class": class_id, "level": 1, "exp": 0, "gold": 120,
+		"ver": 2, "class": class_id, "level": 1, "exp": 0, "gold": 120,
 		"hp_pot": 5, "mp_pot": 3,
 		"equipped": {"weapon": null, "armor": null, "ring": null},
 		"inventory": [],
 		"kills": 0, "boss_kills": 0, "playtime": 0.0,
 		"hp": -1.0, "mp": -1.0,
+		"quest_idx": 0, "quest_prog": 0,
 	}

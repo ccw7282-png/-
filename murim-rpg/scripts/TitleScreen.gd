@@ -101,4 +101,4 @@ func _draw() -> void:
 		Ui.ctext(self, Rect2(0, by2 + bh + 10.0, size.x, 24), "직업을 선택해 새로운 무림 여정을 시작합니다", 17, Color(0.9, 0.84, 0.72), Ui.sans(), 3)
 		btn_continue = Rect2()
 	# 하단 버전
-	Ui.ctext(self, Rect2(0, size.y - 34.0, size.x, 22), "v0.1.0   ·   1단계 체험판   ·   Godot 4.8", 15, Color(0.75, 0.7, 0.62, 0.85))
+	Ui.ctext(self, Rect2(0, size.y - 34.0, size.x, 22), "v0.2.0   ·   1단계 체험판   ·   Godot 4.8", 15, Color(0.75, 0.7, 0.62, 0.85))
