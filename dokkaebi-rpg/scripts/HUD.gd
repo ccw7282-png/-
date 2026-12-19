@@ -1,0 +1,852 @@
+class_name HUD
+extends Control
+## 인게임 HUD — 상태바 / 퀘스트 / 조이스틱 / 스킬 5칸 + 각성비기 + 안개보 / AUTO / 지역 이동 / TEST 모달
+
+var world: World
+var game = null
+
+var joy_active := false
+var joy_touch_id := -999
+var joy_origin := Vector2.ZERO
+var joy_pos := Vector2.ZERO
+var joy_vec := Vector2.ZERO
+
+var toasts: Array = []
+var bag_pulse := 0.0
+var flash_a := 0.0
+var flash_max := 0.2
+var flash_col := Color(1, 1, 1, 1)
+var vignette := 0.0
+var hint_t := 12.0
+var auto_pulse := 0.0
+var ult_pulse := 0.0
+var evade_pulse := 0.0
+var press_fx := {}
+var time := 0.0
+var quest_done_pulse := 0.0
+var banner_title := ""
+var banner_sub := ""
+var banner_t := 0.0
+var banner_col := Ui.GOLD
+var modal_open := false
+var test_tab := 0
+var test_btn_rects: Array = []
+var test_close_rect := Rect2()
+var test_panel_rect := Rect2()
+var _skill_tex: Array = []
+var _ult_tex: Texture2D = null
+var _ult_fam_cached := ""
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	focus_mode = Control.FOCUS_NONE
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_refresh_textures()
+	set_process(true)
+
+func _refresh_textures() -> void:
+	if world == null or world.player == null:
+		return
+	_skill_tex.clear()
+	for i in GameData.DECK_SIZE:
+		var sid := str(world.player.deck[i]) if i < world.player.deck.size() else ""
+		if sid != "" and GameData.SKILLS.has(sid):
+			_skill_tex.append(Ui.texture("res://assets/img/" + str(GameData.SKILLS[sid]["icon"])))
+		else:
+			_skill_tex.append(null)
+	var fam: String = world.player.active_ult_family()
+	if fam != "":
+		_ult_tex = Ui.texture(GameData.ult_icon_path(fam))
+	else:
+		_ult_tex = null
+	_ult_fam_cached = fam
+
+func banner(title: String, sub: String = "", col: Color = Ui.GOLD) -> void:
+	banner_title = title
+	banner_sub = sub
+	banner_col = col
+	banner_t = 2.6
+
+func modal_close() -> void:
+	modal_open = false
+
+func _process(delta: float) -> void:
+	time += delta
+	if world == null:
+		return
+	bag_pulse = maxf(0.0, bag_pulse - delta)
+	flash_a = maxf(0.0, flash_a - delta)
+	vignette = maxf(0.0, vignette - delta)
+	hint_t = maxf(0.0, hint_t - delta)
+	auto_pulse = maxf(0.0, auto_pulse - delta)
+	ult_pulse = maxf(0.0, ult_pulse - delta)
+	evade_pulse = maxf(0.0, evade_pulse - delta)
+	quest_done_pulse = maxf(0.0, quest_done_pulse - delta)
+	banner_t = maxf(0.0, banner_t - delta)
+	# 덱/궁극 아이콘 변경 감지
+	var fam_now: String = world.player.active_ult_family()
+	if fam_now != _ult_fam_cached:
+		_refresh_textures()
+	for k in press_fx.keys():
+		press_fx[k] -= delta
+		if press_fx[k] <= 0.0:
+			press_fx.erase(k)
+	var i := toasts.size() - 1
+	while i >= 0:
+		toasts[i]["t"] -= delta
+		if toasts[i]["t"] <= 0.0:
+			toasts.remove_at(i)
+		i -= 1
+
+	if modal_open or (game != null and game.is_paused_by_ui()):
+		queue_redraw()
+		return
+	var k := Vector2.ZERO
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+		k.x -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		k.x += 1.0
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+		k.y -= 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+		k.y += 1.0
+	if k.length() > 0.1:
+		if world.auto_hunt:
+			_set_auto(false, true)
+			toast("자동사냥 해제 (수동 조작)")
+		world.set_move_screen(k.normalized())
+		joy_active = false
+	elif not joy_active:
+		world.set_move_screen(Vector2.ZERO)
+	queue_redraw()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if world == null or game == null:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if modal_open:
+			if event.keycode == KEY_ESCAPE:
+				modal_open = false
+			return
+		if game.is_paused_by_ui() or not game.in_game():
+			return
+		match event.keycode:
+			KEY_SPACE:
+				world.do_basic_attack(world.aim_world(Vector2.ZERO))
+			KEY_1:
+				world.cast_skill(0, world.aim_world(Vector2.ZERO))
+			KEY_2:
+				world.cast_skill(1, world.aim_world(Vector2.ZERO))
+			KEY_3:
+				world.cast_skill(2, world.aim_world(Vector2.ZERO))
+			KEY_4:
+				world.cast_skill(3, world.aim_world(Vector2.ZERO))
+			KEY_5:
+				world.cast_skill(4, world.aim_world(Vector2.ZERO))
+			KEY_R:
+				world.cast_ult(world.aim_world(Vector2.ZERO))
+			KEY_SHIFT:
+				_try_dodge()
+			KEY_F:
+				world.player.use_hp_potion()
+			KEY_G:
+				world.player.use_mp_potion()
+			KEY_T:
+				_set_auto(not world.auto_hunt)
+			KEY_B:
+				game.open_menu(0)
+			KEY_Q:
+				world.rotate_camera(-1)
+			KEY_E:
+				world.rotate_camera(1)
+			KEY_ESCAPE:
+				game.open_menu(0)
+
+func _set_auto(on: bool, silent: bool = false) -> void:
+	world.auto_hunt = on
+	auto_pulse = 1.0
+	Sfx.play("click", -3.0, 1.2 if on else 0.85)
+	if not silent:
+		toast("자동사냥 ON — 주변 요괴를 알아서 사냥합니다" if on else "자동사냥 OFF", Ui.GREEN if on else Ui.TEXT_DIM)
+	if not on:
+		world.player.auto_move = Vector2.ZERO
+		world.auto_target = null
+
+func toast(text: String, color: Color = Ui.TEXT) -> void:
+	toasts.append({"text": text, "color": color, "t": 3.6, "max": 3.6})
+	if toasts.size() > 5:
+		toasts.pop_front()
+
+func flash_screen(color: Color, dur: float = 0.25) -> void:
+	flash_col = color
+	flash_a = dur
+	flash_max = dur
+
+func damage_vignette() -> void:
+	vignette = 0.75
+
+func _try_dodge() -> void:
+	var d := world.player.move_input
+	if d.length() < 0.15:
+		d = Vector2(cos(world.cam_yaw), -sin(world.cam_yaw)) * float(world.player.facing)
+	world.player.try_dodge(d)
+
+# ---------------- 레이아웃 ----------------
+
+func _joy_center() -> Vector2:
+	return Vector2(150.0, 566.0)
+
+func _attack_center() -> Vector2:
+	return Vector2(size.x - 110.0, size.y - 110.0)
+
+func _dodge_center() -> Vector2:
+	return Vector2(size.x - 218.0, size.y - 60.0)
+
+func _ult_center() -> Vector2:
+	return Vector2(size.x - 146.0, size.y - 270.0)
+
+func _skill_centers() -> Array:
+	return [Vector2(size.x - 294.0, size.y - 120.0), Vector2(size.x - 296.0, size.y - 232.0), Vector2(size.x - 396.0, size.y - 300.0), Vector2(size.x - 518.0, size.y - 284.0), Vector2(size.x - 606.0, size.y - 198.0)]
+
+func _hp_pot_center() -> Vector2:
+	return Vector2(size.x - 668.0, size.y - 70.0)
+
+func _mp_pot_center() -> Vector2:
+	return Vector2(size.x - 668.0, size.y - 148.0)
+
+func _auto_rect() -> Rect2:
+	return Rect2(size.x - 16.0 - 132.0, 12.0, 132.0, 52.0)
+
+func _menu_rect() -> Rect2:
+	return Rect2(size.x - 16.0 - 132.0 - 8.0 - 104.0, 12.0, 104.0, 52.0)
+
+func _save_rect() -> Rect2:
+	return Rect2(size.x - 16.0 - 132.0 - 8.0 - 104.0 - 8.0 - 72.0, 12.0, 72.0, 52.0)
+
+func _test_rect() -> Rect2:
+	return Rect2(size.x - 16.0 - 132.0 - 8.0 - 104.0 - 8.0 - 72.0 - 8.0 - 72.0, 12.0, 72.0, 52.0)
+
+func _zone_rects() -> Array:
+	var out: Array = []
+	for i in GameData.ZONE_ORDER.size():
+		out.append(Rect2(size.x - 16.0 - (4 - i) * 108.0 + 0.0, 72.0, 102.0, 42.0))
+	return out
+
+func _rot_left_rect() -> Rect2:
+	return Rect2(size.x - 60.0, 286.0, 48.0, 56.0)
+
+func _rot_right_rect() -> Rect2:
+	return Rect2(size.x - 60.0, 348.0, 48.0, 56.0)
+
+func _quest_rect() -> Rect2:
+	return Rect2(14.0, 178.0, 334.0, 192.0)
+
+func _context_rect() -> Rect2:
+	return Rect2(size.x * 0.5 - 170.0, size.y - 86.0, 340.0, 50.0)
+
+# ---------------- 입력 ----------------
+
+func _gui_input(event: InputEvent) -> void:
+	if world == null or game == null:
+		return
+	if modal_open:
+		if event is InputEventScreenTouch and event.pressed:
+			_test_modal_press(event.position)
+			accept_event()
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			_test_modal_press(event.position)
+			accept_event()
+		return
+	if game.is_paused_by_ui():
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_press(event.position, event.index)
+		else:
+			_release(event.index)
+		accept_event()
+	elif event is InputEventScreenDrag:
+		_drag(event.position, event.index)
+		accept_event()
+	elif event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				_press(event.position, -1)
+			else:
+				_release(-1)
+			accept_event()
+	elif event is InputEventMouseMotion:
+		if joy_active and joy_touch_id == -1:
+			_drag(event.position, -1)
+
+func _press(pos: Vector2, id: int) -> void:
+	var p: Player = world.player
+	if _test_rect().has_point(pos):
+		Sfx.play("click", -3.0)
+		modal_open = true
+		_reset_joy()
+		return
+	if _save_rect().has_point(pos):
+		Sfx.play("click", -3.0)
+		world.save_game()
+		toast("게임을 저장했습니다", Ui.GREEN)
+		return
+	if _menu_rect().has_point(pos):
+		Sfx.play("click", -3.0)
+		_reset_joy()
+		game.open_menu(0)
+		return
+	if _auto_rect().has_point(pos):
+		_set_auto(not world.auto_hunt)
+		return
+	for i in GameData.ZONE_ORDER.size():
+		if _zone_rects()[i].has_point(pos):
+			var zid: String = GameData.ZONE_ORDER[i]
+			_reset_joy()
+			if zid != world.zone_id:
+				world.travel_to_zone(zid)
+			return
+	if _rot_left_rect().has_point(pos):
+		world.rotate_camera(-1)
+		return
+	if _rot_right_rect().has_point(pos):
+		world.rotate_camera(1)
+		return
+	if _quest_rect().has_point(pos):
+		world.quest_panel_tapped()
+		return
+	var ctx: Dictionary = world.near_context()
+	if not ctx.is_empty() and _context_rect().has_point(pos):
+		world.context_tapped()
+		return
+	if p.dead:
+		return
+	# 스킬 5칸
+	var scs: Array = _skill_centers()
+	for i in GameData.DECK_SIZE:
+		if pos.distance_to(scs[i]) <= 46.0:
+			press_fx["skill%d" % i] = 0.15
+			world.cast_skill(i, world.aim_world(joy_vec if joy_active else Vector2.ZERO))
+			return
+	if pos.distance_to(_ult_center()) <= 54.0:
+		press_fx["ult"] = 0.18
+		world.cast_ult(world.aim_world(joy_vec if joy_active else Vector2.ZERO))
+		return
+	if pos.distance_to(_dodge_center()) <= 48.0:
+		press_fx["dodge"] = 0.15
+		var d := world.player.move_input
+		if d.length() < 0.15:
+			d = Vector2(cos(world.cam_yaw), -sin(world.cam_yaw)) * float(p.facing)
+		p.try_dodge(d)
+		return
+	if pos.distance_to(_attack_center()) <= 74.0:
+		press_fx["attack"] = 0.12
+		world.do_basic_attack(world.aim_world(joy_vec if joy_active else Vector2.ZERO))
+		return
+	if pos.distance_to(_hp_pot_center()) <= 38.0:
+		press_fx["hp"] = 0.15
+		p.use_hp_potion()
+		return
+	if pos.distance_to(_mp_pot_center()) <= 38.0:
+		press_fx["mp"] = 0.15
+		p.use_mp_potion()
+		return
+	# 조이스틱 (화면 왼쪽 영역)
+	if pos.x < size.x * 0.44 and pos.y > size.y * 0.3:
+		joy_active = true
+		joy_touch_id = id
+		joy_origin = pos
+		joy_pos = pos
+		joy_vec = Vector2.ZERO
+		return
+
+func _reset_joy() -> void:
+	joy_active = false
+	joy_touch_id = -999
+	joy_vec = Vector2.ZERO
+	if world != null:
+		world.set_move_screen(Vector2.ZERO)
+
+func _drag(pos: Vector2, id: int) -> void:
+	if not joy_active or id != joy_touch_id:
+		return
+	var d: Vector2 = pos - joy_origin
+	if d.length() > 76.0:
+		joy_origin = pos - d.normalized() * 76.0
+		d = pos - joy_origin
+	joy_pos = joy_origin + d
+	joy_vec = (d / 60.0).limit_length(1.0)
+	if joy_vec.length() > 0.18:
+		if world.auto_hunt:
+			_set_auto(false, true)
+			toast("자동사냥 해제 (수동 조작)")
+		world.set_move_screen(joy_vec)
+	else:
+		world.set_move_screen(Vector2.ZERO)
+
+func _release(id: int) -> void:
+	if joy_active and id == joy_touch_id:
+		joy_active = false
+		joy_touch_id = -999
+		joy_vec = Vector2.ZERO
+		world.set_move_screen(Vector2.ZERO)
+
+# ---------------- 그리기 ----------------
+
+func _draw() -> void:
+	if world == null or world.player == null:
+		return
+	var p: Player = world.player
+	_draw_vignette()
+	_draw_status(p)
+	_draw_quest_panel()
+	_draw_boss_bar()
+	_draw_target_bar()
+	_draw_top_buttons(p)
+	_draw_joystick()
+	_draw_action_buttons(p)
+	_draw_context_button()
+	_draw_toasts()
+	_draw_hints(p)
+	_draw_banner()
+	if flash_a > 0.0 and flash_max > 0.0:
+		var a: float = clampf(flash_a / flash_max, 0.0, 1.0)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(flash_col.r, flash_col.g, flash_col.b, flash_col.a * a))
+	if p.dead:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.0, 0.0, 0.55))
+		Ui.ctext(self, Rect2(0, size.y * 0.5 - 70, size.x, 60), "쓰 러 졌 다", 54, Color(1.0, 0.4, 0.35), Ui.serif(), 8)
+		Ui.ctext(self, Rect2(0, size.y * 0.5 + 4, size.x, 30), "잠시 후 구역 입구에서 다시 일어납니다  %.1f" % maxf(0.0, p.dead_t), 22, Ui.TEXT, Ui.sans(), 4)
+	_draw_test_modal()
+
+func _draw_vignette() -> void:
+	if vignette <= 0.0:
+		return
+	var a: float = clampf(vignette / 0.75, 0.0, 1.0) * 0.55
+	var c := Color(0.8, 0.05, 0.03, a)
+	var th := 46.0
+	draw_rect(Rect2(0, 0, size.x, th), c)
+	draw_rect(Rect2(0, size.y - th, size.x, th), c)
+	draw_rect(Rect2(0, 0, th, size.y), c)
+	draw_rect(Rect2(size.x - th, 0, th, size.y), c)
+
+func _draw_status(p: Player) -> void:
+	var panel := Rect2(14, 12, 368, 112)
+	Ui.panel(self, panel, Ui.INK, Ui.GOLD_DIM, 12, 2, 4)
+	Ui.ltext(self, Vector2(28, 16), "여명 도사", 25, Ui.GOLD, Ui.serif(), 3)
+	Ui.ltext(self, Vector2(146, 21), "Lv.%d" % p.level, 21, Ui.TEXT, Ui.sans(), 3)
+	Ui.rtext(self, Vector2(370, 24), "전투력 %s" % Ui.fmt(int(p.power())), 16, Color(0.95, 0.85, 0.62), Ui.sans(), 2)
+	var hp_r := Rect2(26, 54, 344, 21)
+	Ui.bar(self, hp_r, p.hp / p.max_hp, Color(0.82, 0.19, 0.17), Color(0.05, 0.02, 0.02, 0.88), 6)
+	if p.shield_hp > 0.0:
+		var sw: float = clampf(p.shield_hp / p.max_hp, 0.0, 1.0) * hp_r.size.x
+		draw_rect(Rect2(hp_r.position.x + 2, hp_r.position.y + 1, sw - 4, 5), Color(0.55, 0.82, 1.0, 0.85))
+	Ui.ctext(self, hp_r, "HP  %s / %s%s" % [Ui.fmt(int(ceil(p.hp))), Ui.fmt(int(p.max_hp)), ("   보호막 %d" % int(p.shield_hp)) if p.shield_hp > 0.0 else ""], 15, Color(1, 0.96, 0.9), Ui.sans(), 3)
+	var mp_r := Rect2(26, 78, 344, 17)
+	Ui.bar(self, mp_r, p.mp / p.max_mp, Color(0.2, 0.45, 0.9), Color(0.03, 0.04, 0.08, 0.88), 5)
+	Ui.ctext(self, mp_r, "MP  %s / %s" % [Ui.fmt(int(p.mp)), Ui.fmt(int(p.max_mp))], 13, Color(0.9, 0.95, 1.0), Ui.sans(), 3)
+	var need: int = GameData.exp_needed(p.level)
+	var exp_r := Rect2(26, 100, 254, 6)
+	Ui.bar(self, exp_r, float(p.exp) / float(need), Color(0.95, 0.78, 0.3), Color(0.05, 0.04, 0.03, 0.88), 3)
+	Ui.rtext(self, Vector2(370, 94), "EXP %d%%" % int(clampf(float(p.exp) / float(need), 0.0, 1.0) * 100.0), 13, Ui.TEXT_DIM)
+	# 금화 / 처치 / 화첩
+	draw_circle(Vector2(31, 141), 10.0, Color(0.35, 0.25, 0.05))
+	draw_circle(Vector2(31, 141), 8.5, Color(1.0, 0.82, 0.3))
+	draw_circle(Vector2(31, 141), 5.0, Color(1.0, 0.94, 0.65))
+	Ui.ltext(self, Vector2(48, 129), "%s G" % Ui.fmt(p.gold), 20, Ui.GOLD, Ui.sans(), 3)
+	Ui.rtext(self, Vector2(382, 131), "처치 %s · 화첩 %d/18" % [Ui.fmt(p.kills), GameData.codex_total_shards(p.codex)], 14, Ui.TEXT_DIM, Ui.sans(), 3)
+	Ui.ltext(self, Vector2(16, 158), "도감: 공격 +%d%% · 체력 +%d%% · 치명 +%d%%   |   회피 성공 %d회" % [GameData.codex_total_shards(p.codex) * 2, GameData.codex_total_shards(p.codex) * 2, GameData.codex_total_shards(p.codex), p.evade_count], 12, Color(0.85, 0.8, 0.68), Ui.sans(), 3)
+
+func _draw_quest_panel() -> void:
+	var q: Dictionary = world.quest_def()
+	var done: bool = world.quest_is_done()
+	var r := _quest_rect()
+	var x := r.position.x
+	var y := r.position.y
+	var w := r.size.x
+	var h := r.size.y
+	var repeat_q: bool = bool(q.get("repeat", false))
+	var pulse: float = 0.5 + 0.5 * sin(time * 5.5)
+	if done:
+		var glow: float = 0.5 * pulse + clampf(quest_done_pulse, 0.0, 1.0)
+		draw_style_box(Ui.sb(Color(1.0, 0.82, 0.35, 0.10 + 0.12 * glow), Color(1.0, 0.86, 0.42, 0.30 + 0.45 * glow), 16, 3, 0), r.grow(2.0 + 3.0 * glow))
+		Ui.panel(self, r, Color(0.14, 0.10, 0.04, 0.90), Color(1.0, 0.84, 0.38, 0.85 + 0.15 * pulse), 12, 3, 6)
+	else:
+		Ui.panel(self, r, Color(0.05, 0.04, 0.033, 0.68), Color(0.76, 0.62, 0.33, 0.72), 12, 2, 3)
+	Ui.ltext(self, Vector2(x + 14, y + 8), "가이드 퀘스트", 15, Color(1.0, 0.9, 0.55) if done else Ui.GOLD, Ui.serif(), 2)
+	var step_txt: String = "무한 반복" if repeat_q else "%d / %d" % [world.quest_idx + 1, GameData.QUEST_MAIN_COUNT]
+	Ui.rtext(self, Vector2(x + w - 14, y + 11), step_txt, 13, Color(1.0, 0.88, 0.55) if done else Ui.TEXT_DIM, Ui.sans(), 2)
+	Ui.ltext(self, Vector2(x + 14, y + 28), str(q["title"]), 22, Color(1.0, 0.9, 0.62) if done else Ui.GOLD, Ui.serif(), 3)
+	var need: int = int(q["need"])
+	var prog: int = mini(world.quest_prog, need)
+	_clip(Vector2(x + 14, y + 60), str(q["desc"]), 236.0, 15, Ui.TEXT)
+	Ui.rtext(self, Vector2(x + w - 14, y + 60), "달성!" if done else "%d / %d" % [prog, need], 15, Ui.GREEN if done else Color(0.95, 0.85, 0.62), Ui.sans(), 2)
+	var bar_r := Rect2(x + 14, y + 85, w - 28, 7)
+	Ui.bar(self, bar_r, float(prog) / float(maxi(1, need)), Color(1.0, 0.8, 0.3) if done else Color(0.86, 0.68, 0.3), Color(0.04, 0.03, 0.025, 0.9), 4)
+	var parts: Array = []
+	if int(q.get("gold", 0)) > 0:
+		parts.append("%s G" % Ui.fmt(int(q["gold"])))
+	if int(q.get("hp_pot", 0)) > 0:
+		parts.append("체력약 %d" % int(q["hp_pot"]))
+	if int(q.get("mp_pot", 0)) > 0:
+		parts.append("마나약 %d" % int(q["mp_pot"]))
+	if int(q.get("exp", 0)) > 0:
+		parts.append("EXP %d" % int(q["exp"]))
+	_clip(Vector2(x + 14, y + 98), "보상  " + " · ".join(parts), w - 28.0, 13, Color(0.95, 0.85, 0.62))
+	var item_names: Array = GameData.quest_reward_item_names(q)
+	if item_names.size() > 0:
+		var rc: Color = GameData.RARITY_COLORS[int(q["items"][0]["rarity"])]
+		_clip(Vector2(x + 14, y + 118), "장비  " + " · ".join(item_names), w - 28.0, 13, rc)
+	elif str(q.get("skill", "")) != "":
+		_clip(Vector2(x + 14, y + 118), "도술  [%s] 해금" % GameData.skill_name(str(q["skill"])), w - 28.0, 13, Ui.GOLD)
+	elif q.has("talisman"):
+		_clip(Vector2(x + 14, y + 118), "부적  %s" % str(GameData.TAL_SETS[str(q["talisman"])]["name"]), w - 28.0, 13, GameData.TAL_SETS[str(q["talisman"])]["color"])
+	var foot := Rect2(x + 10, y + h - 42, w - 20, 30)
+	if done:
+		Ui.panel(self, foot, Color(1.0, 0.80, 0.32, 0.92 + 0.08 * pulse), Color(1.0, 0.95, 0.7), 8, 2, 4)
+		Ui.ctext(self, foot, "보상 받기  ▶", 17, Color(0.16, 0.09, 0.02), Ui.serif(), 0)
+	else:
+		Ui.panel(self, foot, Color(0.10, 0.08, 0.055, 0.82), Color(0.6, 0.5, 0.28, 0.6), 8, 1, 0)
+		var hint_txt := "탭 → 길잡이 자동 이동 · AUTO 사냥"
+		if str(q["type"]) == "ult":
+			hint_txt = "탭 → 각성비기 버튼 안내"
+		elif str(q["type"]) == "chest":
+			hint_txt = "탭 → 숨은 보물상자로 자동 이동"
+		elif str(q.get("zone", "")) != world.zone_id and str(q.get("zone", "")) != "":
+			hint_txt = "탭 → %s로 이동 · AUTO" % str(GameData.ZONES[str(q["zone"])]["name"])
+		elif world.auto_hunt and world.quest_auto_tap:
+			hint_txt = "● 길잡이 진행 중 — 자동 이동·사냥"
+		_clip(Vector2(x + 18, y + h - 39), hint_txt, w - 36.0, 13, Ui.GREEN if (world.auto_hunt and world.quest_auto_tap) else Color(0.9, 0.8, 0.58), true)
+
+func _clip(pos: Vector2, text: String, max_w: float, sz: int, color: Color, center: bool = false) -> void:
+	var f: Font = Ui.sans()
+	var y := pos.y + f.get_ascent(sz)
+	if center:
+		draw_string(f, Vector2(pos.x, y), text, HORIZONTAL_ALIGNMENT_CENTER, max_w, sz, color)
+	else:
+		draw_string(f, Vector2(pos.x, y), text, HORIZONTAL_ALIGNMENT_LEFT, max_w, sz, color)
+
+func _draw_boss_bar() -> void:
+	if not world.boss_alive:
+		return
+	var b = world.boss
+	if b == null or not is_instance_valid(b) or not b.alive:
+		return
+	var w := 520.0
+	var x := size.x * 0.5 - w * 0.5
+	Ui.ctext(self, Rect2(x, 118, w, 26), "적혈 도깨비왕   Lv.%d%s" % [b.level, "   [혈월 폭주]" if b.enraged else ""], 22, Color(1.0, 0.72, 0.55), Ui.serif(), 4)
+	var bar_r := Rect2(x, 146, w, 24)
+	Ui.panel(self, Rect2(x - 8, 144, w + 16, 28), Color(0.05, 0.02, 0.02, 0.9), Color(0.75, 0.2, 0.16), 8, 2, 3)
+	Ui.bar(self, bar_r, b.hp_ratio(), Color(0.88, 0.16, 0.13), Color(0.06, 0.02, 0.02, 0.9), 5)
+	draw_rect(Rect2(bar_r.position.x + 3, bar_r.position.y + 3, (bar_r.size.x - 6) * b.hp_ratio(), 4), Color(1, 0.65, 0.55, 0.35))
+	Ui.ctext(self, bar_r, "%s / %s" % [Ui.fmt(int(ceil(b.hp))), Ui.fmt(int(b.max_hp))], 15, Color(1, 0.95, 0.9), Ui.sans(), 3)
+
+func _target_bar_data() -> Dictionary:
+	if world.boss_alive and world.boss != null and is_instance_valid(world.boss) and world.boss.alive:
+		return {}
+	var t: Monster = world.target_monster
+	if t == null or not is_instance_valid(t) or not t.alive or t.is_boss:
+		return {}
+	var st_txt := ""
+	if t.shock_t > 0.0: st_txt += " 감전"
+	if t.burn_t > 0.0: st_txt += " 화상"
+	if t.curse_t > 0.0: st_txt += " 저주"
+	if t.bind_t > 0.0 or t.stun > 0.0: st_txt += " 속박"
+	return {"name": t.mname, "level": t.level, "hp": t.hp, "max_hp": t.max_hp, "ratio": t.hp_ratio(), "st": st_txt}
+
+func _draw_target_bar() -> void:
+	var d: Dictionary = _target_bar_data()
+	if d.is_empty():
+		return
+	var left_bound := 392.0
+	var right_bound := size.x - 462.0
+	var w: float = clampf(right_bound - left_bound, 220.0, 340.0)
+	var x: float = clampf(size.x * 0.5 - w * 0.5, left_bound, maxf(left_bound, right_bound - w))
+	Ui.panel(self, Rect2(x - 8, 8, w + 16, 66), Color(0.05, 0.03, 0.025, 0.80), Color(0.72, 0.28, 0.22, 0.85), 10, 2, 3)
+	Ui.ctext(self, Rect2(x, 12, w, 22), "%s   Lv.%d%s" % [d["name"], int(d["level"]), str(d["st"])], 19, Color(1.0, 0.80, 0.68), Ui.serif(), 3)
+	var bar_r := Rect2(x, 42, w, 20)
+	Ui.bar(self, bar_r, float(d["ratio"]), Color(0.86, 0.2, 0.16), Color(0.07, 0.02, 0.02, 0.9), 5)
+	Ui.ctext(self, bar_r, "%s / %s" % [Ui.fmt(int(ceil(float(d["hp"])))), Ui.fmt(int(float(d["max_hp"])))], 13, Color(1, 0.95, 0.9), Ui.sans(), 3)
+
+func _draw_top_buttons(p: Player) -> void:
+	var ar := _auto_rect()
+	var on: bool = world.auto_hunt
+	var bg := Color(0.12, 0.42, 0.22, 0.95) if on else Color(0.14, 0.11, 0.09, 0.95)
+	var border := Color(0.45, 0.95, 0.55) if on else Ui.GOLD_DIM
+	Ui.panel(self, ar, bg, border, 10, 2, 3)
+	var dot_c := Color(0.5, 1.0, 0.55) if on else Color(0.45, 0.42, 0.38)
+	draw_circle(Vector2(ar.position.x + 20, ar.position.y + 26), 7.0, dot_c)
+	Ui.ltext(self, Vector2(ar.position.x + 33, ar.position.y + 11), "AUTO", 20, Color(0.9, 1.0, 0.9) if on else Ui.TEXT, Ui.sans(), 2)
+	Ui.rtext(self, Vector2(ar.end.x - 10, ar.position.y + 15), "ON" if on else "OFF", 15, dot_c, Ui.sans(), 2)
+	var mr := _menu_rect()
+	Ui.panel(self, mr, Color(0.16, 0.12, 0.09, 0.95), Ui.GOLD if (bag_pulse > 0.0) else Ui.GOLD_DIM, 10, 2, 3)
+	Ui.ctext(self, mr, "메뉴", 20, Ui.TEXT, Ui.sans(), 2)
+	if bag_pulse > 0.0:
+		draw_circle(Vector2(mr.end.x - 10, mr.position.y + 10), 7.0 * (1.0 + 0.25 * absf(sin(time * 8.0))), Color(1.0, 0.3, 0.25))
+	var sr := _save_rect()
+	Ui.panel(self, sr, Color(0.12, 0.10, 0.09, 0.95), Ui.GOLD_DIM, 10, 2, 3)
+	Ui.ctext(self, sr, "저장", 18, Ui.TEXT_DIM, Ui.sans(), 2)
+	var ts := _test_rect()
+	Ui.panel(self, ts, Color(0.11, 0.09, 0.13, 0.95), Color(0.62, 0.58, 0.88, 0.9), 10, 2, 3)
+	Ui.ctext(self, ts, "TEST", 17, Color(0.84, 0.80, 1.0), Ui.sans(), 2)
+	# 지역 이동 버튼
+	var zrs: Array = _zone_rects()
+	for i in GameData.ZONE_ORDER.size():
+		var zid: String = GameData.ZONE_ORDER[i]
+		var zr: Rect2 = zrs[i]
+		var cur: bool = zid == world.zone_id
+		Ui.panel(self, zr, Color(0.34, 0.22, 0.08, 0.95) if cur else Color(0.11, 0.09, 0.075, 0.9), Ui.GOLD if cur else Color(0.45, 0.37, 0.24), 9, 2 if cur else 1, 2)
+		var short_names: Array = ["마을", "대숲", "안개", "제단"]
+		Ui.ctext(self, zr, short_names[i], 16, Ui.GOLD if cur else Ui.TEXT, Ui.sans(), 2)
+	# 시점 회전
+	var rl := _rot_left_rect()
+	var rr := _rot_right_rect()
+	for k in 2:
+		var r: Rect2 = rl if k == 0 else rr
+		Ui.panel(self, r, Color(0.1, 0.09, 0.08, 0.86), Color(0.55, 0.46, 0.3, 0.85), 10, 2, 2)
+		Ui.ctext(self, r, "◀" if k == 0 else "▶", 22, Ui.TEXT, Ui.sans(), 2)
+	Ui.ctext(self, Rect2(size.x - 72.0, 404.0, 72.0, 16.0), "시점 회전", 12, Ui.TEXT_DIM, Ui.sans(), 2)
+
+func _draw_joystick() -> void:
+	var base := _joy_center()
+	var active := joy_active
+	var alpha: float = 1.0 if active else 0.62
+	draw_circle(base, 84.0, Color(0.05, 0.04, 0.035, 0.42 * alpha))
+	draw_arc(base, 84.0, 0.0, TAU, 48, Color(1.0, 0.86, 0.55, 0.45 * alpha), 3.0, true)
+	draw_arc(base, 58.0, 0.0, TAU, 40, Color(1.0, 0.86, 0.55, 0.18 * alpha), 2.0, true)
+	for i in 4:
+		var a := i * PI * 0.5
+		var d := Vector2(cos(a), sin(a))
+		draw_line(base + d * 68.0, base + d * 76.0, Color(1.0, 0.86, 0.55, 0.5 * alpha), 3.0, true)
+	var knob: Vector2 = joy_pos if active else base
+	draw_circle(knob, 36.0, Color(0.16, 0.12, 0.09, 0.85))
+	draw_circle(knob, 32.0, Color(0.85, 0.68, 0.32, 0.75 if active else 0.55))
+	draw_circle(knob, 18.0, Color(1.0, 0.9, 0.65, 0.55))
+	if active:
+		draw_arc(knob, 36.0, 0.0, TAU, 32, Color(1.0, 0.9, 0.6, 0.9), 3.0, true)
+
+func _draw_round_btn(c: Vector2, r: float, bg: Color, border: Color, bw: float = 4.0) -> void:
+	draw_circle(c, r + 5.0, Color(0.04, 0.03, 0.025, 0.55))
+	draw_circle(c, r, bg)
+	draw_arc(c, r, 0.0, TAU, 48, border, bw, true)
+
+func _draw_action_buttons(p: Player) -> void:
+	var a := _attack_center()
+	var press: float = clampf((press_fx.get("attack", 0.0)) / 0.12, 0.0, 1.0)
+	var ar := 60.0 * (1.0 - 0.06 * press)
+	_draw_round_btn(a, ar, Color(0.16, 0.11, 0.08, 0.95), Color(0.93, 0.76, 0.37, 0.95), 4.0)
+	var atex: Texture2D = Ui.texture("res://assets/img/icon_attack.png")
+	if atex != null:
+		draw_texture_rect(atex, Rect2(a.x - 40, a.y - 44, 80, 80), false)
+	Ui.ctext(self, Rect2(a.x - 50, a.y + ar - 24, 100, 18), "공격", 14, Color(1, 0.94, 0.8), Ui.sans(), 3)
+
+	# 스킬 5칸
+	var scs: Array = _skill_centers()
+	for i in GameData.DECK_SIZE:
+		var c: Vector2 = scs[i]
+		var sid := str(p.deck[i]) if i < p.deck.size() else ""
+		var r := 38.0
+		var cd: float = p.skill_cd[i]
+		var pf: float = clampf((press_fx.get("skill%d" % i, 0.0)) / 0.15, 0.0, 1.0)
+		var rr := r * (1.0 - 0.07 * pf)
+		if sid == "" or not GameData.SKILLS.has(sid):
+			_draw_round_btn(c, rr, Color(0.09, 0.08, 0.07, 0.85), Color(0.36, 0.32, 0.26, 0.8), 3.0)
+			Ui.ctext(self, Rect2(c.x - 30, c.y - 12, 60, 24), "+", 24, Color(0.5, 0.45, 0.38))
+			continue
+		var s: Dictionary = GameData.SKILLS[sid]
+		var cdmax: float = maxf(0.01, float(s["cd"]))
+		var mp_ok: bool = p.mp >= float(s["mp"])
+		var fc: Color = GameData.family_color(str(s["fam"]))
+		_draw_round_btn(c, rr, Color(0.13, 0.10, 0.08, 0.95), fc if (cd <= 0.0 and mp_ok) else Color(0.45, 0.4, 0.34, 0.85), 3.5)
+		var ic: Texture2D = _skill_tex[i] if i < _skill_tex.size() else null
+		if ic != null:
+			var isz := rr * 1.62
+			var tint := Color(1, 1, 1, 1.0)
+			if cd > 0.0:
+				tint = Color(0.5, 0.5, 0.5, 0.75)
+			elif not mp_ok:
+				tint = Color(0.45, 0.55, 0.8, 0.8)
+			draw_texture_rect(ic, Rect2(c.x - isz * 0.5, c.y - isz * 0.5, isz, isz), false, tint)
+			draw_arc(c, rr - 2.0, 0.0, TAU, 36, Color(0.06, 0.05, 0.04, 0.9), 4.0, true)
+		if cd > 0.0:
+			var frac: float = clampf(cd / cdmax, 0.0, 1.0)
+			draw_arc(c, rr + 4.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - frac), 40, Color(1.0, 0.82, 0.4, 0.95), 4.0, true)
+			draw_circle(c, rr - 3.0, Color(0, 0, 0, 0.42))
+			var cd_txt: String = "%.1f" % cd if cd < 10.0 else "%d" % int(ceil(cd))
+			Ui.ctext(self, Rect2(c.x - r, c.y - 18, r * 2, 36), cd_txt, 24, Color(1, 1, 1), Ui.sans(), 4)
+		elif not mp_ok:
+			draw_circle(c, rr - 3.0, Color(0.05, 0.1, 0.3, 0.4))
+		_clip(Vector2(c.x - 46, c.y + rr - 4), str(s["name"]), 92.0, 13, Color(1, 0.96, 0.86), true)
+		Ui.ctext(self, Rect2(c.x - 40, c.y + rr + 11, 80, 14), "%d MP" % int(s["mp"]), 11, Color(0.55, 0.78, 1.0) if mp_ok else Color(1.0, 0.45, 0.4), Ui.sans(), 3)
+
+	# 각성비기 (궁극기)
+	var uc := _ult_center()
+	var fam: String = p.active_ult_family()
+	var upress: float = clampf((press_fx.get("ult", 0.0)) / 0.18, 0.0, 1.0)
+	var ur := 46.0 * (1.0 - 0.07 * upress)
+	var ready: bool = fam != "" and p.ult_gauge >= 100.0
+	var pul: float = 0.5 + 0.5 * sin(time * 6.0)
+	if ready:
+		draw_arc(uc, ur + 9.0 + 4.0 * pul, 0.0, TAU, 44, Color(1.0, 0.88, 0.45, 0.35 + 0.35 * pul), 5.0, true)
+	var ucol: Color = GameData.family_color(fam) if fam != "" else Color(0.4, 0.38, 0.34)
+	_draw_round_btn(uc, ur, Color(0.15, 0.12, 0.08, 0.96) if fam != "" else Color(0.1, 0.09, 0.08, 0.9), (ucol.lightened(0.3) if ready else ucol), 4.5)
+	if _ult_tex != null:
+		var usz := ur * 1.6
+		draw_texture_rect(_ult_tex, Rect2(uc.x - usz * 0.5, uc.y - usz * 0.5, usz, usz), false, Color(1, 1, 1, 1) if ready else Color(0.55, 0.55, 0.55, 0.8))
+		draw_arc(uc, ur - 2.0, 0.0, TAU, 38, Color(0.06, 0.05, 0.04, 0.9), 4.0, true)
+	else:
+		Ui.ctext(self, Rect2(uc.x - 40, uc.y - 20, 80, 20), "각성", 15, Color(0.5, 0.47, 0.42))
+		Ui.ctext(self, Rect2(uc.x - 40, uc.y + 0, 80, 20), "비기", 15, Color(0.5, 0.47, 0.42))
+	# 게이지 원형
+	var gfrac: float = clampf(p.ult_gauge / 100.0, 0.0, 1.0)
+	draw_arc(uc, ur + 4.0, -PI * 0.5, -PI * 0.5 + TAU * gfrac, 44, Color(1.0, 0.82, 0.38, 0.95) if fam != "" else Color(0.4, 0.37, 0.32), 5.0, true)
+	if fam != "":
+		var u: Dictionary = GameData.ULTIMATES[fam]
+		Ui.ctext(self, Rect2(uc.x - 52, uc.y + ur - 2, 104, 16), str(u["name"]), 13, ucol.lightened(0.3), Ui.sans(), 3)
+		Ui.ctext(self, Rect2(uc.x - 40, uc.y - ur - 20, 80, 16), "READY!" if ready else "%d%%" % int(p.ult_gauge), 13, Color(1.0, 0.9, 0.5) if ready else Ui.TEXT_DIM, Ui.sans(), 3)
+	else:
+		Ui.ctext(self, Rect2(uc.x - 50, uc.y + ur + 2, 100, 16), "계열 3개 필요", 12, Ui.TEXT_DIM, Ui.sans(), 3)
+	if ult_pulse > 0.0:
+		draw_arc(uc, ur + 12.0, 0.0, TAU, 40, Color(1.0, 0.9, 0.5, clampf(ult_pulse, 0.0, 1.0) * 0.8), 4.0, true)
+
+	# 안개보 (회피기)
+	var dcn := _dodge_center()
+	var dcd: float = p.dodge_cd
+	var dmax: float = 2.2 * p.dodge_cd_mult
+	var dr := 40.0
+	_draw_round_btn(dcn, dr, Color(0.08, 0.14, 0.22, 0.95), Color(0.55, 0.85, 1.0) if dcd <= 0.0 else Color(0.35, 0.42, 0.5), 3.5)
+	var dic: Texture2D = Ui.texture("res://assets/img/icon_dodge.png")
+	if dic != null:
+		draw_texture_rect(dic, Rect2(dcn.x - 31, dcn.y - 31, 62, 62), false, Color(1, 1, 1, 1) if dcd <= 0.0 else Color(0.5, 0.5, 0.55, 0.75))
+	if dcd > 0.0:
+		draw_circle(dcn, dr - 3.0, Color(0, 0, 0, 0.42))
+		Ui.ctext(self, Rect2(dcn.x - 40, dcn.y - 16, 80, 32), "%.1f" % dcd, 22, Color(1, 1, 1), Ui.sans(), 4)
+		draw_arc(dcn, dr + 3.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - clampf(dcd / dmax, 0.0, 1.0)), 36, Color(0.55, 0.85, 1.0, 0.9), 4.0, true)
+	Ui.ctext(self, Rect2(dcn.x - 46, dcn.y + dr - 2, 92, 16), "안개보", 13, Color(0.8, 0.93, 1.0), Ui.sans(), 3)
+	if evade_pulse > 0.0:
+		draw_arc(dcn, dr + 10.0 * (1.2 - evade_pulse), 0.0, TAU, 36, Color(0.6, 0.95, 1.0, clampf(evade_pulse, 0.0, 1.0)), 4.0, true)
+
+	# 물약
+	_draw_potion(_hp_pot_center(), "hp", p.hp_pot, Color(0.95, 0.25, 0.22), "HP", press_fx.get("hp", 0.0) > 0.0)
+	_draw_potion(_mp_pot_center(), "mp", p.mp_pot, Color(0.3, 0.55, 1.0), "MP", press_fx.get("mp", 0.0) > 0.0)
+	# 상태이상/버프 표시
+	var by := _attack_center().y - 190.0
+	if p.buff_t > 0.0 or p.shield_hp > 0.0:
+		Ui.ctext(self, Rect2(size.x - 420.0, by, 280.0, 20.0), "%s%s" % [("공격 +%d%%  " % int(p.buff_atk * 100.0)) if p.buff_t > 0.0 else "", ("보호막 %d" % int(p.shield_hp)) if p.shield_hp > 0.0 else ""], 14, Color(0.7, 0.95, 1.0), Ui.sans(), 3)
+
+func _draw_potion(c: Vector2, _kind: String, count: int, col: Color, label: String, pressed: bool) -> void:
+	var r := 31.0
+	draw_circle(c, r + 3.0, Color(0.04, 0.03, 0.025, 0.55))
+	draw_circle(c, r, Color(0.14, 0.11, 0.09, 0.95))
+	draw_arc(c, r, 0.0, TAU, 36, Color(1, 1, 1, 0.75) if pressed else Color(0.85, 0.7, 0.4, 0.9), 3.0, true)
+	var a := 1.0 if count > 0 else 0.35
+	draw_circle(Vector2(c.x, c.y + 4.0), 11.0, Color(col.r, col.g, col.b, a))
+	draw_circle(Vector2(c.x - 4.0, c.y + 0.0), 4.0, Color(1, 1, 1, 0.45 * a))
+	draw_rect(Rect2(c.x - 4.0, c.y - 13.0, 8.0, 7.0), Color(0.82, 0.78, 0.7, a))
+	draw_rect(Rect2(c.x - 6.0, c.y - 16.0, 12.0, 4.0), Color(0.45, 0.32, 0.2, a))
+	Ui.ctext(self, Rect2(c.x - 28, c.y - 34, 56, 16), label, 13, col.lightened(0.25), Ui.sans(), 3)
+	Ui.ctext(self, Rect2(c.x + 8, c.y + 4, 34, 24), "×%d" % count, 16, Color(1, 1, 1) if count > 0 else Color(0.6, 0.55, 0.5), Ui.sans(), 4)
+
+func _draw_context_button() -> void:
+	var ctx: Dictionary = world.near_context()
+	if ctx.is_empty():
+		return
+	var r := _context_rect()
+	var pul: float = 0.5 + 0.5 * sin(time * 5.0)
+	Ui.panel(self, r, Color(0.12, 0.10, 0.06, 0.94), Color(1.0, 0.84, 0.4, 0.7 + 0.3 * pul), 12, 2, 4)
+	Ui.ctext(self, r, str(ctx["text"]), 19, Ui.GOLD, Ui.serif(), 2)
+
+func _test_modal_press(pos: Vector2) -> void:
+	if test_close_rect.has_point(pos) or not test_panel_rect.has_point(pos):
+		modal_open = false
+		Sfx.play("click", -4.0)
+		return
+	for b in test_btn_rects:
+		if (b["rect"] as Rect2).has_point(pos):
+			world.run_test_action(str(b["action"]))
+			return
+
+func _draw_test_modal() -> void:
+	if not modal_open:
+		return
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.015, 0.012, 0.66))
+	var w := 700.0
+	var h := 520.0
+	var r := Rect2(size.x * 0.5 - w * 0.5, size.y * 0.5 - h * 0.5, w, h)
+	test_panel_rect = r
+	var x := r.position.x
+	var y := r.position.y
+	Ui.panel(self, r, Color(0.075, 0.06, 0.05, 0.985), Ui.GOLD, 16, 2, 8)
+	Ui.ltext(self, Vector2(x + 26, y + 14), "개발자 테스트 패널", 28, Ui.GOLD, Ui.serif(), 3)
+	Ui.rtext(self, Vector2(x + w - 26, y + 22), "TEST", 18, Ui.TEXT_DIM, Ui.sans(), 2)
+	Ui.ltext(self, Vector2(x + 26, y + 50), "모든 도술·외형·탈것·보스·금화를 즉시 테스트할 수 있습니다", 13, Ui.TEXT_DIM)
+	draw_line(Vector2(x + 20, y + 74), Vector2(x + w - 20, y + 74), Color(0.75, 0.6, 0.3, 0.35), 1.5)
+	test_btn_rects.clear()
+	var defs: Array = [
+		["gold", "+10,000 G 지급"],
+		["level", "즉시 레벨업 (+5 Lv)"],
+		["skills", "전체 도술 16종 해금"],
+		["cosmetics", "전체 외형·탈것 해금"],
+		["talismans", "고등급 부적 5장 지급"],
+		["gear", "영웅 장비 2종 지급"],
+		["boss", "적혈 도깨비왕 즉시 소환"],
+		["chests", "모든 보물상자 초기화"],
+		["codex", "도감(화첩) 전체 완성"],
+		["heal", "HP/MP 완전 회복"],
+		["quest_skip", "현재 퀘스트 목표 달성"],
+		["", "닫기"],
+	]
+	var bw: float = (w - 26.0 * 2.0 - 14.0) * 0.5
+	var bh := 52.0
+	var by := y + 86.0
+	for i in defs.size():
+		var col: int = i % 2
+		var row: int = int(i / 2.0)
+		var br := Rect2(x + 26.0 + col * (bw + 14.0), by + row * (bh + 10.0), bw, bh)
+		var action: String = str(defs[i][0])
+		if action == "":
+			test_close_rect = br
+		Ui.button(self, br, str(defs[i][1]), {"size": 18, "primary": action == "boss"})
+		test_btn_rects.append({"rect": br, "action": action})
+
+func _draw_toasts() -> void:
+	var y := 182.0 if world.boss_alive else 168.0
+	for i in toasts.size():
+		var t: Dictionary = toasts[i]
+		var life: float = t["t"]
+		var max_t: float = t["max"]
+		var a: float = clampf(life / 0.5, 0.0, 1.0) * clampf((max_t - life) / 0.15, 0.0, 1.0)
+		var text: String = t["text"]
+		var f: Font = Ui.sans()
+		var w: float = minf(f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 44.0, 900.0)
+		var rect := Rect2(size.x * 0.5 - w * 0.5, y, w, 32)
+		draw_style_box(Ui.sb(Color(0.04, 0.03, 0.025, 0.78 * a), Color(0.9, 0.75, 0.4, 0.45 * a), 16, 1), rect)
+		var col: Color = t["color"]
+		_clip(Vector2(rect.position.x + 22.0, rect.position.y + 4.0), text, w - 44.0, 18, Color(col.r, col.g, col.b, a), true)
+		y += 36.0
+
+func _draw_hints(p: Player) -> void:
+	if world.auto_hunt and not p.dead:
+		var text := "자동사냥 중 · 조이스틱을 움직이면 해제 · 보스 장판은 자동 회피"
+		var w := 440.0
+		var rect := Rect2(size.x * 0.5 - w * 0.5, size.y - 38.0, w, 30)
+		var blink: float = 0.72 + 0.28 * absf(sin(time * 4.0))
+		draw_style_box(Ui.sb(Color(0.08, 0.3, 0.16, 0.85), Color(0.45, 0.95, 0.55, blink), 16, 2), rect)
+		Ui.ctext(self, rect, text, 15, Color(0.88, 1.0, 0.9), Ui.sans(), 2)
+	elif hint_t > 0.0 and not p.dead:
+		var a: float = clampf(hint_t / 1.5, 0.0, 1.0) * 0.95
+		var hint := "조이스틱 이동 · 같은 계열 3개 = 각성비기 · 안개보 회피 · AUTO 자동사냥 · 메뉴(도술/장비/도감/외형)"
+		var w2 := 480.0
+		var rect2 := Rect2(size.x * 0.5 - w2 * 0.5, size.y - 38.0, w2, 28)
+		draw_style_box(Ui.sb(Color(0.04, 0.03, 0.025, 0.72 * a), Color(0.9, 0.75, 0.4, 0.4 * a), 16, 1), rect2)
+		_clip(Vector2(rect2.position.x + 16.0, rect2.position.y + 4.0), hint, w2 - 32.0, 13, Color(0.95, 0.9, 0.8, a), true)
+
+func _draw_banner() -> void:
+	if banner_t <= 0.0 or banner_title == "":
+		return
+	var a: float = clampf(banner_t / 0.6, 0.0, 1.0) * clampf((2.6 - banner_t) / 0.25, 0.0, 1.0)
+	var cy := size.y * 0.34
+	draw_rect(Rect2(380, cy - 10.0, size.x - 400, 94.0), Color(0.02, 0.015, 0.01, 0.5 * a))
+	Ui.ctext(self, Rect2(380, cy - 4.0, size.x - 400, 54.0), banner_title, 46, Color(banner_col.r, banner_col.g, banner_col.b, a), Ui.serif(), 8)
+	if banner_sub != "":
+		Ui.ctext(self, Rect2(380, cy + 50.0, size.x - 400, 26.0), banner_sub, 20, Color(0.95, 0.9, 0.8, a), Ui.sans(), 4)

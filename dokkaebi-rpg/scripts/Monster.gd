@@ -1,0 +1,457 @@
+class_name Monster
+extends Node3D
+## 일반 요괴 / 정예 / 필드 보스 (2.5D 빌드: 3D 월드 위 2D 빌보드 스프라이트)
+
+var world = null
+var kind := "kid"
+var mdef: Dictionary = {}
+var mname := ""
+var level := 1
+var max_hp := 100.0
+var hp := 100.0
+var atk := 10.0
+var defense := 0.0
+var speed := 100.0
+var exp_val := 10.0
+var gold_min := 5
+var gold_max := 10
+var is_boss := false
+var is_elite := false
+var ranged := false
+
+var alive := true
+var aggro := false
+var stun := 0.0
+var slow_t := 0.0
+var hurt_flash := 0.0
+var hit_bar_t := 0.0
+var knock := Vector2.ZERO
+var atk_cd := 0.0
+var windup := -1.0
+var attack_anim := 0.0
+var facing := 1
+var home := Vector2.ZERO
+var wander_target := Vector2.ZERO
+var wander_t := 0.0
+var time_alive := 0.0
+var dead_t := 0.0
+var spawn_t := 0.0
+var height := 120.0
+var radius := 0.5
+var shadow_w := 50.0
+var base_scale := 1.0
+var enraged := false
+var boss_skill_cd := 3.0
+var boss_pattern_i := 0
+var show_ring := false
+var pos := Vector2.ZERO
+
+# 상태이상
+var burn_t := 0.0
+var burn_dps := 0.0
+var burn_tick := 0.0
+var shock_t := 0.0
+var curse_t := 0.0
+var bind_t := 0.0
+
+var sprite: Sprite3D
+var shadow: MeshInstance3D
+var ring_node: MeshInstance3D
+var hpbar: Node3D
+var hpbar_bg: MeshInstance3D
+var hpbar_fill: MeshInstance3D
+var _shake_off := 0.0
+
+func setup(p_world, p_kind: String, p_level: int, p_pos: Vector2, hp_bonus: float = 1.0) -> void:
+	world = p_world
+	kind = p_kind
+	mdef = GameData.MONSTERS[kind]
+	mname = mdef["name"]
+	level = maxi(1, p_level)
+	is_boss = bool(mdef.get("boss", false))
+	is_elite = bool(mdef.get("elite", false))
+	ranged = bool(mdef.get("ranged", false))
+	var lv := float(level - 1)
+	max_hp = float(mdef["hp"]) * (1.0 + 0.16 * lv) * hp_bonus
+	if is_boss:
+		max_hp = max_hp * (1.0 + 0.12 * lv) * 1.4
+	hp = max_hp
+	atk = float(mdef["atk"]) * (1.0 + 0.10 * lv) * (1.15 if is_elite else 1.0)
+	defense = float(mdef["def"]) * (1.0 + 0.08 * lv)
+	speed = float(mdef["spd"])
+	exp_val = float(mdef["exp"]) * (1.0 + 0.06 * lv)
+	gold_min = int(float(mdef["gold"][0]) * (1.0 + 0.1 * lv))
+	gold_max = int(float(mdef["gold"][1]) * (1.0 + 0.1 * lv))
+	home = p_pos
+	pos = p_pos
+	wander_target = p_pos
+	height = float(mdef["h"])
+	radius = float(mdef.get("radius", 0.6))
+	shadow_w = float(mdef.get("shadow", 0.6))
+	base_scale = 1.0 if is_boss else randf_range(0.95, 1.07)
+	if is_elite:
+		base_scale = 1.08
+
+	var tex: Texture2D = Ui.texture("res://assets/img/" + str(mdef["sprite"]))
+	sprite = Sprite3D.new()
+	sprite.texture = tex
+	sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	sprite.shaded = false
+	sprite.double_sided = true
+	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	sprite.alpha_scissor_threshold = 0.4
+	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var th: float = maxf(1.0, float(tex.get_height()))
+	sprite.pixel_size = height * base_scale / th
+	sprite.offset = Vector2(0, th * 0.5)
+	add_child(sprite)
+
+	shadow = MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.0, 1.0)
+	shadow.mesh = qm
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.albedo_texture = Ui.texture("res://assets/img/shadow.png")
+	sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	shadow.material_override = sm
+	shadow.rotation.x = -PI * 0.5
+	shadow.position = Vector3(0, 0.03, 0)
+	shadow.scale = Vector3(shadow_w * 2.0, 1.0, shadow_w * 2.0 * 0.72)
+	add_child(shadow)
+
+	ring_node = MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.86
+	tm.outer_radius = 1.0
+	tm.rings = 36
+	tm.ring_segments = 4
+	ring_node.mesh = tm
+	var rm := StandardMaterial3D.new()
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	rm.albedo_color = Color(1.0, 0.22, 0.16, 0.9)
+	ring_node.material_override = rm
+	ring_node.position = Vector3(0, 0.07, 0)
+	ring_node.visible = false
+	add_child(ring_node)
+
+	# 머리 위 미니 체력바
+	hpbar = Node3D.new()
+	hpbar.position = Vector3(0, height * base_scale + 0.45, 0)
+	hpbar.visible = false
+	add_child(hpbar)
+	var bw := 2.0 if not is_boss else 3.4
+	hpbar_bg = _bar_quad(bw, 0.2, Color(0.02, 0.02, 0.02, 0.82))
+	hpbar.add_child(hpbar_bg)
+	hpbar_fill = _bar_quad(bw, 0.16, Color(0.92, 0.22, 0.18, 1.0))
+	hpbar_fill.position.z = 0.02
+	hpbar.add_child(hpbar_fill)
+
+	spawn_t = 0.45
+	sprite.modulate = Color(1, 1, 1, 0)
+	scale = Vector3.ONE * 1.15
+	atk_cd = randf_range(0.5, 1.1)
+	_apply_pos()
+
+func _bar_quad(w: float, h: float, col: Color) -> MeshInstance3D:
+	var qm := QuadMesh.new()
+	qm.size = Vector2(w, h)
+	var mi := MeshInstance3D.new()
+	mi.mesh = qm
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = col
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.no_depth_test = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	mi.set_meta("bar_w", w)
+	return mi
+
+func _apply_pos() -> void:
+	position = Vector3(pos.x, 0.0, pos.y)
+
+func hp_ratio() -> float:
+	return clampf(hp / max_hp, 0.0, 1.0)
+
+func has_status() -> bool:
+	return burn_t > 0.0 or shock_t > 0.0 or curse_t > 0.0 or bind_t > 0.0
+
+func status_dmg_mult() -> float:
+	var m := 1.0
+	if shock_t > 0.0:
+		m += 0.25
+	if curse_t > 0.0:
+		m += 0.20
+	return m
+
+func apply_status(status: String, duration: float, dps: float = 0.0) -> void:
+	if not alive or status == "":
+		return
+	match status:
+		"burn":
+			burn_t = maxf(burn_t, duration)
+			burn_dps = maxf(burn_dps, dps)
+			burn_tick = minf(burn_tick if burn_tick > 0.0 else 0.6, 0.6)
+		"shock":
+			shock_t = maxf(shock_t, duration)
+		"curse":
+			curse_t = maxf(curse_t, duration)
+		"bind":
+			bind_t = maxf(bind_t, duration)
+			stun = maxf(stun, duration)
+			windup = -1.0
+
+func take_damage(dmg: float, is_crit: bool, from_pos: Vector2, knock_power: float = 0.0, stun_time: float = 0.0) -> void:
+	if not alive:
+		return
+	hp -= dmg
+	hurt_flash = 0.16
+	hit_bar_t = 3.0
+	aggro = true
+	if knock_power > 0.0 and not is_boss:
+		var dir := (pos - from_pos).normalized()
+		if dir == Vector2.ZERO:
+			dir = Vector2(1, 0)
+		knock += dir * knock_power
+	if stun_time > 0.0:
+		stun = maxf(stun, stun_time * (0.35 if is_boss else 1.0))
+		windup = -1.0
+	if is_boss and not enraged and hp_ratio() < 0.4:
+		enraged = true
+		atk *= 1.2
+		speed *= 1.2
+		boss_skill_cd = 1.0
+		if world != null:
+			world.fx.popup(pos + Vector2(0, -height - 0.4), "혈월 폭주!", Ui.RED, 34, true)
+			world.fx.ring(pos, 2.5, Color(1.0, 0.2, 0.15), 0.6, 0.3, 3.0)
+			world.add_shake(0.9)
+			Sfx.play("boss_roar", 0.0, 0.9)
+	if hp <= 0.0:
+		hp = 0.0
+		die()
+
+func die() -> void:
+	if not alive:
+		return
+	alive = false
+	show_ring = false
+	dead_t = 0.5
+	windup = -1.0
+	if ring_node != null:
+		ring_node.visible = false
+	if hpbar != null:
+		hpbar.visible = false
+	if world != null:
+		world.on_monster_killed(self)
+
+func apply_stun(t: float) -> void:
+	if is_boss:
+		stun = maxf(stun, t * 0.35)
+	else:
+		stun = maxf(stun, t)
+	windup = -1.0
+
+func update(delta: float) -> void:
+	time_alive += delta
+	if not alive:
+		dead_t -= delta
+		var a: float = clampf(dead_t / 0.5, 0.0, 1.0)
+		sprite.modulate = Color(1, 1, 1, a)
+		sprite.rotation.z = lerpf(sprite.rotation.z, deg_to_rad(70.0 * facing), 10.0 * delta)
+		sprite.position.y = 0.12
+		shadow.visible = false
+		if dead_t <= 0.0:
+			queue_free()
+		return
+	if spawn_t > 0.0:
+		spawn_t -= delta
+		var st: float = clampf(1.0 - spawn_t / 0.45, 0.0, 1.0)
+		sprite.modulate = Color(1, 1, 1, st)
+		scale = Vector3.ONE * lerpf(1.15, 1.0, st)
+		_apply_pos()
+		return
+
+	hurt_flash = maxf(0.0, hurt_flash - delta)
+	hit_bar_t = maxf(0.0, hit_bar_t - delta)
+	atk_cd = maxf(0.0, atk_cd - delta)
+	attack_anim = maxf(0.0, attack_anim - delta)
+	stun = maxf(0.0, stun - delta)
+	slow_t = maxf(0.0, slow_t - delta)
+	shock_t = maxf(0.0, shock_t - delta)
+	curse_t = maxf(0.0, curse_t - delta)
+	bind_t = maxf(0.0, bind_t - delta)
+	# 화상 도트
+	if burn_t > 0.0:
+		burn_t -= delta
+		burn_tick -= delta
+		if burn_tick <= 0.0:
+			burn_tick = 1.0
+			if world != null and burn_dps > 0.0:
+				world.player_dot(self, burn_dps, Color(1.0, 0.55, 0.25), "화상")
+		if burn_t <= 0.0:
+			burn_dps = 0.0
+	if knock.length() > 0.05:
+		pos += knock * delta
+		knock = knock.move_toward(Vector2.ZERO, 16.0 * delta)
+		_clamp_pos()
+
+	if stun > 0.0:
+		_update_visual(delta)
+		_apply_pos()
+		return
+	if world == null or world.player == null:
+		return
+	var pl: Player = world.player
+	var pp: Vector2 = pl.pos
+	var to_p: Vector2 = pp - pos
+	var dist: float = to_p.length()
+	var atk_range: float = float(mdef["atk_range"])
+	var aggro_range: float = float(mdef["aggro"])
+	if pl.dead:
+		aggro = false
+
+	if is_boss:
+		boss_skill_cd = maxf(0.0, boss_skill_cd - delta)
+		if not aggro and dist < aggro_range:
+			aggro = true
+		if aggro and not pl.dead:
+			if absf(to_p.x) > 0.1:
+				facing = 1 if to_p.x > 0.0 else -1
+			if boss_skill_cd <= 0.0 and dist < 14.0:
+				boss_skill_cd = 6.0 if not enraged else 4.2
+				boss_pattern_i += 1
+				if boss_pattern_i % 3 == 0 and enraged:
+					# 혈염 우박: 3연속 장판
+					for k in 3:
+						var off := Vector2(randf_range(-1.5, 1.5) + (k - 1) * 2.2, randf_range(-1.0, 1.0))
+						world.spawn_telegraph(pp + off, 2.6, 0.85 + k * 0.35, atk * 1.5, self)
+					world.fx.popup(pos + Vector2(0, -height - 0.3), "혈염 우박!", Color(1.0, 0.45, 0.35), 30, true)
+					Sfx.play("boss_roar", -3.0, 1.2)
+				else:
+					# 혈폭: 거대 원형 장판 (빨간 경고 → 폭발). 안개보로 무적 회피 가능
+					world.spawn_telegraph(pp, 3.4 if not enraged else 3.9, 0.95, atk * 1.9, self)
+					Sfx.play("boss_roar", -4.0, 1.1)
+			elif dist > 4.2:
+				pos += to_p.normalized() * speed * delta
+				_clamp_pos()
+			elif windup < 0.0 and atk_cd <= 0.0:
+				_start_attack(atk_range)
+			elif windup >= 0.0:
+				_tick_attack(delta, atk_range, to_p)
+		else:
+			_wander(delta)
+		_update_visual(delta)
+		_apply_pos()
+		return
+
+	if not aggro and dist < aggro_range:
+		aggro = true
+	if aggro and not pl.dead:
+		if absf(to_p.x) > 0.1:
+			facing = 1 if to_p.x > 0.0 else -1
+		var keep: float = atk_range * (0.85 if ranged else 1.0)
+		if dist > keep:
+			var sp: float = speed * (0.55 if slow_t > 0.0 else 1.0)
+			pos += to_p.normalized() * sp * delta
+			_clamp_pos()
+		elif windup < 0.0 and atk_cd <= 0.0 and (not ranged or dist <= atk_range + 0.8):
+			_start_attack(atk_range)
+		if windup >= 0.0:
+			_tick_attack(delta, atk_range, to_p)
+		if dist > aggro_range * 1.7:
+			aggro = false
+	else:
+		_wander(delta)
+	_update_visual(delta)
+	_apply_pos()
+
+func _clamp_pos() -> void:
+	var r: Rect2 = GameData.PLAY_RECT
+	pos.x = clampf(pos.x, r.position.x + 0.4, r.end.x - 0.4)
+	pos.y = clampf(pos.y, r.position.y + 0.4, r.end.y - 0.4)
+
+func _start_attack(atk_range: float) -> void:
+	windup = 0.26 if not ranged else 0.42
+	atk_cd = float(mdef["atk_cd"])
+	attack_anim = 0.3
+	if not ranged:
+		world.fx.slash(pos, 0.0 if facing > 0 else PI, atk_range * 0.8, 100.0, Color(1.0, 0.5, 0.35, 0.55), 0.2, 10.0, 60.0)
+	Sfx.play("swing", -10.0, 0.8)
+
+func _tick_attack(delta: float, atk_range: float, to_p: Vector2) -> void:
+	windup -= delta
+	if windup <= 0.0:
+		windup = -1.0
+		var pl: Player = world.player
+		if pl == null or pl.dead:
+			return
+		if ranged:
+			var d: Vector2 = (pl.pos - pos).normalized()
+			world.spawn_enemy_projectile(pos, d, 9.5, atk, Color(0.55, 0.8, 1.0) if kind == "wraith" else Color(1.0, 0.35, 0.3))
+		else:
+			var dist: float = pl.pos.distance_to(pos)
+			if dist <= atk_range + 0.5:
+				world.damage_player(atk, pos)
+				if kind == "toad":
+					world.apply_player_slow(2.0)
+
+func _wander(delta: float) -> void:
+	wander_t -= delta
+	if wander_t <= 0.0:
+		wander_t = randf_range(1.8, 4.0)
+		var a := randf_range(0.0, TAU)
+		var r := randf_range(0.6, 2.8)
+		wander_target = home + Vector2(cos(a), sin(a) * 0.7) * r
+		var pr: Rect2 = GameData.PLAY_RECT
+		wander_target.x = clampf(wander_target.x, pr.position.x + 0.6, pr.end.x - 0.6)
+		wander_target.y = clampf(wander_target.y, pr.position.y + 0.6, pr.end.y - 0.6)
+	var d: Vector2 = wander_target - pos
+	if d.length() > 0.15:
+		pos += d.normalized() * minf(speed * 0.3, d.length() / maxf(delta, 0.001) * 0.6) * delta
+		_clamp_pos()
+		if absf(d.x) > 0.05:
+			facing = 1 if d.x > 0.0 else -1
+
+func _update_visual(delta: float) -> void:
+	sprite.flip_h = facing < 0
+	var lunge := 0.0
+	if attack_anim > 0.0:
+		lunge = sin(clampf(attack_anim / 0.3, 0.0, 1.0) * PI) * 0.28 * facing
+	if hurt_flash > 0.0:
+		_shake_off = randf_range(-0.1, 0.1)
+	else:
+		_shake_off = 0.0
+	sprite.position = Vector3(lunge + _shake_off, 0.0, 0.0)
+	var col := Color(1, 1, 1, 1)
+	if burn_t > 0.0:
+		col = col.lerp(Color(1.35, 0.72, 0.5, 1.0), 0.55)
+	if shock_t > 0.0:
+		col = col.lerp(Color(0.85, 0.72, 1.35, 1.0), 0.5)
+	if curse_t > 0.0:
+		col = col.lerp(Color(1.25, 0.6, 1.25, 1.0), 0.45)
+	if enraged:
+		col = col.lerp(Color(1.3, 0.8, 0.8, 1.0), 0.35)
+	if hurt_flash > 0.0:
+		col = Color(1.9, 1.9, 1.9, 1.0)
+	sprite.modulate = col
+	# 타겟 링
+	ring_node.visible = show_ring
+	if show_ring:
+		var pul: float = 0.5 + 0.5 * sin(time_alive * 6.0)
+		var rr: float = maxf(radius + 0.55, shadow_w + 0.35) + 0.12 * pul
+		ring_node.scale = Vector3(rr, 1.0, rr)
+		var rm: StandardMaterial3D = ring_node.material_override
+		rm.albedo_color = Color(1.0, 0.22, 0.16, 0.6 + 0.35 * pul)
+	# 미니 체력바
+	var show_bar: bool = (not is_boss) and hit_bar_t > 0.0 and hp < max_hp and alive
+	hpbar.visible = show_bar
+	if show_bar and hpbar_fill != null:
+		var bw: float = float(hpbar_fill.get_meta("bar_w"))
+		var ratio: float = hp_ratio()
+		hpbar_fill.scale.x = maxf(0.02, ratio)
+		hpbar_fill.position.x = -bw * 0.5 * (1.0 - ratio) + 0.0

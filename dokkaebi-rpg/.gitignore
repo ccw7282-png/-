@@ -1,0 +1,8 @@
+.godot/
+build/
+art_raw/
+art_fonts_full/
+tools/shots/
+*.pyc
+__pycache__/
+*.log

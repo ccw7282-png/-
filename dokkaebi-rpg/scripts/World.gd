@@ -1,0 +1,2484 @@
+class_name World
+extends Node3D
+## 2.5D 전장 월드 — 3D 지형/오브젝트 + 2D 빌보드 스프라이트, 전투/자동사냥/보스/구역/상자/도감/퀘스트
+
+var game = null
+var player: Player
+var hud = null
+var fx: Fx
+var cam_rig: Node3D
+var cam: Camera3D
+var world_env: WorldEnvironment
+var sun: DirectionalLight3D
+var stage: Node3D
+
+var monsters: Array = []
+var projectiles: Array = []
+var enemy_projectiles: Array = []
+var loots: Array = []
+var delayed: Array = []
+var telegraphs: Array = []
+var boss: Monster = null
+var boss_alive := false
+var boss_spawn_t := 0.0
+var boss_cd := 0.0
+
+var auto_hunt := false
+var auto_target: Monster = null
+var auto_think := 0.0
+var auto_roam_target := Vector2.ZERO
+var auto_roam_t := 0.0
+var auto_stuck_t := 0.0
+var auto_last_pos := Vector2.ZERO
+
+var shake := 0.0
+var combo_count := 0
+var combo_t := 0.0
+var dash_t := -1.0
+var dash_dir := Vector2.ZERO
+var dash_hit: Array = []
+var dash_speed := 23.0
+var field_list: Array = []
+var save_t := 0.0
+var cam_yaw := 0.0
+var cam_target_yaw := 0.0
+var portal_spin := 0.0
+
+var zone_id := "village"
+var chests_state := {}
+var chests: Array = []
+var npcs: Array = []
+var portal_node: Node3D = null
+var portal_pos := Vector2.ZERO
+var portal_to := ""
+var zone_spawn_timers := {}
+var chest_sparkle_t := 0.0
+
+var quest_idx := 0
+var quest_prog := 0
+var quest_guide_kind := ""
+var quest_auto_tap := false
+var guide_chest := Vector2.INF
+
+var target_monster: Monster = null
+var target_t := 0.0
+
+const AIM_RANGE_MELEE := 4.6
+const AIM_RANGE_RANGED := 12.0
+const BASE_ATTACK_RANGE := 3.3
+const BASE_ATTACK_CD := 0.46
+
+func setup(p_game, save: Dictionary) -> void:
+	game = p_game
+	var st: Dictionary = save if not save.is_empty() else GameData.new_save()
+	fx = Fx.new()
+	add_child(fx)
+
+	# ---- 3D 환경 ----
+	world_env = WorldEnvironment.new()
+	world_env.environment = Environment.new()
+	add_child(world_env)
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-52.0, -35.0, 0.0)
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 55.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	add_child(sun)
+
+	# ---- 카메라 리그 ----
+	cam_rig = Node3D.new()
+	add_child(cam_rig)
+	cam = Camera3D.new()
+	cam.fov = 35.0
+	cam.near = 0.5
+	cam.far = 140.0
+	var h := 14.2
+	var d := 12.8
+	cam.position = Vector3(0.0, h, d)
+	cam.rotation_degrees = Vector3(-rad_to_deg(atan2(h, d)), 0.0, 0.0)
+	cam_rig.add_child(cam)
+	cam.make_current()
+
+	player = Player.new()
+	add_child(player)
+	player.setup(self)
+	player.apply_save(st)
+
+	chests_state = {}
+	var cs: Dictionary = st.get("chests", {})
+	for z in GameData.ZONE_ORDER:
+		var arr: Array = cs.get(z, [0, 0, 0])
+		var out: Array = []
+		for i in 3:
+			out.append(int(arr[i]) if i < arr.size() else 0)
+		chests_state[z] = out
+	quest_idx = clampi(int(st.get("quest_idx", 0)), 0, GameData.QUESTS.size() - 1)
+	quest_prog = maxi(0, int(st.get("quest_prog", 0)))
+	quest_prog = clampi(quest_prog, 0, int(quest_def()["need"]))
+	auto_hunt = bool(st.get("auto", false))
+	zone_id = str(st.get("zone", "village"))
+	if not GameData.ZONES.has(zone_id):
+		zone_id = "village"
+	player.pos = Vector2(-6.0, 3.5)
+	if st.has("pos") and st["pos"] is Array and st["pos"].size() >= 2:
+		player.pos = Vector2(float(st["pos"][0]), float(st["pos"][1]))
+	load_zone(zone_id, true)
+
+func _make_env() -> void:
+	var env: Environment = world_env.environment
+	var zd: Dictionary = GameData.ZONES[zone_id]
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = zd["sky"]
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = zd["ambient"]
+	env.ambient_light_energy = float(zd["ambient_e"])
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	if float(zd["fog"]) > 0.0:
+		env.fog_enabled = true
+		env.fog_light_color = zd["fog_col"]
+		env.fog_density = float(zd["fog"])
+		env.fog_sky_affect = 0.6
+	else:
+		env.fog_enabled = false
+	sun.light_color = zd["sun_col"]
+	sun.light_energy = float(zd["sun_e"])
+	sun.rotation_degrees = Vector3(-52.0, -35.0 + cam_yaw * 20.0, 0.0)
+
+# =====================================================================
+#  구역 로딩 + 3D 스테이지 구성
+# =====================================================================
+
+func load_zone(zid: String, initial: bool = false) -> void:
+	zone_id = zid
+	# 기존 노드 정리
+	for m in monsters:
+		if is_instance_valid(m):
+			m.queue_free()
+	monsters.clear()
+	for p in projectiles:
+		if is_instance_valid(p):
+			p.queue_free()
+	projectiles.clear()
+	_clear_enemy_projectiles()
+	for l in loots:
+		if is_instance_valid(l):
+			l.queue_free()
+	loots.clear()
+	telegraphs.clear()
+	field_list.clear()
+	delayed.clear()
+	boss = null
+	boss_alive = false
+	target_monster = null
+	target_t = 0.0
+	dash_t = -1.0
+	chests.clear()
+	npcs.clear()
+	portal_node = null
+	zone_spawn_timers.clear()
+	_make_env()
+	if stage != null:
+		stage.queue_free()
+	stage = Node3D.new()
+	add_child(stage)
+	var zd: Dictionary = GameData.ZONES[zone_id]
+	_build_ground(zd)
+	_build_backdrop(zd)
+	match zone_id:
+		"village": _build_village()
+		"bamboo": _build_bamboo()
+		"fog": _build_fog()
+		"altar": _build_altar()
+	_build_portal(zd)
+	_build_chests(zd)
+	if zone_id == "village":
+		_add_npc("elder", "촌장 달구", "npc_elder.png", 2.9, Vector2(-6.5, -4.2), Color(1.0, 0.9, 0.62))
+		_add_npc("merchant", "행상 도령", "npc_merchant.png", 2.7, Vector2(6.5, -4.2), Color(0.95, 0.78, 1.0))
+	# 몬스터 초기 배치
+	for z in zd["spawns"]:
+		for i in int(z["max"]):
+			_spawn_monster(z)
+	# 보스
+	boss_spawn_t = 0.0
+	boss_cd = 0.0
+	if zone_id == "altar":
+		boss_spawn_t = 2.2
+	# 카메라 스냅
+	var pp := Vector3(player.pos.x, 0.0, player.pos.y)
+	cam_rig.position = pp
+	if hud != null and not initial:
+		hud.toast("【%s】 %s" % [zd["name"], zd["sub"]], Ui.GOLD)
+	if hud != null:
+		hud.banner(str(zd["name"]), str(zd["sub"]))
+
+func travel_to_zone(zid: String) -> bool:
+	if not GameData.ZONES.has(zid):
+		return false
+	if zid == zone_id:
+		return false
+	# 현재 구역 나가기 저장은 load 후 수행
+	zone_id = zid
+	player.pos = Vector2(0.0, 4.6)
+	if GameData.ZONES[zid].has("spawn_point"):
+		player.pos = GameData.ZONES[zid]["spawn_point"]
+	player.move_input = Vector2.ZERO
+	auto_target = null
+	auto_roam_t = 0.0
+	guide_chest = Vector2.INF
+	load_zone(zid)
+	Sfx.play("portal", -2.0)
+	fx.ring(player.pos, 1.2, Color(0.6, 0.9, 1.0), 0.5, 0.2, 2.4)
+	save_game()
+	return true
+
+func _build_ground(zd: Dictionary) -> void:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(70.0, 70.0)
+	pm.subdivide_width = 1
+	pm.subdivide_depth = 1
+	mi.mesh = pm
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = Ui.texture("res://assets/img/" + str(zd["gnd"]))
+	m.uv1_scale = Vector3(8.0, 8.0, 1.0)
+	m.roughness = 0.95
+	m.albedo_color = Color(0.92, 0.92, 0.92)
+	mi.material_override = m
+	mi.position = Vector3(0, 0, 0)
+	stage.add_child(mi)
+
+func _build_backdrop(zd: Dictionary) -> void:
+	var mi := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(64.0, 36.0)
+	mi.mesh = qm
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_texture = Ui.texture("res://assets/img/" + str(zd["backdrop"]))
+	m.disable_fog = true
+	mi.material_override = m
+	mi.position = Vector3(0, 12.5, -27.5)
+	stage.add_child(mi)
+
+func _mat(col: Color, emis: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = 0.88
+	if emis > 0.0:
+		m.emission_enabled = true
+		m.emission = col
+		m.emission_energy_multiplier = emis
+	return m
+
+func _add_box(parent: Node3D, size: Vector3, p: Vector3, col: Color, rot_y: float = 0.0, emis: float = 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = _mat(col, emis)
+	mi.position = p
+	mi.rotation.y = rot_y
+	parent.add_child(mi)
+	return mi
+
+func _add_cyl(parent: Node3D, r_top: float, r_bot: float, h: float, p: Vector3, col: Color, seg: int = 12, emis: float = 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = r_top
+	cm.bottom_radius = r_bot
+	cm.height = h
+	cm.radial_segments = seg
+	mi.mesh = cm
+	mi.material_override = _mat(col, emis)
+	mi.position = p
+	parent.add_child(mi)
+	return mi
+
+func _add_prism(parent: Node3D, size: Vector3, p: Vector3, col: Color, rot_y: float = 0.0, emis: float = 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = size
+	mi.mesh = pm
+	mi.material_override = _mat(col, emis)
+	mi.position = p
+	mi.rotation.y = rot_y
+	parent.add_child(mi)
+	return mi
+
+func _add_sphere(parent: Node3D, r: float, p: Vector3, col: Color, emis: float = 0.0, squash: Vector3 = Vector3.ONE) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.radial_segments = 14
+	sm.rings = 7
+	mi.mesh = sm
+	mi.material_override = _mat(col, emis)
+	mi.position = p
+	mi.scale = squash
+	parent.add_child(mi)
+	return mi
+
+func _house(pos: Vector2, rot_y: float = 0.0, roof_col: Color = Color(0.16, 0.2, 0.27), wall_col: Color = Color(0.83, 0.74, 0.58)) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, 0, pos.y)
+	root.rotation.y = rot_y
+	stage.add_child(root)
+	# 돌 기단
+	_add_box(root, Vector3(4.6, 0.35, 3.4), Vector3(0, 0.17, 0), Color(0.46, 0.44, 0.42))
+	# 벽체
+	_add_box(root, Vector3(3.9, 1.9, 2.7), Vector3(0, 1.3, 0), wall_col)
+	# 기둥
+	for sx in [-1.75, 1.75]:
+		for sz in [-1.2, 1.2]:
+			_add_box(root, Vector3(0.24, 2.0, 0.24), Vector3(sx, 1.35, sz), Color(0.42, 0.26, 0.16))
+	# 문
+	_add_box(root, Vector3(1.0, 1.45, 0.08), Vector3(0, 1.05, 1.37), Color(0.3, 0.19, 0.12))
+	_add_box(root, Vector3(0.95, 0.5, 0.06), Vector3(0, 1.6, 1.4), Color(0.95, 0.82, 0.5), 0.0, 0.35)
+	# 기와 지붕 (팔작지붕 느낌: 큰 프리즘 + 처마 박스)
+	_add_box(root, Vector3(5.2, 0.2, 3.9), Vector3(0, 2.32, 0), Color(0.1, 0.12, 0.16))
+	_add_prism(root, Vector3(5.0, 1.5, 3.6), Vector3(0, 3.15, 0), roof_col)
+	_add_box(root, Vector3(5.3, 0.16, 0.3), Vector3(0, 3.98, 0), Color(0.08, 0.09, 0.12))
+	# 처마 장식
+	_add_box(root, Vector3(1.1, 0.14, 3.9), Vector3(-2.5, 2.3, 0), Color(0.12, 0.14, 0.18))
+	_add_box(root, Vector3(1.1, 0.14, 3.9), Vector3(2.5, 2.3, 0), Color(0.12, 0.14, 0.18))
+
+func _lantern(pos: Vector2, col: Color = Color(1.0, 0.72, 0.35), h: float = 2.1) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, 0, pos.y)
+	stage.add_child(root)
+	_add_cyl(root, 0.36, 0.46, 0.42, Vector3(0, 0.21, 0), Color(0.52, 0.5, 0.48), 8)
+	_add_cyl(root, 0.16, 0.2, h, Vector3(0, 0.42 + h * 0.5, 0), Color(0.58, 0.56, 0.54), 8)
+	_add_box(root, Vector3(0.66, 0.62, 0.66), Vector3(0, 0.42 + h + 0.3, 0), col, 0.0, 0.85)
+	_add_prism(root, Vector3(1.0, 0.42, 1.0), Vector3(0, 0.42 + h + 0.82, 0), Color(0.24, 0.24, 0.28))
+	var l := OmniLight3D.new()
+	l.light_color = col
+	l.light_energy = 1.0
+	l.omni_range = 5.0
+	l.position = Vector3(0, 0.42 + h + 0.3, 0)
+	root.add_child(l)
+
+func _jangseung(pos: Vector2, h: float = 3.0, face_col: Color = Color(0.42, 0.27, 0.17), eye_col: Color = Color(1.0, 0.85, 0.4)) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, 0, pos.y)
+	stage.add_child(root)
+	_add_cyl(root, 0.3, 0.42, h, Vector3(0, h * 0.5, 0), face_col, 8)
+	_add_sphere(root, 0.46, Vector3(0, h + 0.25, 0), face_col)
+	_add_box(root, Vector3(0.84, 0.16, 0.4), Vector3(0, h + 1.05, 0), Color(0.14, 0.12, 0.12))
+	_add_cyl(root, 0.5, 0.62, 0.24, Vector3(0, h + 0.92, 0), Color(0.14, 0.12, 0.12), 8)
+	_add_sphere(root, 0.09, Vector3(-0.17, h + 0.32, 0.4), eye_col, 1.5)
+	_add_sphere(root, 0.09, Vector3(0.17, h + 0.32, 0.4), eye_col, 1.5)
+	_add_box(root, Vector3(0.3, 0.1, 0.08), Vector3(0, h + 0.08, 0.42), Color(0.15, 0.08, 0.06))
+
+func _tree(pos: Vector2, trunk_h: float, leaf_col: Color, leaf_r: float, blobs: int = 3) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, 0, pos.y)
+	stage.add_child(root)
+	_add_cyl(root, 0.16, 0.26, trunk_h, Vector3(0, trunk_h * 0.5, 0), Color(0.34, 0.24, 0.16), 8)
+	for i in blobs:
+		var a := TAU * float(i) / float(blobs)
+		_add_sphere(root, leaf_r * (1.0 if i == 0 else 0.78), Vector3(cos(a) * leaf_r * 0.55 if i > 0 else 0.0, trunk_h + leaf_r * 0.6 + (0.35 if i > 0 else 0.0), sin(a) * leaf_r * 0.55 if i > 0 else 0.0), leaf_col, 0.0, Vector3(1.0, 0.82, 1.0))
+
+func _rock(pos: Vector2, r: float, col: Color = Color(0.44, 0.45, 0.46)) -> void:
+	var mi := _add_sphere(stage, r, Vector3(pos.x, r * 0.45, pos.y), col, 0.0, Vector3(1.15, 0.72, 0.95))
+	mi.rotation.y = randf() * TAU
+
+func _bamboo(pos: Vector2, h: float, col: Color = Color(0.2, 0.42, 0.2)) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, 0, pos.y)
+	stage.add_child(root)
+	for k in 3:
+		var off := Vector3(randf_range(-0.45, 0.45), 0, randf_range(-0.45, 0.45))
+		var hh := h * randf_range(0.8, 1.0)
+		var stalk := _add_cyl(root, 0.09, 0.13, hh, off + Vector3(0, hh * 0.5, 0), col.lerp(Color(0.34, 0.55, 0.26), randf() * 0.5), 6)
+		stalk.rotation.z = randf_range(-0.07, 0.07)
+		for j in 2:
+			_add_sphere(root, 0.42, off + Vector3(randf_range(-0.35, 0.35), hh - 0.3 + j * 0.6, randf_range(-0.25, 0.25)), col.lerp(Color(0.3, 0.58, 0.28), 0.35), 0.0, Vector3(1.2, 0.5, 1.2))
+
+func _pine(pos: Vector2, h: float = 4.6) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, 0, pos.y)
+	stage.add_child(root)
+	_add_cyl(root, 0.18, 0.3, h * 0.45, Vector3(0, h * 0.22, 0), Color(0.3, 0.22, 0.16), 8)
+	for i in 3:
+		_add_prism(root, Vector3(2.6 - i * 0.55, 1.7, 2.6 - i * 0.55), Vector3(0, h * 0.45 + i * 0.95, 0), Color(0.14, 0.34, 0.24))
+		root.get_child(root.get_child_count() - 1).rotation.y = PI * 0.25 * i
+
+func _build_village() -> void:
+	_house(Vector2(-9.8, -8.6), 0.0)
+	_house(Vector2(7.4, -9.6), 0.0, Color(0.2, 0.17, 0.25))
+	_house(Vector2(-17.2, -1.5), PI * 0.5, Color(0.17, 0.22, 0.26))
+	_house(Vector2(17.4, 0.8), -PI * 0.5, Color(0.24, 0.18, 0.16), Color(0.8, 0.7, 0.56))
+	# 낮은 입구 기둥 두 개 (시야 가림 최소화)
+	for gx in [-4.6, 4.8]:
+		_add_box(stage, Vector3(0.42, 2.3, 0.42), Vector3(gx, 1.15, 8.6), Color(0.5, 0.26, 0.17))
+		_add_box(stage, Vector3(0.72, 0.14, 0.72), Vector3(gx, 2.38, 8.6), Color(0.15, 0.17, 0.22))
+	_lantern(Vector2(-7.2, -5.0))
+	_lantern(Vector2(6.6, -5.0))
+	_lantern(Vector2(10.6, 3.6))
+	_jangseung(Vector2(-11.6, 3.6), 3.0)
+	_jangseung(Vector2(12.2, -3.4), 2.8, Color(0.38, 0.24, 0.16), Color(0.6, 0.85, 1.0))
+	_jangseung(Vector2(-3.9, 6.9), 2.6, Color(0.42, 0.27, 0.17), Color(1.0, 0.85, 0.4))
+	_tree(Vector2(-13.4, -6.4), 2.2, Color(0.86, 0.56, 0.68), 0.85)
+	_tree(Vector2(14.6, 8.4), 2.2, Color(0.88, 0.64, 0.72), 0.85)
+	_tree(Vector2(15.6, -6.6), 2.4, Color(0.84, 0.52, 0.62), 0.85)
+	# 수련용 허수아비
+	for hx in [-1.6, 1.8]:
+		_add_cyl(stage, 0.12, 0.16, 1.9, Vector3(hx, 0.95, 3.9), Color(0.45, 0.32, 0.2), 6)
+		_add_box(stage, Vector3(1.1, 0.16, 0.16), Vector3(hx, 1.55, 3.9), Color(0.45, 0.32, 0.2))
+		_add_sphere(stage, 0.32, Vector3(hx, 2.05, 3.9), Color(0.86, 0.72, 0.42))
+	# 담장 (남쪽 낮은 돌담)
+	for wx in [-10.0, 10.0]:
+		_add_box(stage, Vector3(4.2, 0.6, 0.4), Vector3(wx, 0.3, 9.6), Color(0.58, 0.56, 0.52))
+
+func _build_bamboo() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	for i in 22:
+		var side := i % 3
+		var p := Vector2.ZERO
+		if side == 0: p = Vector2(rng.randf_range(-17.0, 17.0), rng.randf_range(-13.0, -8.6))
+		elif side == 1: p = Vector2(rng.randf_range(-20.0, -15.0), rng.randf_range(-8.0, 5.0))
+		else: p = Vector2(rng.randf_range(15.0, 20.0), rng.randf_range(-8.0, 5.0))
+		_bamboo(p, rng.randf_range(5.5, 8.5))
+	for p in [Vector2(-12.4, -6.0), Vector2(13.2, -6.0), Vector2(-13.0, 2.2), Vector2(13.4, 2.6)]:
+		_bamboo(p, 4.6)
+	for p in [Vector2(-9.0, -6.4), Vector2(8.6, -6.0), Vector2(11.2, 5.4), Vector2(-4.0, -6.8)]:
+		_rock(p, 0.9, Color(0.36, 0.42, 0.34))
+	_lantern(Vector2(-6.4, -0.5), Color(0.45, 0.85, 1.0), 1.9)
+	_lantern(Vector2(6.4, -0.5), Color(0.45, 0.85, 1.0), 1.9)
+	# 숲 속 작은 사당
+	_add_box(stage, Vector3(2.2, 1.5, 1.4), Vector3(0, 0.75, -8.6), Color(0.5, 0.3, 0.2))
+	_add_prism(stage, Vector3(2.8, 0.8, 1.9), Vector3(0, 1.9, -8.6), Color(0.15, 0.22, 0.2))
+	_add_box(stage, Vector3(0.9, 0.5, 0.08), Vector3(0, 1.0, -7.88), Color(1.0, 0.85, 0.4), 0.0, 0.8)
+
+func _build_fog() -> void:
+	for p in [Vector2(-12.5, -5.6), Vector2(12.8, -5.2), Vector2(-13.6, 2.4), Vector2(13.2, 3.2), Vector2(-8.0, 7.8), Vector2(8.4, 7.6), Vector2(0.0, -10.5)]:
+		_pine(p, 5.2)
+	for p in [Vector2(-11.2, 4.8), Vector2(11.2, -4.4), Vector2(5.0, 7.6), Vector2(-4.4, -7.8)]:
+		_rock(p, 1.1, Color(0.46, 0.5, 0.52))
+	_lantern(Vector2(-6.6, 0.6), Color(0.45, 0.95, 0.9), 2.0)
+	_lantern(Vector2(6.6, 0.6), Color(0.45, 0.95, 0.9), 2.0)
+	_jangseung(Vector2(-9.6, -3.2), 2.9, Color(0.36, 0.38, 0.4), Color(0.5, 0.95, 1.0))
+	_jangseung(Vector2(9.8, -3.0), 2.9, Color(0.36, 0.38, 0.4), Color(0.5, 0.95, 1.0))
+	# 오래된 돌계단
+	for i in 4:
+		_add_box(stage, Vector3(4.2 - i * 0.4, 0.3, 0.9), Vector3(-6.0 + i * 0.0, 0.15 + i * 0.3, 8.0 - i * 0.7), Color(0.48, 0.5, 0.52))
+
+func _build_altar() -> void:
+	# 중앙 제단 (계단식)
+	_add_cyl(stage, 5.4, 5.8, 0.35, Vector3(0, 0.17, -8.6), Color(0.3, 0.26, 0.28), 24)
+	_add_cyl(stage, 4.2, 4.5, 0.4, Vector3(0, 0.55, -8.6), Color(0.34, 0.28, 0.3), 24)
+	_add_cyl(stage, 2.8, 3.1, 0.5, Vector3(0, 1.0, -8.6), Color(0.38, 0.3, 0.32), 24)
+	_add_cyl(stage, 1.5, 1.8, 1.0, Vector3(0, 1.7, -8.6), Color(0.24, 0.2, 0.22), 16)
+	_add_box(stage, Vector3(2.0, 0.2, 0.12), Vector3(0, 1.4, -7.1), Color(1.0, 0.2, 0.16), 0.0, 1.2)
+	_add_sphere(stage, 0.42, Vector3(0, 2.5, -8.6), Color(1.0, 0.25, 0.18), 1.2)
+	# 토템 기둥
+	for sx in [-5.4, 5.4]:
+		_add_cyl(stage, 0.42, 0.55, 5.2, Vector3(sx, 2.6, -7.6), Color(0.22, 0.16, 0.18), 8)
+		_add_sphere(stage, 0.5, Vector3(sx, 5.5, -7.6), Color(0.28, 0.18, 0.2))
+		_add_sphere(stage, 0.11, Vector3(sx - 0.2, 5.6, -7.1), Color(1.0, 0.25, 0.2), 1.4)
+		_add_sphere(stage, 0.11, Vector3(sx + 0.2, 5.6, -7.1), Color(1.0, 0.25, 0.2), 1.4)
+		_add_box(stage, Vector3(0.9, 0.16, 0.5), Vector3(sx, 6.4, -7.6), Color(0.12, 0.1, 0.1))
+	# 화로
+	for sx in [-8.6, 8.6]:
+		_add_cyl(stage, 0.55, 0.75, 1.3, Vector3(sx, 0.65, -6.6), Color(0.2, 0.18, 0.19), 10)
+		_add_sphere(stage, 0.46, Vector3(sx, 1.55, -6.6), Color(1.0, 0.32, 0.1), 1.4, Vector3(1.0, 1.3, 1.0))
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.35, 0.2)
+		l.light_energy = 1.2
+		l.omni_range = 9.0
+		l.position = Vector3(sx, 2.0, -6.6)
+		stage.add_child(l)
+	# 부러진 석주
+	for p in [Vector2(-12.4, -3.6), Vector2(12.6, -2.2), Vector2(-12.8, 3.8), Vector2(12.4, 4.0)]:
+		_add_cyl(stage, 0.45, 0.55, 3.0 + randf() * 0.8, Vector3(p.x, 1.6, p.y), Color(0.26, 0.24, 0.26), 8)
+	# 바닥 룬
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		_add_box(stage, Vector3(1.5, 0.04, 0.16), Vector3(cos(a) * 4.6, 0.05, -1.8 + sin(a) * 3.4), Color(1.0, 0.18, 0.14), -a, 1.1)
+	_rock(Vector2(-12.6, -0.5), 0.9, Color(0.32, 0.28, 0.3))
+	_rock(Vector2(12.6, 1.2), 0.8, Color(0.32, 0.28, 0.3))
+	# 붉은 달
+	_add_sphere(stage, 3.2, Vector3(-13.0, 15.0, -27.0), Color(0.95, 0.26, 0.22), 0.9)
+
+func _build_portal(zd: Dictionary) -> void:
+	portal_pos = zd["portal"]
+	portal_to = str(zd["portal_to"])
+	portal_node = Node3D.new()
+	portal_node.position = Vector3(portal_pos.x, 0, portal_pos.y)
+	stage.add_child(portal_node)
+	_add_cyl(portal_node, 1.3, 1.5, 0.14, Vector3(0, 0.07, 0), Color(0.32, 0.36, 0.42), 16)
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.72
+	tm.outer_radius = 1.0
+	tm.rings = 36
+	tm.ring_segments = 8
+	var ring := MeshInstance3D.new()
+	ring.mesh = tm
+	var rm := StandardMaterial3D.new()
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.albedo_color = Color(0.45, 0.85, 1.0)
+	rm.emission_enabled = true
+	rm.emission = Color(0.45, 0.85, 1.0)
+	rm.emission_energy_multiplier = 2.2
+	ring.material_override = rm
+	ring.position = Vector3(0, 1.5, 0)
+	ring.rotation.x = PI * 0.5
+	ring.scale = Vector3(1.0, 1.0, 1.0)
+	ring.name = "Ring"
+	portal_node.add_child(ring)
+	var core := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(3.0, 3.0)
+	core.mesh = qm
+	var cm := StandardMaterial3D.new()
+	cm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	cm.albedo_texture = Ui.texture("res://assets/img/glow.png")
+	cm.albedo_color = Color(0.4, 0.75, 1.0, 0.55)
+	cm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	cm.billboard_keep_scale = true
+	core.material_override = cm
+	core.position = Vector3(0, 1.5, 0)
+	portal_node.add_child(core)
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.45, 0.8, 1.0)
+	l.light_energy = 1.6
+	l.omni_range = 7.0
+	l.position = Vector3(0, 1.6, 0)
+	portal_node.add_child(l)
+	var lbl := Label3D.new()
+	lbl.text = "포탈 → %s" % str(GameData.ZONES[portal_to]["name"])
+	lbl.font = Ui.sans()
+	lbl.font_size = 20
+	lbl.outline_size = 8
+	lbl.modulate = Color(0.72, 0.92, 1.0)
+	lbl.outline_modulate = Color(0.03, 0.05, 0.09)
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.fixed_size = true
+	lbl.pixel_size = 0.0009
+	lbl.position = Vector3(0, 3.15, 0)
+	portal_node.add_child(lbl)
+
+func _build_chests(zd: Dictionary) -> void:
+	var states: Array = chests_state[zone_id]
+	var rewards: Array = GameData.CHEST_REWARDS[zone_id]
+	for i in zd["chests"].size():
+		var cp: Vector2 = zd["chests"][i]
+		var opened: bool = int(states[i]) == 1
+		var root := Node3D.new()
+		root.position = Vector3(cp.x, 0, cp.y)
+		stage.add_child(root)
+		var spr := Sprite3D.new()
+		spr.texture = Ui.texture("res://assets/img/chest.png")
+		spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		spr.shaded = false
+		spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		var th: float = maxf(1.0, float(spr.texture.get_height()))
+		spr.pixel_size = 1.5 / th
+		spr.offset = Vector2(0, th * 0.5)
+		spr.modulate = Color(0.45, 0.45, 0.5, 0.55) if opened else Color(1, 1, 1, 1)
+		root.add_child(spr)
+		var sh := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(1.0, 1.0)
+		sh.mesh = qm
+		var sm := StandardMaterial3D.new()
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.albedo_texture = Ui.texture("res://assets/img/shadow.png")
+		sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		sh.material_override = sm
+		sh.rotation.x = -PI * 0.5
+		sh.position = Vector3(0, 0.03, 0)
+		sh.scale = Vector3(1.8, 1.0, 1.2)
+		root.add_child(sh)
+		chests.append({"pos": cp, "idx": i, "opened": opened, "node": root, "sprite": spr, "reward": rewards[i]})
+
+func _add_npc(id: String, name: String, sp: String, h: float, pos: Vector2, label_col: Color) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, 0, pos.y)
+	stage.add_child(root)
+	var tex: Texture2D = Ui.texture("res://assets/img/" + sp)
+	var spr := Sprite3D.new()
+	spr.texture = tex
+	spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	spr.shaded = false
+	spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var th: float = maxf(1.0, float(tex.get_height()))
+	spr.pixel_size = h / th
+	spr.offset = Vector2(0, th * 0.5)
+	root.add_child(spr)
+	var lbl := Label3D.new()
+	lbl.text = name
+	lbl.font = Ui.sans()
+	lbl.font_size = 22
+	lbl.outline_size = 8
+	lbl.modulate = label_col
+	lbl.outline_modulate = Color(0.03, 0.02, 0.02)
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.fixed_size = true
+	lbl.pixel_size = 0.0011
+	lbl.position = Vector3(0, h + 0.55, 0)
+	root.add_child(lbl)
+	npcs.append({"id": id, "name": name, "pos": pos, "node": root})
+
+# =====================================================================
+#  몬스터 스폰
+# =====================================================================
+
+func _spawn_monster(zone: Dictionary) -> Monster:
+	var c: Vector2 = zone["center"]
+	var r: float = float(zone["radius"])
+	var a := randf() * TAU
+	var rr := sqrt(randf()) * r * 0.85
+	var p := c + Vector2(cos(a), sin(a) * 0.7) * rr
+	var pr: Rect2 = GameData.PLAY_RECT
+	p.x = clampf(p.x, pr.position.x + 0.6, pr.end.x - 0.6)
+	p.y = clampf(p.y, pr.position.y + 0.6, pr.end.y - 0.6)
+	var m := Monster.new()
+	m.setup(self, str(zone["kind"]), player.level, p, 1.0)
+	add_child(m)
+	monsters.append(m)
+	return m
+
+func _count_kind(kind: String) -> int:
+	var n := 0
+	for m in monsters:
+		if is_instance_valid(m) and m.alive and m.kind == kind:
+			n += 1
+	return n
+
+func _spawn_boss() -> void:
+	if boss_alive and boss != null and is_instance_valid(boss) and boss.alive:
+		return
+	boss_alive = true
+	boss_spawn_t = 0.0
+	var bp: Vector2 = Vector2(0.0, -4.2)
+	if GameData.ZONES[zone_id].has("boss_pos"):
+		bp = GameData.ZONES[zone_id]["boss_pos"]
+	var m := Monster.new()
+	m.setup(self, "boss", maxi(player.level, 5), bp, 1.0)
+	add_child(m)
+	monsters.append(m)
+	boss = m
+	fx.ring(bp, 2.4, Color(0.95, 0.2, 0.15), 0.8, 0.4, 3.0)
+	fx.glow(bp, 5.0, Color(0.9, 0.15, 0.1), 0.8)
+	fx.pillar(bp, 1.6, Color(1.0, 0.25, 0.15), 0.7, 7.0)
+	fx.popup(bp + Vector2(0, -6.4), "적혈 도깨비왕 강림!", Color(1.0, 0.45, 0.35), 38, true)
+	add_shake(1.2)
+	Sfx.play("boss_roar", 0.0)
+	if hud != null:
+		hud.toast("필드 보스 [적혈 도깨비왕]이 강림했습니다! 빨간 장판은 안개보로 회피하세요!", Color(1.0, 0.62, 0.5))
+
+# =====================================================================
+#  메인 루프
+# =====================================================================
+
+func _process(delta: float) -> void:
+	if game == null or player == null:
+		return
+	if game.is_paused_by_ui():
+		delta = 0.0
+	# 지연 액션
+	var i := delayed.size() - 1
+	while i >= 0:
+		var d: Dictionary = delayed[i]
+		d["t"] -= delta
+		if d["t"] <= 0.0:
+			delayed.remove_at(i)
+			var o = d["obj"]
+			if o != null and is_instance_valid(o):
+				o.callv(d["method"], d["args"])
+		i -= 1
+	if delta > 0.0:
+		_tick(delta)
+	_update_camera(delta)
+
+func _update_camera(delta: float) -> void:
+	cam_yaw = lerp_angle(cam_yaw, cam_target_yaw, clampf(9.0 * delta, 0.0, 1.0))
+	if absf(cam_yaw - cam_target_yaw) < 0.002:
+		cam_yaw = cam_target_yaw
+	cam_rig.rotation.y = cam_yaw
+	var want := Vector3(player.pos.x, 0.0, player.pos.y)
+	if delta > 0.0:
+		cam_rig.position = cam_rig.position.lerp(want, clampf(7.5 * delta, 0.0, 1.0))
+	else:
+		cam_rig.position = cam_rig.position.lerp(want, 0.25)
+	if shake > 0.0:
+		cam.h_offset = randf_range(-1.0, 1.0) * shake * 0.45
+		cam.v_offset = randf_range(-1.0, 1.0) * shake * 0.45
+	else:
+		cam.h_offset = 0.0
+		cam.v_offset = 0.0
+	shake = maxf(0.0, shake - 3.2 * delta)
+	portal_spin += delta
+	if portal_node != null:
+		var ring := portal_node.get_node_or_null("Ring")
+		if ring != null:
+			ring.rotation.y += delta * 1.8
+
+func rotate_camera(dir: int) -> void:
+	cam_target_yaw += deg_to_rad(45.0) * float(dir)
+	Sfx.play("click", -4.0, 1.05 if dir > 0 else 0.9)
+	if hud != null:
+		hud.toast("시점 회전 %d°" % int(round(rad_to_deg(cam_target_yaw))))
+
+func _screen_to_world(v: Vector2) -> Vector2:
+	# v: 화면 기준 (x 오른쪽, y 아래) → 월드 (x, z)
+	var cy := cos(cam_yaw)
+	var sy := sin(cam_yaw)
+	return Vector2(cy * v.x + sy * v.y, -sy * v.x + cy * v.y).limit_length(1.0)
+
+func set_move_screen(v: Vector2) -> void:
+	if v.length() < 0.08:
+		player.move_input = Vector2.ZERO
+	else:
+		player.move_input = _screen_to_world(v)
+
+func aim_world(v_screen: Vector2) -> Vector2:
+	if v_screen.length() > 0.1:
+		return _screen_to_world(v_screen).normalized()
+	return _aim_dir()
+
+func _tick(delta: float) -> void:
+	player.update(delta)
+
+	# 타겟 해제
+	if target_monster != null:
+		if not is_instance_valid(target_monster) or not target_monster.alive:
+			_set_target(null)
+		elif auto_hunt and auto_target == target_monster:
+			target_t = 2.5
+		else:
+			target_t -= delta
+			if target_t <= 0.0:
+				_set_target(null)
+
+	# 돌진 스킬 처리
+	if dash_t > 0.0:
+		dash_t -= delta
+		player.pos += dash_dir * dash_speed * delta
+		_clamp_player_pos()
+		fx.sparks(player.pos, Color(0.5, 1.0, 0.7), 2, 2.0, 0.24, true)
+		for m in monsters:
+			if is_instance_valid(m) and m.alive and not dash_hit.has(m):
+				if m.pos.distance_to(player.pos) < 1.5 + m.radius:
+					dash_hit.append(m)
+					player_damage(m, 2.5, player.crit, player.pos, {"fam": "wind", "source": "skill"})
+					m.apply_stun(0.9)
+					m.knock += dash_dir * 8.0
+		if dash_t <= 0.0:
+			player.input_locked = 0.0
+			fx.slash(player.pos, dash_dir.angle(), 3.0, 110.0, Color(0.5, 1.0, 0.68), 0.3, 22.0, 90.0)
+			add_shake(0.35)
+
+	if player.dead:
+		if player.dead_t <= 0.0:
+			_respawn_player()
+	else:
+		if auto_hunt:
+			_auto_hunt(delta)
+		else:
+			player.auto_move = Vector2.ZERO
+			if quest_guide_kind != "" or quest_auto_tap:
+				quest_guide_kind = ""
+				quest_auto_tap = false
+				guide_chest = Vector2.INF
+
+	combo_t = maxf(0.0, combo_t - delta)
+
+	# 장판 경고 → 폭발
+	var ti := telegraphs.size() - 1
+	while ti >= 0:
+		var tp: Dictionary = telegraphs[ti]
+		tp["t"] -= delta
+		if tp["t"] <= 0.0:
+			telegraphs.remove_at(ti)
+			_resolve_telegraph(tp)
+		ti -= 1
+
+	# 몬스터
+	var mi := monsters.size() - 1
+	while mi >= 0:
+		var m = monsters[mi]
+		if not is_instance_valid(m) or m.is_queued_for_deletion():
+			monsters.remove_at(mi)
+		else:
+			m.update(delta)
+		mi -= 1
+
+	# 플레이어 투사체
+	var pi := projectiles.size() - 1
+	while pi >= 0:
+		var p = projectiles[pi]
+		if not is_instance_valid(p) or p.dead or p.is_queued_for_deletion():
+			projectiles.remove_at(pi)
+		else:
+			p.update(delta)
+		pi -= 1
+
+	_update_enemy_projectiles(delta)
+
+	# 전리품
+	var li := loots.size() - 1
+	while li >= 0:
+		var l = loots[li]
+		if not is_instance_valid(l):
+			loots.remove_at(li)
+		else:
+			l.update(delta)
+		li -= 1
+
+	# 지속 장판 (유성낙하)
+	var fi := field_list.size() - 1
+	while fi >= 0:
+		var f: Dictionary = field_list[fi]
+		f["t"] += delta
+		f["next"] -= delta
+		if f["next"] <= 0.0 and int(f["pulses"]) > 0:
+			f["next"] = 0.55
+			f["pulses"] = int(f["pulses"]) - 1
+			_field_pulse(f)
+		if int(f["pulses"]) <= 0 and f["next"] <= -0.3:
+			field_list.remove_at(fi)
+		fi -= 1
+
+	# 구역별 리스폰
+	var zd: Dictionary = GameData.ZONES[zone_id]
+	for zi in zd["spawns"].size():
+		var z: Dictionary = zd["spawns"][zi]
+		if _count_kind(str(z["kind"])) < int(z["max"]):
+			zone_spawn_timers[zi] = float(zone_spawn_timers.get(zi, 0.0)) - delta
+			if zone_spawn_timers[zi] <= 0.0:
+				zone_spawn_timers[zi] = randf_range(1.8, 3.4)
+				_spawn_monster(z)
+		else:
+			zone_spawn_timers[zi] = 1.4
+
+	# 보스 등장/재등장
+	if zone_id == "altar":
+		if boss_alive and (boss == null or not is_instance_valid(boss) or not boss.alive):
+			boss_alive = false
+			boss_cd = 26.0
+		if not boss_alive and not player.dead:
+			if boss_spawn_t > 0.0:
+				boss_spawn_t -= delta
+				if boss_spawn_t <= 0.0:
+					_spawn_boss()
+			elif boss_cd > 0.0:
+				boss_cd -= delta
+				if boss_cd <= 0.0:
+					_spawn_boss()
+
+	# 상자 자동 개봉 (가까이 가면)
+	for c in chests:
+		if not c["opened"] and player.pos.distance_to(c["pos"]) < 1.55 and not player.dead:
+			open_chest(int(c["idx"]))
+			break
+	# 상자 반짝임
+	chest_sparkle_t -= delta
+	if chest_sparkle_t <= 0.0:
+		chest_sparkle_t = 0.9
+		var closed: Array = []
+		for c in chests:
+			if not c["opened"]:
+				closed.append(c)
+		if closed.size() > 0:
+			var cc: Dictionary = closed[randi() % closed.size()]
+			fx.sparks(cc["pos"], Color(1.0, 0.86, 0.45), 2, 1.0, 0.2)
+
+	# 자동 저장
+	save_t += delta
+	if save_t >= 8.0:
+		save_t = 0.0
+		save_game()
+
+func _clamp_player_pos() -> void:
+	var r: Rect2 = GameData.PLAY_RECT
+	player.pos.x = clampf(player.pos.x, r.position.x, r.end.x)
+	player.pos.y = clampf(player.pos.y, r.position.y, r.end.y)
+
+func _respawn_player() -> void:
+	player.dead = false
+	player.hp = player.max_hp * 0.6
+	player.mp = player.max_mp * 0.5
+	player.invuln = 2.0
+	var sp := Vector2(0.0, 4.6)
+	if zone_id == "village":
+		sp = Vector2(-6.0, 3.5)
+	player.pos = sp
+	player.sprite.rotation.z = 0.0
+	fx.ring(player.pos, 1.8, Ui.GOLD, 0.5, 0.2, 2.5)
+
+# =====================================================================
+#  전투
+# =====================================================================
+
+func add_shake(v: float) -> void:
+	shake = maxf(shake, v)
+
+func _later(t: float, obj, method: String, args: Array) -> void:
+	delayed.append({"t": t, "obj": obj, "method": method, "args": args})
+
+func _set_target(m: Monster) -> void:
+	if target_monster != null and is_instance_valid(target_monster) and target_monster != m:
+		target_monster.show_ring = false
+	if m != null and is_instance_valid(m) and m.alive:
+		if target_monster != m:
+			target_monster = m
+			m.show_ring = true
+		target_t = 2.5
+	else:
+		target_monster = null
+		target_t = 0.0
+
+func _cone_hits(origin: Vector2, dir: Vector2, radius: float, arc_deg: float) -> Array:
+	var out: Array = []
+	var base_ang := dir.angle()
+	for m in monsters:
+		if not is_instance_valid(m) or not m.alive:
+			continue
+		var rel: Vector2 = m.pos - origin
+		var d: float = rel.length()
+		if d > radius + m.radius:
+			continue
+		if d < 1.0 or absf(angle_difference(base_ang, rel.angle())) <= deg_to_rad(arc_deg * 0.5 + 10.0):
+			out.append(m)
+	return out
+
+func _nearest_monsters(from: Vector2, count: int, max_dist: float) -> Array:
+	var arr: Array = []
+	for m in monsters:
+		if is_instance_valid(m) and m.alive:
+			var d: float = m.pos.distance_to(from)
+			if d <= max_dist:
+				arr.append({"m": m, "d": d})
+	arr.sort_custom(func(a, b): return a["d"] < b["d"])
+	var out: Array = []
+	for i in mini(count, arr.size()):
+		out.append(arr[i]["m"])
+	return out
+
+func _nearest_monster(from: Vector2, max_dist: float) -> Monster:
+	var near: Array = _nearest_monsters(from, 1, max_dist)
+	if near.is_empty():
+		return null
+	return near[0]
+
+func _auto_aim_dir(aim_range: float) -> Vector2:
+	if aim_range <= 0.0 or player == null:
+		return Vector2.ZERO
+	var near: Array = _nearest_monsters(player.pos, 1, aim_range)
+	if near.is_empty():
+		return Vector2.ZERO
+	var d: Vector2 = near[0].pos - player.pos
+	if d.length() < 0.05:
+		return Vector2.ZERO
+	return d.normalized()
+
+func _aim_dir() -> Vector2:
+	if player.move_input.length() > 0.2:
+		return player.move_input.normalized()
+	var nd := _auto_aim_dir(AIM_RANGE_RANGED)
+	if nd != Vector2.ZERO:
+		return nd
+	return Vector2(player.facing, 0)
+
+func _skill_aim_range(s: Dictionary) -> float:
+	if s["kind"] == "heal" or s["kind"] == "shield" or s["kind"] == "purify":
+		return 0.0
+	if s["kind"] == "melee_multi" or s["kind"] == "aoe_self" or s["kind"] == "storm":
+		return AIM_RANGE_MELEE
+	if s["kind"] == "dash":
+		return maxf(AIM_RANGE_MELEE, float(s.get("range", 0.0)) + 2.0)
+	return AIM_RANGE_RANGED
+
+func do_basic_attack(dir: Vector2) -> void:
+	if player.dead or player.atk_cd > 0.0 or dash_t > 0.0:
+		return
+	if not auto_hunt:
+		var near_m: Monster = _nearest_monster(player.pos, AIM_RANGE_MELEE)
+		if near_m != null:
+			var ad: Vector2 = (near_m.pos - player.pos)
+			if ad.length() > 0.05:
+				dir = ad.normalized()
+			_set_target(near_m)
+	if dir.length() < 0.01:
+		dir = Vector2(player.facing, 0)
+	dir = dir.normalized()
+	player.face_toward(dir)
+	player.atk_cd = BASE_ATTACK_CD
+	player.attack_anim = 0.2
+	var origin: Vector2 = player.pos
+	if combo_t > 0.0:
+		combo_count = (combo_count + 1) % 3
+	else:
+		combo_count = 0
+	combo_t = 0.85
+	var mult: float = [1.0, 1.0, 1.45][combo_count]
+	var col := Color(1.0, 0.86, 0.55) if combo_count == 2 else Color(0.92, 0.96, 1.0)
+	fx.slash(origin, dir.angle(), BASE_ATTACK_RANGE * 0.72, 130.0, col, 0.22, 18.0 if combo_count == 2 else 13.0, 90.0)
+	Sfx.play("swing", -5.0, 1.0 + combo_count * 0.12)
+	var hits: Array = _cone_hits(origin, dir, BASE_ATTACK_RANGE, 118.0)
+	for m in hits:
+		player_damage(m, mult, player.crit, player.pos, {"source": "basic"})
+	if combo_count == 2 and hits.size() > 0:
+		add_shake(0.3)
+		player.pos += dir * 0.25
+		_clamp_player_pos()
+
+func cast_skill(idx: int, dir: Vector2) -> bool:
+	if player.dead or idx < 0 or idx >= GameData.DECK_SIZE or dash_t > 0.0:
+		return false
+	var sid := str(player.deck[idx]) if idx < player.deck.size() else ""
+	if sid == "" or not GameData.SKILLS.has(sid):
+		if hud != null and not auto_hunt:
+			hud.toast("빈 스킬 슬롯입니다 — [메뉴]에서 스킬 덱을 설정하세요")
+		return false
+	if player.skill_cd[idx] > 0.0:
+		return false
+	var s: Dictionary = GameData.SKILLS[sid]
+	if player.mp < float(s["mp"]):
+		if hud != null and not auto_hunt:
+			hud.toast("마나가 부족합니다")
+			Sfx.play("click", -8.0)
+		return false
+	player.mp -= float(s["mp"])
+	player.skill_cd[idx] = float(s["cd"])
+	var fam: String = str(s["fam"])
+	var kind: String = str(s["kind"])
+	# 수동 조준 보정
+	if not auto_hunt:
+		var ar: float = _skill_aim_range(s)
+		if ar > 0.0:
+			var near_m: Monster = _nearest_monster(player.pos, ar)
+			if near_m != null:
+				var ad2: Vector2 = near_m.pos - player.pos
+				if ad2.length() > 0.05:
+					dir = ad2.normalized()
+				_set_target(near_m)
+	if dir.length() < 0.01:
+		dir = Vector2(player.facing, 0)
+	dir = dir.normalized()
+	player.face_toward(dir)
+	var origin: Vector2 = player.pos
+	var opts := {"fam": fam, "source": "skill", "status": str(s.get("status", "")), "status_t": float(s.get("status_t", 0.0)), "bonus_status": float(s.get("bonus_status", 0.0))}
+	player.add_ult_gauge(7.0)
+	match kind:
+		"heal":
+			var amt: float = player.max_hp * float(s["pct"]) * player.heal_mult
+			player.heal_amount(amt)
+			player.potion_anim = 0.4
+			fx.ring(origin, 1.4, Color(0.4, 1.0, 0.6), 0.6, 0.16, 2.2)
+			fx.glow(origin, 2.4, Color(0.35, 1.0, 0.55), 0.6)
+			fx.sparks(origin, Color(0.5, 1.0, 0.65), 14, 5.0, 0.24)
+			Sfx.play("heal", -1.0)
+		"shield":
+			var sh: float = player.max_hp * float(s["shield_pct"])
+			player.shield_hp = sh
+			player.shield_t = 8.0
+			player.buff_def = 6.0
+			fx.ring(origin, 1.5, Color(1.0, 0.88, 0.45), 0.6, 0.16, 2.0)
+			fx.glow(origin, 2.6, Color(1.0, 0.85, 0.4), 0.6)
+			fx.popup(origin, "보호막 +%d" % int(sh), Color(1.0, 0.9, 0.55), 24)
+			Sfx.play("talisman", -1.0, 0.85)
+		"purify":
+			player.heal_amount(player.max_hp * float(s["heal_pct"]) * player.heal_mult)
+			player.buff_atk = float(s["buff"])
+			player.buff_t = float(s["buff_t"])
+			_slash_ring(origin, float(s["radius"]), Color(1.0, 0.9, 0.55), 0.35)
+			fx.ring(origin, 1.0, Color(1.0, 0.9, 0.6), 0.5, 0.22, float(s["radius"]))
+			fx.glow(origin, float(s["radius"]), Color(1.0, 0.88, 0.5), 0.5)
+			fx.popup(origin, "공격력 +%d%%" % int(float(s["buff"]) * 100.0), Color(1.0, 0.9, 0.55), 24)
+			Sfx.play("heal", -2.0, 1.2)
+			for m in monsters:
+				if is_instance_valid(m) and m.alive and m.pos.distance_to(origin) <= float(s["radius"]) + m.radius:
+					player_damage(m, float(s["mult"]), player.crit, origin, opts)
+		"melee_multi":
+			player.attack_anim = 0.38
+			var hits2: int = int(s["hits"])
+			for h in hits2:
+				_later(0.02 + h * 0.2, self, "_multi_hit", [dir, s, h, opts])
+			Sfx.play("swing", -3.0, 0.9)
+		"aoe_self":
+			player.attack_anim = 0.3
+			var rad: float = float(s["radius"])
+			_slash_ring(origin, rad, GameData.family_color(fam).lightened(0.25), 0.34)
+			fx.ring(origin, rad * 0.35, GameData.family_color(fam), 0.4, 0.28, 2.6)
+			add_shake(0.5)
+			Sfx.play("swing", -2.0, 0.7)
+			Sfx.play("hit", -3.0, 0.8)
+			for m in monsters:
+				if is_instance_valid(m) and m.alive:
+					var mc: Vector2 = m.pos
+					if mc.distance_to(origin) <= rad + m.radius:
+						player_damage(m, float(s["mult"]), player.crit, origin, opts)
+						if s.has("stun"):
+							m.apply_stun(float(s["stun"]))
+						if s.has("knock") and not m.is_boss:
+							m.knock += (mc - origin).normalized() * float(s["knock"])
+		"dash":
+			var dist: float = float(s["range"])
+			var pr: Rect2 = GameData.PLAY_RECT
+			var endp: Vector2 = origin + dir * dist
+			endp.x = clampf(endp.x, pr.position.x, pr.end.x)
+			endp.y = clampf(endp.y, pr.position.y, pr.end.y)
+			var real_dist: float = origin.distance_to(endp)
+			dash_dir = dir
+			dash_t = maxf(0.08, real_dist / dash_speed)
+			dash_hit.clear()
+			player.input_locked = dash_t + 0.05
+			player.auto_move = Vector2.ZERO
+			fx.slash(origin, dir.angle(), 2.4, 110.0, Color(0.5, 1.0, 0.68), 0.3, 22.0, 90.0)
+			Sfx.play("dash", -1.0)
+		"storm":
+			player.attack_anim = 0.4
+			var cnt: int = int(s["hits"])
+			for h2 in cnt:
+				_later(0.05 + h2 * 0.13, self, "_storm_hit", [origin, s, h2, opts])
+			Sfx.play("whirl", -2.0)
+		"proj_aoe":
+			var p := Projectile.new()
+			p.world = self
+			p.style = "fireball"
+			p.dir = dir
+			p.speed = float(s["speed"])
+			p.life = float(s["range"]) / p.speed
+			p.mult = float(s["mult"])
+			p.radius = 0.6
+			p.aoe_radius = float(s["radius"])
+			p.crit_chance = player.crit
+			p.color = Color(1.0, 0.55, 0.18)
+			p.source = "skill"
+			p.fam = fam
+			p.status = str(s.get("status", ""))
+			p.status_t = float(s.get("status_t", 0.0))
+			p.bonus_status = float(s.get("bonus_status", 0.0))
+			p.pos = origin + dir * 0.8
+			add_child(p)
+			p.setup(self)
+			p.dir = dir
+			projectiles.append(p)
+			Sfx.play("fire", -4.0)
+		"chain_strike":
+			var targets: Array = _nearest_monsters(origin, int(s["count"]), float(s["range"]))
+			if targets.is_empty():
+				player.mp += float(s["mp"])
+				player.skill_cd[idx] = 0.4
+				if hud != null and not auto_hunt:
+					hud.toast("번개를 내릴 적이 없습니다")
+				return false
+			_set_target(targets[0])
+			Sfx.play("lightning", -1.0)
+			if hud != null:
+				hud.flash_screen(Color(0.75, 0.65, 1.0, 0.4), 0.2)
+			for ti2 in targets.size():
+				_later(0.04 + ti2 * 0.08, self, "_chain_hit", [targets[ti2], s, opts])
+		"bind", "curse_aoe":
+			var tg: Monster = target_monster if (target_monster != null and is_instance_valid(target_monster) and target_monster.alive) else _nearest_monster(origin, float(s["range"]))
+			if tg == null:
+				player.mp += float(s["mp"])
+				player.skill_cd[idx] = 0.4
+				if hud != null and not auto_hunt:
+					hud.toast("저주를 걸 대상이 없습니다")
+				return false
+			_set_target(tg)
+			var cpos: Vector2 = tg.pos
+			var rad2: float = float(s["radius"])
+			fx.ring(cpos, rad2, GameData.family_color(fam), 0.45, 0.3, 1.25)
+			fx.glow(cpos, rad2, GameData.family_color(fam), 0.45)
+			Sfx.play("curse", -2.0)
+			for m in monsters:
+				if is_instance_valid(m) and m.alive and m.pos.distance_to(cpos) <= rad2 + m.radius:
+					player_damage(m, float(s["mult"]), player.crit, cpos, opts)
+					if kind == "bind":
+						m.apply_status("bind", float(s["status_t"]))
+	return true
+
+func _slash_ring(origin: Vector2, rad: float, color: Color, dur: float) -> void:
+	for k in 4:
+		fx.slash(origin, PI * 0.25 * k + randf() * 0.4, rad * 0.72, 140.0, color, dur, 22.0, 70.0)
+
+func _multi_hit(dir: Vector2, s: Dictionary, h: int, opts: Dictionary) -> void:
+	if player.dead or not is_instance_valid(player):
+		return
+	var near: Array = _nearest_monsters(player.pos, 1, 4.4)
+	if near.size() > 0:
+		var nd: Vector2 = near[0].pos - player.pos
+		if nd.length() > 0.05:
+			dir = nd.normalized()
+			player.face_toward(dir)
+	player.aim = dir
+	var origin: Vector2 = player.pos
+	var side := 1.0 if h % 2 == 0 else -1.0
+	var fam: String = str(s["fam"])
+	var col: Color = GameData.family_color(fam).lightened(0.3)
+	fx.slash(origin, dir.angle() + 0.26 * side, 2.5 + h * 0.3, 128.0, col, 0.22, 18.0, 70.0)
+	player.pos += dir * 0.22
+	_clamp_player_pos()
+	Sfx.play("swing", -6.0, 1.0 + h * 0.14)
+	for m in _cone_hits(origin, dir, float(s["range"]) + h * 0.2, float(s["arc"])):
+		player_damage(m, float(s["mult"]), player.crit, player.pos, opts)
+	if h == int(s["hits"]) - 1:
+		add_shake(0.4)
+
+func _storm_hit(origin: Vector2, s: Dictionary, h: int, opts: Dictionary) -> void:
+	if player.dead or not is_instance_valid(player):
+		return
+	var c: Vector2 = player.pos
+	var rad: float = float(s["radius"])
+	for k in 2:
+		var a := randf() * TAU
+		fx.slash(c + Vector2(cos(a), sin(a)) * rad * 0.4, a + PI * 0.5, rad * 0.7, 150.0, Color(0.5, 1.0, 0.7), 0.2, 16.0, 70.0)
+	fx.ring(c, rad * 0.4, Color(0.45, 0.95, 0.65), 0.22, 0.2, 2.7)
+	add_shake(0.25)
+	for m in monsters:
+		if is_instance_valid(m) and m.alive and m.pos.distance_to(c) <= rad + m.radius:
+			player_damage(m, float(s["mult"]), player.crit, c, opts)
+
+func _chain_hit(m, s: Dictionary, opts: Dictionary) -> void:
+	if m == null or not is_instance_valid(m) or not m.alive:
+		return
+	var top: Vector2 = m.pos + Vector2(randf_range(-0.8, 0.8), 0.0)
+	var hitp: Vector2 = m.pos
+	fx.lightning(top, hitp, Color(0.82, 0.72, 1.0), 0.32)
+	sparks_at(hitp, Color(0.9, 0.85, 1.0), 10, 6.5, 0.22)
+	add_shake(0.35)
+	player_damage(m, float(s["mult"]), player.crit, hitp, opts)
+
+func sparks_at(p: Vector2, c: Color, n: int, sp: float, sz: float, tr: bool = false) -> void:
+	fx.sparks(p, c, n, sp, sz, tr)
+
+func _field_pulse(f: Dictionary) -> void:
+	var c: Vector2 = f["center"]
+	var rad: float = float(f["radius"])
+	var opts: Dictionary = f["opts"]
+	fx.glow(c, rad * 1.1, GameData.family_color("fire"), 0.5)
+	fx.ring(c, rad * 0.35, Color(1.0, 0.55, 0.18), 0.45, 0.28, 2.8)
+	for k in 4:
+		var a := randf() * TAU
+		var r := randf() * rad * 0.75
+		fx.pillar(c + Vector2(cos(a) * r, sin(a) * r * 0.7), 0.85, Color(1.0, 0.5, 0.14), 0.42, 4.0)
+	for m in monsters:
+		if is_instance_valid(m) and m.alive:
+			if m.pos.distance_to(c) <= rad + m.radius:
+				player_damage(m, float(f["mult"]), player.crit, c, opts)
+	add_shake(0.5)
+	Sfx.play("fire", -4.0, 0.8)
+
+## 핵심 데미지 처리 (플레이어 → 몬스터)
+func player_damage(m: Monster, mult: float, crit_chance: float, from_pos: Vector2, opts: Dictionary = {}) -> int:
+	if m == null or not is_instance_valid(m) or not m.alive:
+		return 0
+	var is_crit: bool = randf() < crit_chance
+	var base: float = player.atk * mult * (1.0 + player.in_buff_atk())
+	if str(opts.get("source", "")) == "skill":
+		base *= player.skill_mult
+		if float(opts.get("bonus_status", 0.0)) > 0.0 and m.has_status():
+			base *= 1.0 + float(opts["bonus_status"])
+	if bool(opts.get("ult", false)):
+		base *= player.ult_mult
+	base *= m.status_dmg_mult()
+	if is_crit:
+		base *= player.crit_mult
+	var dmg: float = maxf(1.0, base - m.defense * 0.75)
+	dmg *= randf_range(0.93, 1.07)
+	var final := int(round(dmg))
+	m.take_damage(float(final), is_crit, from_pos, 9.0 if m.is_boss else 14.0, 0.0)
+	var hit_pos := m.pos + Vector2(0.0, -m.height * 0.5)
+	if is_crit:
+		fx.popup(m.pos + Vector2(0, -m.height - 0.25), str(final) + "!", Color(1.0, 0.78, 0.22), 38, true)
+		fx.sparks(hit_pos, Color(1.0, 0.85, 0.4), 10, 6.5, 0.24, true)
+		add_shake(0.35)
+		Sfx.play("crit", -3.0, randf_range(0.94, 1.08))
+	else:
+		fx.popup(m.pos + Vector2(0, -m.height - 0.2), str(final), Color(1.0, 0.98, 0.92), 26, false)
+		fx.sparks(hit_pos, Color(1.0, 0.95, 0.85), 5, 4.5, 0.16, false)
+		Sfx.play("hit", -7.0, randf_range(0.9, 1.15))
+	if str(opts.get("status", "")) != "":
+		m.apply_status(str(opts["status"]), float(opts.get("status_t", 3.0)), player.atk * 0.45)
+	player.add_ult_gauge(2.5)
+	return final
+
+func player_dot(m: Monster, dps: float, color: Color, _label: String) -> void:
+	if m == null or not is_instance_valid(m) or not m.alive:
+		return
+	var dmg: float = maxf(1.0, dps * randf_range(0.9, 1.1))
+	m.take_damage(dmg, false, m.pos, 0.0, 0.0)
+	fx.popup(m.pos + Vector2(randf_range(-0.4, 0.4), -m.height - 0.1), str(int(round(dmg))), color, 20, false)
+
+func damage_player(dmg: float, _from_pos: Vector2) -> void:
+	if player.dead:
+		return
+	player.take_damage(dmg)
+	player.last_hurt_time = player.time_alive
+
+func apply_player_slow(t: float) -> void:
+	player.buff_def = player.buff_def
+	if player.invuln <= 0.0:
+		pass
+
+# ---------------- 보스 장판 (후판정) ----------------
+
+func spawn_telegraph(p: Vector2, radius: float, delay: float, dmg: float, _owner = null) -> void:
+	telegraphs.append({"pos": p, "radius": radius, "t": delay, "delay": delay, "dmg": dmg})
+	fx.telegraph(p, radius, Color(1.0, 0.18, 0.14), delay)
+	fx.popup(p + Vector2(0, -3.0), "!", Color(1.0, 0.35, 0.28), 44, true)
+
+func is_in_telegraph(p: Vector2, margin: float = 0.0) -> bool:
+	for tp in telegraphs:
+		if p.distance_to(tp["pos"]) <= float(tp["radius"]) + margin:
+			return true
+	return false
+
+func _resolve_telegraph(tp: Dictionary) -> void:
+	var c: Vector2 = tp["pos"]
+	var rad: float = float(tp["radius"])
+	var dmg: float = float(tp["dmg"])
+	fx.ring(c, rad, Color(1.0, 0.25, 0.15), 0.45, 0.4, 1.35)
+	fx.glow(c, rad * 1.15, Color(1.0, 0.3, 0.15), 0.45)
+	for k in 5:
+		var a := randf() * TAU
+		var r := randf() * rad * 0.8
+		fx.pillar(c + Vector2(cos(a) * r, sin(a) * r * 0.7), 0.9, Color(1.0, 0.35, 0.15), 0.45, 4.2)
+	fx.xmark(c, rad * 0.45, Color(1.0, 0.35, 0.25, 0.85), 0.45)
+	add_shake(1.0)
+	Sfx.play("slam", 0.0)
+	if player.dead:
+		return
+	var d: float = player.pos.distance_to(c)
+	if d <= rad + 0.15:
+		if player.is_invulnerable():
+			player.on_perfect_dodge()
+		else:
+			damage_player(dmg, c)
+	elif player.dodge_age < 1.0 and player.dodge_in_danger:
+		player.on_perfect_dodge()
+
+# ---------------- 몬스터 원거리 투사체 ----------------
+
+func spawn_enemy_projectile(from: Vector2, dir: Vector2, speed: float, dmg: float, color: Color) -> void:
+	var mi := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.0, 1.0)
+	mi.mesh = qm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_texture = Ui.texture("res://assets/img/glow.png")
+	mat.albedo_color = color
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.billboard_keep_scale = true
+	mi.material_override = mat
+	mi.scale = Vector3(1.4, 1.4, 1.0)
+	add_child(mi)
+	enemy_projectiles.append({"pos": from + dir * 0.8, "dir": dir.normalized(), "speed": speed, "dmg": dmg, "life": 2.6, "node": mi, "mat": mat, "color": color})
+	Sfx.play("fire", -8.0, 1.4)
+
+func _update_enemy_projectiles(delta: float) -> void:
+	var i := enemy_projectiles.size() - 1
+	while i >= 0:
+		var ep: Dictionary = enemy_projectiles[i]
+		ep["life"] -= delta
+		ep["pos"] += ep["dir"] * float(ep["speed"]) * delta
+		var node: MeshInstance3D = ep["node"]
+		node.position = Vector3(ep["pos"].x, 1.3, ep["pos"].y)
+		var hit := false
+		if not player.dead and ep["pos"].distance_to(player.pos) < 0.75:
+			hit = true
+			if player.is_invulnerable():
+				player.on_perfect_dodge()
+			else:
+				damage_player(float(ep["dmg"]), ep["pos"])
+		var pr: Rect2 = GameData.PLAY_RECT
+		var out_of: bool = ep["life"] <= 0.0 or ep["pos"].x < pr.position.x - 2.0 or ep["pos"].x > pr.end.x + 2.0 or ep["pos"].y < pr.position.y - 2.0 or ep["pos"].y > pr.end.y + 2.0
+		if hit or out_of:
+			node.queue_free()
+			enemy_projectiles.remove_at(i)
+		i -= 1
+
+func _clear_enemy_projectiles() -> void:
+	for ep in enemy_projectiles:
+		if is_instance_valid(ep["node"]):
+			ep["node"].queue_free()
+	enemy_projectiles.clear()
+
+# =====================================================================
+#  자동사냥
+# =====================================================================
+
+func _auto_hunt(delta: float) -> void:
+	player.auto_move = Vector2.ZERO
+	if player.dead:
+		return
+	if player.hp < player.max_hp * 0.4 and player.hp_pot > 0:
+		player.use_hp_potion()
+	if player.mp < player.max_mp * 0.22 and player.mp_pot > 0:
+		player.use_mp_potion()
+	# 자동 회피: 위험 장판이 임박하면 안개보로 회피한다
+	if player.dodge_cd <= 0.0 and player.dodge_t <= 0.0:
+		for tp in telegraphs:
+			if float(tp["t"]) <= 0.24 and float(tp["t"]) > 0.0:
+				if player.pos.distance_to(tp["pos"]) <= float(tp["radius"]) + 0.35:
+					var away: Vector2 = (player.pos - tp["pos"])
+					if away.length() < 0.05:
+						away = Vector2(randf_range(-1, 1), randf_range(-1, 1))
+					player.try_dodge(away.normalized())
+					break
+	if dash_t > 0.0:
+		return
+
+	# 상자 길잡이: 상자로 자동 이동
+	if guide_chest != Vector2.INF:
+		var dc: Vector2 = guide_chest - player.pos
+		if dc.length() < 1.1:
+			player.auto_move = Vector2.ZERO
+		else:
+			player.auto_move = dc.normalized()
+			if absf(dc.x) > 0.1:
+				player.facing = 1 if dc.x > 0.0 else -1
+		return
+
+	auto_think -= delta
+	if auto_think <= 0.0:
+		auto_think = 0.12
+		auto_target = _pick_auto_target()
+		_set_target(auto_target)
+
+	var t: Monster = auto_target
+	if t != null and (not is_instance_valid(t) or not t.alive):
+		t = null
+		auto_target = null
+		_set_target(null)
+
+	if t == null:
+		auto_roam_t -= delta
+		if auto_roam_t <= 0.0 or auto_roam_target == Vector2.ZERO:
+			auto_roam_t = 2.0
+			auto_roam_target = _pick_roam_point()
+		var dr: Vector2 = auto_roam_target - player.pos
+		if dr.length() > 0.5:
+			player.auto_move = dr.normalized() * 0.9
+		# 길잡이 중 목표가 다른 구역이면 AUTP 유지한 채 대기
+		_try_auto_ult(null, 0.0, Vector2.RIGHT)
+		return
+
+	var tp2: Vector2 = t.pos
+	var d2: Vector2 = tp2 - player.pos
+	var dist: float = d2.length()
+	var dirn: Vector2 = d2 / maxf(dist, 0.001)
+	player.aim = dirn
+	if absf(dirn.x) > 0.1:
+		player.facing = 1 if dirn.x > 0.0 else -1
+
+	_auto_use_skills(t, dist, dirn)
+	_try_auto_ult(t, dist, dirn)
+
+	var reach: float = BASE_ATTACK_RANGE - 0.55
+	if dist > reach:
+		player.auto_move = dirn
+		auto_stuck_t += delta
+		if auto_stuck_t > 1.2:
+			if player.pos.distance_to(auto_last_pos) < 0.3:
+				player.auto_move = Vector2(-dirn.y, dirn.x) * 0.9
+				auto_roam_t = 0.0
+				auto_last_pos = player.pos
+			auto_stuck_t = 0.0
+	else:
+		player.auto_move = Vector2.ZERO
+		if player.atk_cd <= 0.0:
+			do_basic_attack(dirn)
+
+func _pick_auto_target() -> Monster:
+	var best: Monster = null
+	var best_score := 1e9
+	var ppos: Vector2 = player.pos
+	var want: String = quest_guide_kind
+	var filter_kind: bool = want != "" and want != "*" and want != "boss"
+	if want == "boss" and boss != null and is_instance_valid(boss) and boss.alive:
+		return boss
+	for m in monsters:
+		if not is_instance_valid(m) or not m.alive:
+			continue
+		if filter_kind and m.kind != want:
+			continue
+		if want == "boss" and not m.is_boss:
+			continue
+		var d: float = m.pos.distance_to(ppos)
+		var score: float = d
+		if m.is_boss:
+			score *= 0.6
+		if score < best_score:
+			best_score = score
+			best = m
+	return best
+
+func _pick_roam_point() -> Vector2:
+	if quest_guide_kind != "":
+		var gc: Vector2 = _guide_roam_center()
+		if gc != Vector2.INF:
+			return gc + Vector2(randf_range(-1.2, 1.2), randf_range(-0.8, 0.8))
+	var zd: Dictionary = GameData.ZONES[zone_id]
+	var zones: Array = zd["spawns"]
+	if zones.size() > 0 and randf() < 0.85:
+		var z: Dictionary = zones[randi() % zones.size()]
+		var c: Vector2 = z["center"]
+		return c + Vector2(randf_range(-1.0, 1.0), randf_range(-0.7, 0.7))
+	var r: Rect2 = GameData.PLAY_RECT
+	return Vector2(randf_range(r.position.x + 2.0, r.end.x - 2.0), randf_range(r.position.y + 2.0, r.end.y - 2.0))
+
+func _guide_roam_center() -> Vector2:
+	var want: String = quest_guide_kind
+	if want == "boss":
+		if GameData.ZONES[zone_id].has("boss_pos"):
+			return GameData.ZONES[zone_id]["boss_pos"]
+		return Vector2(0.0, -4.0)
+	var zd: Dictionary = GameData.ZONES[zone_id]
+	var best := Vector2.INF
+	var bd := 1e9
+	for z in zd["spawns"]:
+		if want == "*" or str(z["kind"]) == want:
+			var c: Vector2 = z["center"]
+			var d: float = c.distance_to(player.pos)
+			if d < bd:
+				bd = d
+				best = c
+	return best
+
+func _auto_use_skills(t: Monster, dist: float, dirn: Vector2) -> void:
+	for i in GameData.DECK_SIZE:
+		if player.skill_cd[i] > 0.0:
+			continue
+		var sid := str(player.deck[i])
+		if sid == "" or not GameData.SKILLS.has(sid):
+			continue
+		var s: Dictionary = GameData.SKILLS[sid]
+		if player.mp < float(s["mp"]):
+			continue
+		var ok := false
+		match str(s["kind"]):
+			"heal":
+				ok = player.hp < player.max_hp * 0.6
+			"shield":
+				ok = player.hp < player.max_hp * 0.85 and player.shield_hp <= 0.0
+			"purify":
+				ok = dist < float(s["radius"]) + 0.4 or player.hp < player.max_hp * 0.8
+			"melee_multi":
+				ok = dist < float(s["range"]) + 0.7
+			"aoe_self":
+				ok = dist < float(s["radius"]) * 0.9
+			"dash":
+				ok = dist > 1.8 and dist < float(s["range"]) + 0.8
+			"storm":
+				ok = dist < float(s["radius"])
+			"proj_aoe", "chain_strike", "bind", "curse_aoe":
+				ok = dist < float(s["range"]) * 0.92 and dist > 0.9
+			"field":
+				ok = dist < float(s["radius"]) + 0.8
+		if ok:
+			if cast_skill(i, dirn):
+				pass
+
+func _try_auto_ult(t: Monster, dist: float, dirn: Vector2) -> void:
+	var fam: String = player.active_ult_family()
+	if fam == "" or player.ult_gauge < 100.0 or player.dead:
+		return
+	var u: Dictionary = GameData.ULTIMATES[fam]
+	var ok := false
+	match fam:
+		"fire":
+			ok = t == null or dist < float(u["radius"]) - 0.8 or _monsters_in_radius(player.pos, float(u["radius"])).size() >= 2
+		"wind":
+			ok = t != null and dist < float(u["radius"]) - 0.5
+		"curse":
+			ok = t != null and dist < float(u["range"]) - 1.0
+		"guard":
+			ok = t != null and dist < float(u["radius"]) - 0.5 or player.hp < player.max_hp * 0.5
+	if ok:
+		cast_ult(dirn)
+
+# =====================================================================
+#  각성비기 (궁극기)
+# =====================================================================
+
+func cast_ult(dir: Vector2 = Vector2.ZERO) -> bool:
+	if player.dead:
+		return false
+	var fam: String = player.active_ult_family()
+	if fam == "":
+		if hud != null:
+			hud.toast("각성비기가 열리지 않았습니다 — 같은 계열 스킬 3개를 장착하세요", Ui.GOLD)
+			Sfx.play("click", -6.0)
+			hud.ult_pulse = 1.0
+		return false
+	if player.ult_gauge < 100.0:
+		if hud != null:
+			hud.toast("각성비기 게이지가 부족합니다 (%d%%)" % int(player.ult_gauge))
+			Sfx.play("click", -8.0)
+		return false
+	player.ult_gauge = 0.0
+	var u: Dictionary = GameData.ULTIMATES[fam]
+	var col: Color = u["color"]
+	var origin: Vector2 = player.pos
+	player.attack_anim = 0.4
+	if hud != null:
+		hud.flash_screen(Color(col.r, col.g, col.b, 0.45), 0.35)
+		hud.banner(str(u["name"]), "각성비기 · %s 계열" % str(GameData.FAMILIES[fam]["name"]), col)
+		Sfx.play("ult", 0.0)
+	add_shake(1.1)
+	fx.ring(origin, 1.2, col, 0.6, 0.45, 7.0)
+	fx.glow(origin, 5.0, col, 0.6)
+	var opts := {"fam": fam, "source": "skill", "ult": true, "status": str(u.get("status", "")), "status_t": float(u.get("status_t", 0.0)), "bonus_status": float(u.get("bonus_status", 0.0))}
+	match fam:
+		"fire":
+			_slash_ring(origin, float(u["radius"]), col.lightened(0.2), 0.5)
+			for k in 6:
+				var a := TAU * float(k) / 6.0
+				fx.pillar(origin + Vector2(cos(a), sin(a) * 0.75) * 3.2, 1.5, Color(1.0, 0.5, 0.16), 0.6, 5.5)
+			fx.pillar(origin, 2.2, Color(1.0, 0.62, 0.2), 0.8, 7.5)
+			for m in _monsters_in_radius(origin, float(u["radius"])):
+				player_damage(m, float(u["mult"]), player.crit, origin, opts)
+		"wind":
+			for h in int(u["hits"]):
+				_later(0.03 + h * 0.1, self, "_ult_wind_pulse", [h, u, opts])
+		"curse":
+			var targets: Array = _nearest_monsters(origin, int(u["count"]), float(u["range"]))
+			for ti in targets.size():
+				_later(0.08 + ti * 0.12, self, "_ult_curse_hit", [targets[ti], u, opts])
+			if targets.size() == 0:
+				fx.pillar(origin, 1.4, col, 0.6, 6.0)
+		"guard":
+			player.heal_amount(player.max_hp * float(u["heal_pct"]) * player.heal_mult)
+			player.shield_hp = maxf(player.shield_hp, player.max_hp * float(u["shield_pct"]))
+			player.shield_t = 10.0
+			player.buff_atk = float(u["buff"])
+			player.buff_t = float(u["buff_t"])
+			player.buff_def = 10.0
+			fx.ring(origin, float(u["radius"]), col, 0.7, 0.4, 2.0)
+			fx.glow(origin, float(u["radius"]) * 1.2, col, 0.7)
+			fx.popup(origin, "금강결계!", col, 36, true)
+			for m in _monsters_in_radius(origin, float(u["radius"])):
+				player_damage(m, float(u["mult"]), player.crit, origin, opts)
+	_quest_on_ult()
+	player.add_ult_gauge(0.0)
+	return true
+
+func _monsters_in_radius(c: Vector2, rad: float) -> Array:
+	var out: Array = []
+	for m in monsters:
+		if is_instance_valid(m) and m.alive and m.pos.distance_to(c) <= rad + m.radius:
+			out.append(m)
+	return out
+
+func _ult_wind_pulse(h: int, u: Dictionary, opts: Dictionary) -> void:
+	if not is_instance_valid(self):
+		return
+	var c: Vector2 = player.pos
+	var rad: float = float(u["radius"])
+	for k in 3:
+		var a := randf() * TAU
+		fx.slash(c + Vector2(cos(a), sin(a)) * randf_range(1.0, rad * 0.7), a + PI * 0.5, rad * 0.62, 150.0, Color(0.5, 1.0, 0.72), 0.24, 20.0, 70.0)
+	fx.ring(c, rad * 0.35, Color(0.45, 0.95, 0.65), 0.26, 0.3, 2.7)
+	add_shake(0.3)
+	Sfx.play("whirl", -3.0, 1.0 + h * 0.05)
+	for m in _monsters_in_radius(c, rad):
+		player_damage(m, float(u["mult"]), player.crit, c, opts)
+
+func _ult_curse_hit(m, u: Dictionary, opts: Dictionary) -> void:
+	if m == null or not is_instance_valid(m) or not m.alive:
+		return
+	fx.lightning(m.pos + Vector2(randf_range(-1.0, 1.0), 0), m.pos, Color(0.78, 0.55, 1.0), 0.35)
+	fx.pillar(m.pos, 1.0, Color(0.72, 0.5, 1.0), 0.4, 6.5)
+	add_shake(0.45)
+	player_damage(m, float(u["mult"]), player.crit, m.pos, opts)
+
+# =====================================================================
+#  처치 / 드랍 / 도감
+# =====================================================================
+
+func on_monster_killed(m: Monster) -> void:
+	var pos: Vector2 = m.pos
+	if target_monster == m:
+		_set_target(null)
+	_quest_on_kill(m)
+	_codex_on_kill(m)
+	var cx: Vector2 = pos + Vector2(0, 0.0)
+	Sfx.play("death", -3.0, 1.0 if not m.is_boss else 0.6)
+	fx.sparks(cx, Color(1.0, 0.75, 0.4), 12 if not m.is_boss else 30, 6.0 if not m.is_boss else 11.0, 0.24, true)
+	fx.glow(cx, m.height * 0.55, Color(1.0, 0.6, 0.3), 0.35)
+	if m.is_boss:
+		player.boss_kills += 1
+		boss_alive = false
+		boss = null
+		boss_cd = 26.0
+		add_shake(1.5)
+		fx.ring(cx, 2.2, Color(1.0, 0.5, 0.3), 0.8, 0.4, 3.0)
+		fx.pillar(cx, 1.8, Color(1.0, 0.65, 0.25), 0.8, 8.0)
+		fx.popup(pos + Vector2(0, -m.height - 0.5), "적혈 도깨비왕 처치!", Color(1.0, 0.8, 0.3), 38, true)
+		if hud != null:
+			hud.toast("적혈 도깨비왕 처치! 보스 전리품이 쏟아집니다!", Ui.GOLD)
+			hud.flash_screen(Color(1.0, 0.85, 0.5, 0.5), 0.35)
+	else:
+		player.kills += 1
+
+	player.gain_exp(m.exp_val)
+	fx.popup(pos + Vector2(0, -m.height - 0.55), "EXP +%d" % int(m.exp_val), Color(0.62, 0.86, 1.0), 19)
+
+	var total_gold: int = randi_range(m.gold_min, m.gold_max)
+	if m.is_boss:
+		for k in 5:
+			_spawn_loot("gold", pos, int(total_gold / 5), {})
+	else:
+		var piles: int = 1 if total_gold < 14 else 2
+		for k in piles:
+			_spawn_loot("gold", pos, maxi(1, int(total_gold / piles)), {})
+
+	if m.is_boss:
+		_spawn_loot("hp", pos, 2, {})
+		_spawn_loot("mp", pos, 2, {})
+		for k in 3:
+			_spawn_loot("gear", pos, 0, GameData.roll_gear(player.level + 1, 0.35))
+		_spawn_loot("talisman", pos, 0, GameData.make_talisman(GameData.TAL_SET_ORDER[randi() % GameData.TAL_SET_ORDER.size()], 2 + (1 if randf() < 0.4 else 0), player.level + 2))
+		var ensured: Dictionary = GameData.make_gear(GameData.GEAR_SLOTS[randi() % 2], 2 + (1 if randf() < 0.35 else 0), player.level + 2)
+		_spawn_loot("gear", pos, 0, ensured)
+	else:
+		if randf() < 0.20:
+			_spawn_loot("hp", pos, 1, {})
+		if randf() < 0.14:
+			_spawn_loot("mp", pos, 1, {})
+		if randf() < 0.30:
+			_spawn_loot("gear", pos, 0, GameData.roll_gear(player.level, 0.0))
+		if randf() < (0.22 if m.is_elite else 0.08):
+			_spawn_loot("talisman", pos, 0, GameData.roll_talisman(player.level, 0.1))
+
+func _spawn_loot(kind: String, pos: Vector2, amount: int, item: Dictionary) -> void:
+	var l := Loot.new()
+	add_child(l)
+	l.setup(self, kind, pos + Vector2(randf_range(-0.4, 0.4), randf_range(-0.3, 0.3)), amount, item)
+	loots.append(l)
+
+func pickup_loot(l: Loot) -> void:
+	loots.erase(l)
+	match l.kind:
+		"gold":
+			player.gold += l.amount
+			Sfx.play("coin", -6.0, randf_range(0.95, 1.1))
+		"hp":
+			player.hp_pot += l.amount
+			Sfx.play("potion", -5.0)
+			if hud != null:
+				hud.toast("체력 물약 +%d" % l.amount)
+		"mp":
+			player.mp_pot += l.amount
+			Sfx.play("potion", -5.0, 1.1)
+			if hud != null:
+				hud.toast("마나 물약 +%d" % l.amount)
+		"gear":
+			give_gear(l.item)
+		"talisman":
+			give_talisman(l.item)
+
+func give_gear(item: Dictionary) -> void:
+	if player.gear_inv.size() >= 40:
+		player.gold += int(item.get("price", 10))
+		if hud != null:
+			hud.toast("가방이 가득 차 [%s] %s 자동 판매 (+%s G)" % [GameData.RARITY_NAMES[int(item["rarity"])], item["name"], Ui.fmt(int(item.get("price", 10)))])
+		Sfx.play("coin", -4.0)
+		return
+	player.gear_inv.append(item)
+	var better: bool = _gear_is_upgrade(item)
+	if hud != null:
+		var txt: String = "획득: [%s] %s" % [GameData.RARITY_NAMES[int(item["rarity"])], item["name"]]
+		if better:
+			txt += "  ▲전투력 상승!"
+			hud.bag_pulse = 1.0
+		hud.toast(txt, GameData.RARITY_COLORS[int(item["rarity"])])
+	Sfx.play("click", -5.0, 1.3)
+
+func give_talisman(item: Dictionary) -> void:
+	if player.talismans.size() >= 40:
+		player.gold += int(item.get("price", 10))
+		if hud != null:
+			hud.toast("부적 주머니가 가득 차 %s 자동 판매 (+%s G)" % [item["name"], Ui.fmt(int(item.get("price", 10)))])
+		Sfx.play("coin", -4.0)
+		return
+	player.talismans.append(item)
+	if hud != null:
+		hud.toast("부적 획득: %s" % item["name"], GameData.RARITY_COLORS[int(item["rarity"])])
+		hud.bag_pulse = 1.0
+	Sfx.play("talisman", -3.0, 1.2)
+
+func _gear_is_upgrade(item: Dictionary) -> bool:
+	var slot: String = item["slot"]
+	var cur = player.equipped.get(slot, null)
+	var cur_p: float = GameData.gear_power(cur) if cur != null else 0.0
+	return GameData.gear_power(item) > cur_p
+
+func unlock_skill(id: String, silent: bool = false) -> bool:
+	if not GameData.SKILLS.has(id) or player.unlocked.has(id):
+		return false
+	player.unlocked.append(id)
+	if hud != null and not silent:
+		hud.toast("새 도술 습득! [%s] — 메뉴에서 스킬 덱에 장착하세요" % GameData.SKILLS[id]["name"], Ui.GOLD)
+		hud.bag_pulse = 1.0
+	Sfx.play("levelup", -8.0, 1.3)
+	return true
+
+func give_codex_shard(kind: String = "") -> String:
+	if kind == "" or not GameData.CODEX_ORDER.has(kind):
+		var pool: Array = []
+		for k in GameData.CODEX_ORDER:
+			if int(player.codex.get(k, 0)) < GameData.CODEX_MAX:
+				pool.append(k)
+		if pool.is_empty():
+			return ""
+		kind = pool[randi() % pool.size()]
+	if int(player.codex.get(kind, 0)) >= GameData.CODEX_MAX:
+		return ""
+	player.codex[kind] = int(player.codex.get(kind, 0)) + 1
+	player.recalc()
+	if hud != null:
+		hud.toast("화첩 조각 획득: [%s] %d/%d — 영구 능력치 상승!" % [GameData.MONSTERS[kind]["name"], int(player.codex[kind]), GameData.CODEX_MAX], Ui.GOLD)
+	_quest_sync_codex()
+	return kind
+
+func _codex_on_kill(m: Monster) -> void:
+	var k: String = m.kind
+	if not GameData.CODEX_ORDER.has(k):
+		return
+	player.codex_kills[k] = int(player.codex_kills.get(k, 0)) + 1
+	var kills: int = int(player.codex_kills[k])
+	var want := 0
+	if k == "boss":
+		want = mini(GameData.CODEX_MAX, kills)
+	else:
+		for thr in [1, 3, 6]:
+			if kills >= thr:
+				want += 1
+	var cur: int = int(player.codex.get(k, 0))
+	if want > cur:
+		player.codex[k] = want
+		player.recalc()
+		if hud != null:
+			hud.toast("화첩 등록: [%s] %d/%d — 영구 능력치 상승!" % [GameData.MONSTERS[k]["name"], want, GameData.CODEX_MAX], Ui.GOLD)
+		fx.ring(m.pos, 1.6, Color(1.0, 0.85, 0.45), 0.6, 0.2, 2.2)
+		_quest_sync_codex()
+
+# ---------------- 장비 / 부적 장착 ----------------
+
+func equip_gear_from_inv(index: int) -> bool:
+	if index < 0 or index >= player.gear_inv.size():
+		return false
+	var it: Dictionary = player.gear_inv[index]
+	var slot: String = str(it["slot"])
+	var old = player.equipped.get(slot, null)
+	player.equipped[slot] = it
+	player.gear_inv.remove_at(index)
+	if old != null:
+		player.gear_inv.append(old)
+	player.recalc()
+	Sfx.play("click", -2.0, 1.1)
+	if hud != null:
+		hud.toast("[%s] %s 장착!" % [GameData.RARITY_NAMES[int(it["rarity"])], it["name"]], GameData.RARITY_COLORS[int(it["rarity"])])
+	save_game()
+	return true
+
+func unequip_gear(slot: String) -> void:
+	var old = player.equipped.get(slot, null)
+	if old == null:
+		return
+	if player.gear_inv.size() >= 40:
+		if hud != null:
+			hud.toast("가방이 가득 차 해제할 수 없습니다")
+		return
+	player.equipped[slot] = null
+	player.gear_inv.append(old)
+	player.recalc()
+	Sfx.play("click", -2.0, 0.9)
+	save_game()
+
+func equip_talisman_from_inv(index: int, slot: int = -1) -> bool:
+	if index < 0 or index >= player.talismans.size():
+		return false
+	if slot < 0:
+		for i in GameData.TAL_SLOTS:
+			if player.tal_eq[i] == null:
+				slot = i
+				break
+	if slot < 0:
+		slot = 0
+	var it: Dictionary = player.talismans[index]
+	var old = player.tal_eq[slot]
+	player.tal_eq[slot] = it
+	player.talismans.remove_at(index)
+	if old != null:
+		player.talismans.append(old)
+	player.recalc()
+	Sfx.play("talisman", -3.0, 1.15)
+	if hud != null:
+		hud.toast("부적 장착: %s (%d번 슬롯)" % [it["name"], slot + 1], GameData.TAL_SETS[str(it["set"])]["color"])
+	save_game()
+	return true
+
+func unequip_talisman(i: int) -> void:
+	if i < 0 or i >= GameData.TAL_SLOTS:
+		return
+	var old = player.tal_eq[i]
+	if old == null:
+		return
+	if player.talismans.size() >= 40:
+		if hud != null:
+			hud.toast("부적 주머니가 가득 차 해제할 수 없습니다")
+		return
+	player.tal_eq[i] = null
+	player.talismans.append(old)
+	player.recalc()
+	Sfx.play("click", -2.0, 0.9)
+	save_game()
+
+## 최적 장착: 부위별 최고 전투력 장비 + 세트를 고려한 최고 점수 부적 5장을 한 번에 장착
+func optimize_equip() -> int:
+	var n := 0
+	for slot in GameData.GEAR_SLOTS:
+		var cur = player.equipped.get(slot, null)
+		var best_p: float = GameData.gear_power(cur)
+		var best_i := -1
+		for i in player.gear_inv.size():
+			var it: Dictionary = player.gear_inv[i]
+			if str(it["slot"]) != slot:
+				continue
+			if GameData.gear_power(it) > best_p + 0.5:
+				best_p = GameData.gear_power(it)
+				best_i = i
+		if best_i >= 0:
+			equip_gear_from_inv(best_i)
+			n += 1
+	# 부적: 현재 장착 수를 세트 카운트로 두고, 후보 중 세트 완성 보너스가 큰 순서로 교체
+	var changed := true
+	var guard := 0
+	while changed and guard < 12:
+		changed = false
+		guard += 1
+		var counts := {}
+		for i in GameData.TAL_SLOTS:
+			if player.tal_eq[i] != null:
+				var sid: String = str(player.tal_eq[i]["set"])
+				counts[sid] = int(counts.get(sid, 0)) + 1
+		var worst_i := 0
+		var worst_v := 1e9
+		for i in GameData.TAL_SLOTS:
+			var v: float = GameData.talisman_power(player.tal_eq[i])
+			if v < worst_v:
+				worst_v = v
+				worst_i = i
+		var best_c := -1
+		var best_v := worst_v + 0.5
+		var best_bonus := 0.0
+		for i in player.talismans.size():
+			var it2: Dictionary = player.talismans[i]
+			var sid2: String = str(it2["set"])
+			var c_now: int = int(counts.get(sid2, 0))
+			var bonus := 0.0
+			if c_now == 1:
+				bonus += 60.0
+			if c_now == 2:
+				bonus += 140.0
+			var v2: float = GameData.talisman_power(it2) + bonus
+			if v2 > best_v or (v2 > best_v - 0.5 and bonus > best_bonus):
+				best_v = v2
+				best_c = i
+				best_bonus = bonus
+		if best_c >= 0:
+			var old_eq = player.tal_eq[worst_i]
+			player.tal_eq[worst_i] = player.talismans[best_c]
+			player.talismans.remove_at(best_c)
+			if old_eq != null:
+				player.talismans.append(old_eq)
+			changed = true
+			n += 1
+	player.recalc()
+	Sfx.play("click", -2.0, 1.15)
+	if hud != null:
+		if n > 0:
+			hud.toast("최적 장착 완료 — %d개 슬롯을 더 강한 장비/부적으로 교체했습니다" % n, Ui.GOLD)
+		else:
+			hud.toast("이미 최고 전투력 장비·부적을 장착 중입니다")
+	save_game()
+	return n
+
+func sell_all_extra() -> int:
+	var total := 0
+	for it in player.gear_inv:
+		total += int(it.get("price", 0))
+	for it in player.talismans:
+		total += int(it.get("price", 0))
+	player.gear_inv.clear()
+	player.talismans.clear()
+	player.gold += total
+	if total > 0:
+		Sfx.play("coin", 0.0)
+		if hud != null:
+			hud.toast("미장착 장비·부적을 모두 판매했습니다 (+%s G)" % Ui.fmt(total), Ui.GOLD)
+	else:
+		if hud != null:
+			hud.toast("판매할 장비·부적이 없습니다")
+	save_game()
+	return total
+
+func on_level_up(_ups: int) -> void:
+	var pos: Vector2 = player.pos
+	fx.ring(pos, 1.4, Ui.GOLD, 0.8, 0.22, 2.8)
+	fx.glow(pos, 2.6, Color(1.0, 0.85, 0.4), 0.7)
+	fx.pillar(pos, 1.0, Color(1.0, 0.85, 0.45), 0.6, 5.0)
+	fx.popup(pos + Vector2(0, -4.2), "LEVEL UP!  Lv.%d" % player.level, Ui.GOLD, 40, true)
+	Sfx.play("levelup", 0.0)
+	add_shake(0.5)
+	if hud != null:
+		hud.toast("레벨 업! Lv.%d — 스탯 상승 및 체력·마나 완전 회복" % player.level, Ui.GOLD)
+		hud.flash_screen(Color(1.0, 0.9, 0.5, 0.35), 0.3)
+
+func on_player_died() -> void:
+	Sfx.play("death", 0.0, 0.7)
+	add_shake(1.0)
+	if hud != null:
+		hud.toast("쓰러졌습니다... 잠시 후 구역 입구에서 다시 일어납니다")
+		hud.damage_vignette()
+
+# =====================================================================
+#  보물상자 / 포탈 / NPC
+# =====================================================================
+
+func open_chest(idx: int) -> bool:
+	var target: Dictionary = {}
+	for c in chests:
+		if int(c["idx"]) == idx:
+			target = c
+			break
+	if target.is_empty() or target["opened"]:
+		return false
+	target["opened"] = true
+	chests_state[zone_id][idx] = 1
+	target["sprite"].modulate = Color(0.45, 0.45, 0.5, 0.55)
+	var cp: Vector2 = target["pos"]
+	fx.ring(cp, 0.8, Color(1.0, 0.86, 0.45), 0.6, 0.24, 2.6)
+	fx.glow(cp, 2.6, Color(1.0, 0.82, 0.4), 0.6)
+	fx.pillar(cp, 0.7, Color(1.0, 0.85, 0.45), 0.55, 4.0)
+	fx.sparks(cp, Color(1.0, 0.88, 0.5), 18, 5.5, 0.24, true)
+	fx.popup(cp + Vector2(0, -2.4), "보물상자 발견!", Color(1.0, 0.86, 0.45), 30, true)
+	Sfx.play("chest", 0.0)
+	add_shake(0.35)
+	var reward: Dictionary = target["reward"]
+	var parts: Array = []
+	if int(reward.get("gold", 0)) > 0:
+		player.gold += int(reward["gold"])
+		parts.append("+%s G" % Ui.fmt(int(reward["gold"])))
+	if int(reward.get("hp_pot", 0)) > 0:
+		player.hp_pot += int(reward["hp_pot"])
+		parts.append("체력 물약 %d개" % int(reward["hp_pot"]))
+	if int(reward.get("mp_pot", 0)) > 0:
+		player.mp_pot += int(reward["mp_pot"])
+		parts.append("마나 물약 %d개" % int(reward["mp_pot"]))
+	if reward.has("skill"):
+		var sk := str(reward["skill"])
+		if unlock_skill(sk, true):
+			parts.append("새 도술 [%s]" % GameData.skill_name(sk))
+		else:
+			player.gold += 80
+			parts.append("+80 G")
+	if reward.has("outfit"):
+		var of := str(reward["outfit"])
+		if not player.outfits_owned.has(of):
+			player.outfits_owned.append(of)
+			player.outfit = of
+			player.recalc()
+		parts.append("외형 [%s]" % GameData.OUTFITS[of]["name"])
+	if reward.has("mount"):
+		var mt := str(reward["mount"])
+		if not player.mounts_owned.has(mt):
+			player.mounts_owned.append(mt)
+			player.mount = mt
+			player.recalc()
+		parts.append("탈것 [%s]" % GameData.MOUNTS[mt]["name"])
+	if reward.has("talisman"):
+		var tal: Dictionary = GameData.make_talisman(str(reward["talisman"]), 2, maxi(player.level, 4))
+		give_talisman(tal)
+		parts.append("부적 [%s]" % tal["name"])
+	if int(reward.get("codex", 0)) > 0:
+		for k in int(reward["codex"]):
+			var got_k: String = give_codex_shard("")
+			if got_k != "":
+				parts.append("화첩 조각 [%s]" % GameData.MONSTERS[got_k]["name"])
+	if hud != null:
+		hud.toast("보물상자 개봉!  " + " · ".join(parts), Ui.GOLD)
+		hud.bag_pulse = 1.0
+	if guide_chest != Vector2.INF and cp.distance_to(guide_chest) < 0.5:
+		guide_chest = Vector2.INF
+		quest_guide_kind = ""
+		if quest_auto_tap:
+			quest_auto_tap = false
+			auto_hunt = false
+			player.auto_move = Vector2.ZERO
+	_quest_on_chest()
+	save_game()
+	return true
+
+func near_context() -> Dictionary:
+	if player.dead:
+		return {}
+	if portal_pos != Vector2.ZERO and player.pos.distance_to(portal_pos) < 1.9:
+		return {"kind": "portal", "text": "포탈 이동 → %s" % str(GameData.ZONES[portal_to]["name"]), "zone": portal_to}
+	for n in npcs:
+		if player.pos.distance_to(n["pos"]) < 2.3:
+			if n["id"] == "merchant":
+				return {"kind": "merchant", "text": "행상 도령 — 상점 열기", "npc": n["id"]}
+			return {"kind": "elder", "text": "촌장 달구와 이야기", "npc": n["id"]}
+	return {}
+
+func context_tapped() -> void:
+	var ctx: Dictionary = near_context()
+	if ctx.is_empty():
+		return
+	match ctx["kind"]:
+		"portal":
+			travel_to_zone(str(ctx["zone"]))
+		"merchant":
+			Sfx.play("click", -3.0)
+			if game != null:
+				game.open_shop()
+		"elder":
+			Sfx.play("click", -3.0)
+			if hud != null:
+				var lines: Array = [
+					"촌장 달구: \"여명의 도사여, 같은 계열 도술 3개를 모으면 각성비기가 깨어난다네.\"",
+					"촌장 달구: \"보스의 붉은 장판이 보이면 안개보를 써서 무적 회피를 노리게!\"",
+					"촌장 달구: \"구석진 곳의 숨은 보물상자에는 새 도술과 외형이 들어 있지.\"",
+					"촌장 달구: \"요괴 도감(화첩)을 채울수록 영구히 강해진다네.\"",
+				]
+				hud.toast(lines[randi() % lines.size()], Ui.GOLD)
+
+# =====================================================================
+#  가이드 퀘스트
+# =====================================================================
+
+func quest_def() -> Dictionary:
+	return GameData.QUESTS[clampi(quest_idx, 0, GameData.QUESTS.size() - 1)]
+
+func quest_is_done() -> bool:
+	return quest_prog >= int(quest_def()["need"])
+
+func _quest_completed_notify() -> void:
+	var q: Dictionary = quest_def()
+	if hud != null:
+		hud.toast("퀘스트 목표 달성! [%s] — 퀘스트 패널을 탭해 보상을 받으세요" % q["title"], Ui.GOLD)
+		hud.quest_done_pulse = 1.0
+	Sfx.play("click", -2.0, 1.4)
+
+func _quest_sync_codex() -> void:
+	var q: Dictionary = quest_def()
+	if q["type"] == "codex" and not quest_is_done():
+		quest_prog = mini(int(q["need"]), GameData.codex_total_shards(player.codex))
+		if quest_is_done():
+			_quest_completed_notify()
+
+func _quest_on_kill(m: Monster) -> void:
+	var q: Dictionary = quest_def()
+	if q["type"] != "kill" or quest_is_done():
+		return
+	var tgt: String = str(q["target"])
+	if tgt != "*" and tgt != m.kind:
+		return
+	quest_prog = mini(int(q["need"]), quest_prog + 1)
+	if quest_is_done():
+		_quest_completed_notify()
+
+func _quest_on_chest() -> void:
+	var q: Dictionary = quest_def()
+	if q["type"] == "chest" and not quest_is_done():
+		quest_prog = mini(int(q["need"]), quest_prog + 1)
+		if quest_is_done():
+			_quest_completed_notify()
+	elif q["type"] == "codex":
+		_quest_sync_codex()
+
+func _quest_on_ult() -> void:
+	var q: Dictionary = quest_def()
+	if q["type"] == "ult" and not quest_is_done():
+		quest_prog = mini(int(q["need"]), quest_prog + 1)
+		if quest_is_done():
+			_quest_completed_notify()
+
+func claim_quest_reward() -> bool:
+	if not quest_is_done():
+		return false
+	var q: Dictionary = quest_def()
+	var lvl_now: int = player.level
+	var parts: Array = []
+	var gold_amt: int = int(q.get("gold", 0))
+	if gold_amt > 0:
+		player.gold += gold_amt
+		parts.append("%s G" % Ui.fmt(gold_amt))
+	if int(q.get("hp_pot", 0)) > 0:
+		player.hp_pot += int(q["hp_pot"])
+		parts.append("체력 물약 %d개" % int(q["hp_pot"]))
+	if int(q.get("mp_pot", 0)) > 0:
+		player.mp_pot += int(q["mp_pot"])
+		parts.append("마나 물약 %d개" % int(q["mp_pot"]))
+	for it_def in q.get("items", []):
+		var ilvl: int = maxi(int(it_def.get("ilvl", 1)), lvl_now)
+		var item: Dictionary = GameData.make_gear(str(it_def["slot"]), int(it_def["rarity"]), ilvl)
+		give_gear(item)
+		parts.append("[%s] %s" % [GameData.RARITY_NAMES[int(item["rarity"])], item["name"]])
+		if hud != null:
+			hud.bag_pulse = 1.0
+	if q.has("talisman"):
+		var tal: Dictionary = GameData.make_talisman(str(q["talisman"]), 1, lvl_now + 1)
+		give_talisman(tal)
+		parts.append(tal["name"])
+	if str(q.get("skill", "")) != "":
+		var sk := str(q["skill"])
+		if unlock_skill(sk, true):
+			parts.append("새 도술 [%s]" % GameData.skill_name(sk))
+	var exp_amt: int = int(q.get("exp", 0))
+	if exp_amt > 0:
+		parts.append("EXP %d" % exp_amt)
+		player.gain_exp(float(exp_amt))
+	var claimed_title: String = str(q["title"])
+	if bool(q.get("repeat", false)):
+		quest_prog = 0
+	else:
+		quest_idx = mini(quest_idx + 1, GameData.QUESTS.size() - 1)
+		quest_prog = 0
+	quest_guide_kind = ""
+	guide_chest = Vector2.INF
+	if quest_auto_tap:
+		quest_auto_tap = false
+		if auto_hunt:
+			auto_hunt = false
+	player.auto_move = Vector2.ZERO
+	_set_target(null)
+	# 다음 퀘스트가 이미 달성 조건이면 즉시 반영 (도감 등)
+	if str(quest_def()["type"]) == "codex":
+		quest_prog = mini(int(quest_def()["need"]), GameData.codex_total_shards(player.codex))
+	if hud != null:
+		hud.toast("퀘스트 보상 수령! [%s]  →  %s" % [claimed_title, " · ".join(parts)], Ui.GOLD)
+		hud.flash_screen(Color(1.0, 0.85, 0.45, 0.22), 0.3)
+	Sfx.play("coin", -1.0)
+	Sfx.play("levelup", -8.0, 1.2)
+	save_game()
+	return true
+
+func quest_panel_tapped() -> void:
+	if quest_is_done():
+		claim_quest_reward()
+		return
+	var q: Dictionary = quest_def()
+	match str(q["type"]):
+		"ult":
+			if hud != null:
+				hud.toast("우측의 각성비기(궁극기) 버튼을 눌러 [천화폭렬]을 발동하세요!", Ui.GOLD)
+				hud.ult_pulse = 1.0
+				hud.auto_pulse = 0.0
+			Sfx.play("click", -2.0, 1.15)
+		"chest":
+			_start_chest_guide()
+		_:
+			var z: String = str(q.get("zone", ""))
+			if z != "" and z != zone_id:
+				travel_to_zone(z)
+			quest_guide_kind = str(q["target"]) if str(q["type"]) == "kill" else "*"
+			if quest_guide_kind == "boss" and not boss_alive and zone_id == "altar":
+				_spawn_boss()
+			auto_hunt = true
+			quest_auto_tap = true
+			auto_target = null
+			auto_think = 0.0
+			auto_roam_t = 0.0
+			auto_stuck_t = 0.0
+			if hud != null:
+				hud.auto_pulse = 1.0
+				hud.toast("[%s] 길잡이 시작 — %s (AUTO)" % [q["title"], str(q["desc"])], Ui.GOLD)
+			Sfx.play("click", -2.0, 1.15)
+
+func _start_chest_guide() -> void:
+	# 현재 구역에 닫힌 상자가 있으면 그곳으로, 없으면 상자가 남은 구역으로 이동
+	var target_pos := Vector2.INF
+	var search_zones: Array = [zone_id]
+	for z in GameData.ZONE_ORDER:
+		if z != zone_id:
+			search_zones.append(z)
+	for z in search_zones:
+		var st: Array = chests_state[z]
+		var has_closed := false
+		for v in st:
+			if int(v) == 0:
+				has_closed = true
+		if not has_closed:
+			continue
+		if z != zone_id:
+			travel_to_zone(z)
+		var best := Vector2.INF
+		var bd := 1e9
+		for c in chests:
+			if not c["opened"]:
+				var d: float = c["pos"].distance_to(player.pos)
+				if d < bd:
+					bd = d
+					best = c["pos"]
+		target_pos = best
+		break
+	if target_pos == Vector2.INF:
+		if hud != null:
+			hud.toast("열 수 있는 보물상자가 없습니다")
+		return
+	guide_chest = target_pos
+	auto_hunt = true
+	quest_auto_tap = true
+	quest_guide_kind = ""
+	if hud != null:
+		hud.auto_pulse = 1.0
+		hud.toast("[숨은 보물상자] 길잡이 시작 — 가장 가까운 상자로 자동 이동합니다", Ui.GOLD)
+	Sfx.play("click", -2.0, 1.15)
+
+# =====================================================================
+#  개발자 TEST 패널
+# =====================================================================
+
+func run_test_action(action: String) -> void:
+	match action:
+		"gold": test_grant_gold()
+		"level": test_level_up()
+		"skills": test_unlock_all_skills()
+		"cosmetics": test_unlock_cosmetics()
+		"talismans": test_give_talismans()
+		"gear": test_give_hero_gear()
+		"boss":
+			if zone_id != "altar":
+				travel_to_zone("altar")
+			_spawn_boss()
+			if hud != null:
+				hud.modal_close()
+		"chests": test_reset_chests()
+		"codex": test_fill_codex()
+		"heal": test_full_heal()
+		"quest_skip": test_skip_quest()
+		_:
+			pass
+
+func test_grant_gold(amount: int = 10000) -> void:
+	player.gold += amount
+	if hud != null:
+		hud.toast("TEST: +%s G 지급" % Ui.fmt(amount), Ui.GOLD)
+	Sfx.play("coin", -3.0)
+
+func test_level_up(n: int = 5) -> bool:
+	var ups := 0
+	while ups < n and player.level < 99:
+		player.gain_exp(float(GameData.exp_needed(player.level) - player.exp))
+		ups += 1
+	if hud != null:
+		hud.toast("TEST: +%d 레벨 → Lv.%d" % [ups, player.level], Ui.GOLD)
+	return ups > 0
+
+func test_unlock_all_skills() -> int:
+	var n := 0
+	for id in GameData.SKILLS.keys():
+		if not player.unlocked.has(id):
+			player.unlocked.append(id)
+			n += 1
+	if hud != null:
+		hud.toast("TEST: 전체 도술 %d종 해금 완료" % player.unlocked.size(), Ui.GOLD)
+	Sfx.play("levelup", -5.0, 1.2)
+	return n
+
+func test_unlock_cosmetics() -> void:
+	for o in GameData.OUTFIT_ORDER:
+		if not player.outfits_owned.has(o):
+			player.outfits_owned.append(o)
+	for m in GameData.MOUNT_ORDER:
+		if not player.mounts_owned.has(m):
+			player.mounts_owned.append(m)
+	if hud != null:
+		hud.toast("TEST: 전체 외형 %d종 · 탈것 %d종 해금" % [player.outfits_owned.size(), player.mounts_owned.size()], Ui.GOLD)
+	Sfx.play("talisman", -3.0, 1.1)
+
+func test_give_talismans(n: int = 5) -> int:
+	for i in n:
+		give_talisman(GameData.make_talisman(GameData.TAL_SET_ORDER[i % GameData.TAL_SET_ORDER.size()], 3 if i < 3 else 2, player.level + 3))
+	if hud != null:
+		hud.toast("TEST: 고등급 부적 %d장 지급" % n, Ui.GOLD)
+	return n
+
+func test_give_hero_gear() -> int:
+	var ilvl: int = maxi(player.level + 3, 6)
+	for sl in GameData.GEAR_SLOTS:
+		give_gear(GameData.make_gear(sl, 3, ilvl))
+	if hud != null:
+		hud.toast("TEST: 영웅 장비 2종(무기·법의) 지급", Ui.GOLD)
+	return 2
+
+func test_reset_chests() -> void:
+	for z in GameData.ZONE_ORDER:
+		chests_state[z] = [0, 0, 0]
+	player.pos = Vector2(0.0, 0.0)
+	load_zone(zone_id)
+	if hud != null:
+		hud.toast("TEST: 모든 구역 보물상자 초기화", Ui.GOLD)
+
+func test_fill_codex() -> void:
+	for k in GameData.CODEX_ORDER:
+		player.codex[k] = GameData.CODEX_MAX
+	player.recalc()
+	_quest_sync_codex()
+	if hud != null:
+		hud.toast("TEST: 요괴 도감(화첩) 전체 완성", Ui.GOLD)
+
+func test_full_heal() -> void:
+	if not player.dead:
+		player.hp = player.max_hp
+		player.mp = player.max_mp
+	if hud != null:
+		hud.toast("TEST: HP/MP 완전 회복")
+	Sfx.play("heal", -3.0)
+
+func test_skip_quest() -> void:
+	quest_prog = int(quest_def()["need"])
+	_quest_completed_notify()
+
+# =====================================================================
+#  저장 / 이어하기
+# =====================================================================
+
+func save_game() -> void:
+	if player == null or player.dead or player.hp <= 0.0:
+		return
+	var d: Dictionary = player.to_save()
+	d["zone"] = zone_id
+	d["pos"] = [player.pos.x, player.pos.y]
+	d["chests"] = chests_state.duplicate(true)
+	d["quest_idx"] = quest_idx
+	d["quest_prog"] = quest_prog
+	d["auto"] = auto_hunt
+	var f := FileAccess.open("user://save.json", FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(d))
+		f.close()
+
+static func read_save() -> Dictionary:
+	if not FileAccess.file_exists("user://save.json"):
+		return {}
+	var f := FileAccess.open("user://save.json", FileAccess.READ)
+	if f == null:
+		return {}
+	var txt := f.get_as_text()
+	f.close()
+	var parsed = JSON.parse_string(txt)
+	if parsed is Dictionary and int(parsed.get("ver", 0)) == 1 and parsed.has("deck"):
+		return parsed
+	return {}
