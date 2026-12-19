@@ -382,7 +382,7 @@ func _ready() -> void:
 	menu._execute({"kind": "gear_act", "id": "equip"})
 	_check(p.gear_inv.size() == inv_before - 1 or p.equipped.get("weapon", null) != eq_before_w, "detail [장착] equips selected item (inventory %d -> %d)" % [inv_before, p.gear_inv.size()])
 	# 탭 전환 + 모든 탭 그리기 오류 없음
-	_check(Menu.TAB_NAMES.size() == 6 and Menu.TAB_NAMES[5] == "문파", "menu has 6 tabs including 문파")
+	_check(Menu.TAB_NAMES.size() == 9 and Menu.TAB_NAMES[5] == "문파" and Menu.TAB_NAMES[6] == "대장간" and Menu.TAB_NAMES[7] == "거래소" and Menu.TAB_NAMES[8] == "비경", "menu has 9 tabs including 문파·대장간·거래소·비경")
 	var tab_ok := true
 	for t in Menu.TAB_NAMES.size():
 		menu.tab = t
@@ -846,7 +846,7 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.test_btn_rects.size() == 16, "TEST modal renders 16 buttons (15 actions + close) in 3 columns")
+	_check(main.hud.test_btn_rects.size() == 20, "TEST modal renders 20 buttons (19 actions + close) in 4 columns")
 	main.hud.modal_open = false
 
 	# ---------------- 24. 상단 지역 배너/토스트 지원 문자 (이모지 네모 깨짐 수정) ----------------
@@ -955,6 +955,539 @@ func _ready() -> void:
 		w2._update_camera(0.05)
 	_check(w2.cam_look.length() < look_after, "camera look-ahead eases back when stopping")
 	_check(w2.cam_rig.position.distance_to(Vector3(p2.pos.x, 0.0, p2.pos.y)) < 1.5, "camera rig follows player with smoothing")
+
+
+	# =====================================================================
+	#  v0.3.0 검증
+	# =====================================================================
+	w2.test_full_heal()
+	p2.dead = false
+
+	# ---------------- 26. GameData v0.3.0 정적 검증 ----------------
+	_check(GameData.VERSION == "0.3.0" and GameData.SAVE_VER == 3, "GameData VERSION 0.3.0 / SAVE_VER 3")
+	_check(GameData.RARITY_NAMES.size() == 5 and GameData.RARITY_NAMES[4] == "전설", "rarity tier adds 전설 (5 tiers)")
+	var t26_ids: Array = GameData.blueprint_all_ids()
+	_check(t26_ids.size() == 27, "27 blueprints exist (희귀·영웅·전설 x 9부위) [%d]" % t26_ids.size())
+	var t26_bp_ok := true
+	for t26_bid in t26_ids:
+		var t26_bd: Dictionary = GameData.blueprint_def(str(t26_bid))
+		if t26_bd.is_empty() or int(t26_bd["cost"]["gold"]) <= 0 or int(t26_bd["cost"]["coin"]) <= 0:
+			t26_bp_ok = false
+	_check(t26_bp_ok, "every blueprint def has target, cost (엽전+강화석+돌파석+금전)")
+	_check(GameData.blueprint_pool(2).size() == 9 and GameData.blueprint_pool(3).size() == 9 and GameData.blueprint_pool(4).size() == 9, "each rarity pool has 9 blueprints (4 weapons + 5 armor/accessory)")
+	var t26_wt := {}
+	for t26_bid2 in GameData.blueprint_pool(4):
+		var t26_bd2: Dictionary = GameData.blueprint_def(str(t26_bid2))
+		if str(t26_bd2["slot"]) == "weapon":
+			t26_wt[str(t26_bd2["weapon_type"])] = true
+	_check(t26_wt.size() == 4 and t26_wt.has("sword") and t26_wt.has("staff") and t26_wt.has("fan") and t26_wt.has("bow"), "weapon blueprints cover 4 weapon types (도검·지팡이·부채·활)")
+	var t26_leg: Dictionary = GameData.make_gear("weapon", 4, 20, "sword")
+	var t26_hero: Dictionary = GameData.make_gear("weapon", 3, 20, "sword")
+	_check(int(t26_leg["rarity"]) == 4 and str(t26_leg["name"]).begins_with("여명 도검"), "legendary weapon gear uses original name (여명 도검)")
+	_check(GameData.gear_power(t26_leg) > GameData.gear_power(t26_hero), "legendary gear is stronger than hero gear")
+	var t26_arm: Dictionary = GameData.make_gear("armor", 4, 20)
+	_check(int(t26_arm["def"]) > 0 and int(t26_arm["hp"]) > 0 and str(t26_arm["name"]) == "여명 천갑", "legendary armor/accessory stats + name exist")
+	var t26_prv: Dictionary = GameData.gear_preview("staff", 3, 12, "staff")
+	var t26_prv2: Dictionary = GameData.make_gear("staff", 3, 12, "staff", 1.0, true)
+	_check(int(t26_prv["atk"]) == int(t26_prv2["atk"]) and int(t26_prv["bound"]) == 1, "gear_preview deterministic (rv=1.0) and bound flag applied")
+	_check(GameData.DUNGEON_ORDER.size() == 3 and str(GameData.DUNGEONS["flame"]["kind"]) == "wave" and str(GameData.DUNGEONS["den"]["kind"]) == "mob" and str(GameData.DUNGEONS["tower"]["kind"]) == "tower", "3 dungeons defined: flame(wave), den(mob), tower(tower)")
+	_check(GameData.TOWER_MILESTONES.size() >= 5 and int(GameData.TOWER_MILESTONES[0]["floor"]) == 1, "tower permanent milestone rewards defined")
+	_check(is_equal_approx(GameData.OFFLINE_MAX_SEC, 28800.0) and is_equal_approx(GameData.OFFLINE_MIN_SEC, 60.0), "offline cap 8h / min 60s constants")
+	var t26_icons_ok := true
+	for t26_fn in ["loot_goldcoin.png", "icon_blueprint.png", "icon_dungeon_flame.png", "icon_dungeon_den.png", "icon_dungeon_tower.png"]:
+		if not ResourceLoader.exists("res://assets/img/" + str(t26_fn)):
+			t26_icons_ok = false
+	_check(t26_icons_ok, "v0.3.0 icons exist (금전·도안·비경 3종)")
+	_check(GameData.CUR_FIELD == "엽전" and GameData.CUR_COIN == "금전", "dual currency labels: 엽전 / 금전")
+	var t26_src_w: String = FileAccess.get_file_as_string("res://scripts/World.gd")
+	var t26_src_h: String = FileAccess.get_file_as_string("res://scripts/HUD.gd")
+	var t26_src_m: String = FileAccess.get_file_as_string("res://scripts/Menu.gd")
+	_check(not ("【" in t26_src_m) and not ("【" in t26_src_h), "no unsupported 【 】 glyphs in new UI code")
+	Ui._sb_cache.clear()
+	for t26_ci in 700:
+		Ui.sb(Color(0.1 + 0.0001 * float(t26_ci), 0.2, 0.3, 0.5 + 0.0001 * float(t26_ci)), Color(1, 1, 1), 8, 1, 0)
+	_check(Ui._sb_cache.size() <= 512, "Ui stylebox cache is capped against per-frame glow leak (%d)" % Ui._sb_cache.size())
+
+	# ---------------- 27. 사냥 지표(분당 처치·시간당 영단) & 절전 모드 ----------------
+	w2.metric_t = 0.0
+	w2.ev_kills.clear(); w2.ev_exp.clear(); w2.ev_gold.clear(); w2.ev_yd.clear(); w2.ev_coin.clear()
+	for t27_i in 5:
+		w2._push_ev("kills", 1.0)
+	w2.metric_t = 30.0
+	for t27_i in 5:
+		w2._push_ev("kills", 1.0)
+	for t27_i in 12:
+		w2._push_ev("yd", 1.0)
+	_check(absf(w2.kills_per_min() - 20.0) < 0.01, "kills_per_min metric over 30s window = 20.0 (%.2f)" % w2.kills_per_min())
+	_check(absf(w2.yeongdan_per_hour() - 1440.0) < 0.5, "yeongdan_per_hour metric = 1440/h (%.1f)" % w2.yeongdan_per_hour())
+	w2._push_ev("exp", 100.0)
+	w2._push_ev("gold", 50.0)
+	_check(w2.exp_per_hour() > 0.0 and w2.gold_per_hour() > 0.0, "exp_per_hour / gold_per_hour metrics positive")
+	# 시간 경과 후 오래된 이벤트 제거
+	w2.metric_t = 200.0
+	w2._prune_metrics()
+	_check(w2.ev_kills.is_empty() and w2.ev_yd.is_empty(), "metrics older than 60s window are pruned")
+	# 절전 모드
+	w2.auto_hunt = false
+	w2.set_sleep(true)
+	_check(w2.sleep_mode and w2.auto_hunt and w2.sleep_time == 0.0 and w2.sleep_kills == 0, "sleep mode ON enables auto-hunt and resets session counters")
+	var t27_mob := Monster.new()
+	t27_mob.setup(w2, "kid", 1, p2.pos + Vector2(2.0, 0.0), 1.0)
+	w2.add_child(t27_mob)
+	w2.monsters.append(t27_mob)
+	t27_mob.spawn_t = 0.0
+	t27_mob.take_damage(999999.0, false, p2.pos)
+	_check(w2.sleep_kills == 1 and w2.sleep_exp > 0.0, "kill during sleep accumulates sleep_kills/sleep_exp (%d kills, exp %.0f)" % [w2.sleep_kills, w2.sleep_exp])
+	var t27_gold0: int = w2.sleep_gold
+	w2._spawn_loot("gold", p2.pos, 10, {})
+	var t27_l1 = w2.loots[w2.loots.size() - 1]
+	w2.pickup_loot(t27_l1); t27_l1.queue_free()
+	var t27_yd0: int = w2.sleep_yd
+	w2._spawn_loot("yeongdan", p2.pos, 1, {"tier": "low"})
+	var t27_l2 = w2.loots[w2.loots.size() - 1]
+	w2.pickup_loot(t27_l2); t27_l2.queue_free()
+	_check(w2.sleep_gold == t27_gold0 + 10 and w2.sleep_yd == t27_yd0 + 1, "gold/yeongdan pickups accumulate in sleep session (gold %d, yd %d)" % [w2.sleep_gold, w2.sleep_yd])
+	_step(w2, 12)
+	_check(w2.sleep_time > 0.5, "sleep session time accumulates while ticking (%.2fs)" % w2.sleep_time)
+	_check(w2.kills_per_min() > 0.0 and w2.yeongdan_per_hour() > 0.0, "live metrics update from real kills/pickups during sleep")
+	# 절전 오버레이 + 탭 해제
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(w2.sleep_mode, "sleep overlay draws without errors")
+	var t27_ev := InputEventMouseButton.new()
+	t27_ev.button_index = MOUSE_BUTTON_LEFT
+	t27_ev.pressed = true
+	t27_ev.position = Vector2(640, 360)
+	main.hud._gui_input(t27_ev)
+	_check(not w2.sleep_mode, "tap/slide on sleep overlay dismisses 절전 mode")
+	var t27_ev2 := InputEventMouseButton.new()
+	t27_ev2.button_index = MOUSE_BUTTON_LEFT
+	t27_ev2.pressed = false
+	t27_ev2.position = Vector2(640, 360)
+	main.hud._gui_input(t27_ev2)
+
+	# ---------------- 28. 오프라인 자동사냥 정산 ----------------
+	var t28_short: Dictionary = w2.compute_offline_reward(30.0)
+	_check(t28_short.is_empty(), "offline reward empty below 60s threshold")
+	var t28_rw: Dictionary = w2.compute_offline_reward(7200.0)
+	_check(not t28_rw.is_empty() and int(t28_rw["seconds"]) == 7200, "offline reward computes for 2 hours")
+	_check(int(t28_rw["kills"]) > 0 and int(t28_rw["exp"]) > 0 and int(t28_rw["gold"]) > 0 and int(t28_rw["stones"]) > 0, "offline 2h yields kills/exp/엽전/강화석 (%s kills, %s exp, %s 엽전)" % [Ui.fmt(int(t28_rw["kills"])), Ui.fmt(int(t28_rw["exp"])), Ui.fmt(int(t28_rw["gold"]))])
+	_check(int(t28_rw["yeongdan"]["low"]) > 0 and float(t28_rw["kills_pm"]) > 0.0, "offline yields yeongdan and reports offline kills/min (%.1f)" % float(t28_rw["kills_pm"]))
+	_check(absf(float(t28_rw["kills_pm"]) - w2.zone_offline_kpm() * GameData.OFFLINE_EFF) < 0.001, "offline kills/min = zone base x 60% efficiency")
+	var t28_cap: Dictionary = w2.compute_offline_reward(999999.0)
+	_check(int(t28_cap["seconds"]) == 28800, "offline elapsed time caps at 8 hours")
+	_check(int(t28_cap["kills"]) > int(t28_rw["kills"]), "longer offline gives more rewards")
+	# offer → claim
+	var t28_g0: int = p2.gold
+	var t28_yd_l0: int = int(p2.yeongdan.get("low", 0))
+	var t28_st0: int = p2.stones
+	var t28_off: Dictionary = w2.offer_offline_settlement(7200.0)
+	_check(not t28_off.is_empty() and not w2.pending_offline.is_empty(), "offer_offline_settlement stores pending reward")
+	_check(main.hud.modal_open and main.hud.modal_kind == "offline", "offline settlement modal opens in HUD")
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.offline_btn_rect.size.x > 100.0, "offline modal draws claim button rect")
+	var t28_claimed: Dictionary = w2.claim_offline_reward()
+	_check(w2.pending_offline.is_empty() and not main.hud.modal_open, "claim clears pending reward and closes modal")
+	_check(p2.gold == t28_g0 + int(t28_claimed["gold"]) and p2.stones == t28_st0 + int(t28_claimed["stones"]), "claim grants 엽전 and 강화석")
+	_check(int(p2.yeongdan.get("low", 0)) == t28_yd_l0 + int(t28_claimed["yeongdan"]["low"]), "claim grants offline yeongdan")
+	_check(w2.claim_offline_reward().is_empty(), "offline reward cannot be claimed twice")
+	# TEST 오프라인 2시간 시뮬
+	w2.run_test_action("offline")
+	_check(not w2.pending_offline.is_empty() and int(w2.pending_offline["seconds"]) == 7200, "TEST offline simulates 2-hour offline reward")
+	_check(main.hud.modal_open and main.hud.modal_kind == "offline", "TEST offline opens offline settlement modal")
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	main.hud._offline_modal_press(main.hud.offline_btn_rect.position + main.hud.offline_btn_rect.size * 0.5)
+	_check(w2.pending_offline.is_empty() and not main.hud.modal_open, "tapping 보상 받기 claims offline reward and closes modal")
+
+	# ---------------- 29. 대장간 — 제작 도안 · 장비 제작 ----------------
+	p2.blueprints.clear()
+	_check(w2.give_blueprint("bp_2_sword", 1) and w2.blueprint_owned("bp_2_sword") == 1, "blueprint grant adds 도안: 영험 도검")
+	p2.gold = 10; p2.stones = 0; p2.break_stones = 0; p2.gold_coin = 0
+	_check(not w2.can_craft("bp_2_sword"), "cannot craft without enough materials")
+	p2.gold = 5000; p2.stones = 20; p2.break_stones = 5; p2.gold_coin = 10
+	_check(w2.can_craft("bp_2_sword"), "can craft rare sword with blueprint + materials")
+	while p2.gear_inv.size() >= 38:
+		p2.gear_inv.pop_back()
+	var t29_inv0: int = p2.gear_inv.size()
+	var t29_ok: bool = w2.craft_gear("bp_2_sword")
+	_check(t29_ok and p2.gear_inv.size() == t29_inv0 + 1, "craft_gear creates item in inventory")
+	_check(p2.gold == 5000 - 900 and p2.stones == 20 - 6 and p2.break_stones == 5 - 1 and p2.gold_coin == 10 - 3, "crafting spends 엽전/강화석/돌파석/금전")
+	_check(w2.blueprint_owned("bp_2_sword") == 0, "crafting consumes the blueprint")
+	var t29_item: Dictionary = p2.gear_inv[p2.gear_inv.size() - 1]
+	_check(int(t29_item["rarity"]) == 2 and str(t29_item["slot"]) == "weapon" and str(t29_item["weapon_type"]) == "sword" and int(t29_item["bound"]) == 1, "crafted gear is 희귀 도검 and 귀속(bound)")
+	_check(int(t29_item["ilvl"]) == GameData.blueprint_ilvl(2, p2.level) and GameData.gear_power(t29_item) > 0.0, "crafted gear ilvl follows blueprint_ilvl and has power")
+	_check(not w2.craft_gear("bp_2_sword"), "craft fails once blueprint is consumed")
+	p2.gold = 20000; p2.stones = 60; p2.break_stones = 20; p2.gold_coin = 50
+	w2.give_blueprint("bp_4_staff", 1)
+	var t29_inv1: int = p2.gear_inv.size()
+	_check(w2.craft_gear("bp_4_staff") and p2.gear_inv.size() == t29_inv1 + 1, "legendary blueprint crafts 전설 지팡이")
+	var t29_leg2: Dictionary = p2.gear_inv[p2.gear_inv.size() - 1]
+	_check(int(t29_leg2["rarity"]) == 4 and str(t29_leg2["weapon_type"]) == "staff" and str(t29_leg2["name"]).begins_with("여명 지팡이"), "legendary crafted item is 여명 지팡이 (rarity 4)")
+	_check(not w2.can_craft("bp_4_staff") and not w2.craft_gear("bp_4_staff"), "craft rejected when blueprint gone")
+	# TEST 도안 지급
+	var t29_bp_cnt := 0
+	for t29_k in p2.blueprints.keys():
+		t29_bp_cnt += int(p2.blueprints[t29_k])
+	w2.run_test_action("blueprint")
+	var t29_bp_cnt2 := 0
+	for t29_k2 in p2.blueprints.keys():
+		t29_bp_cnt2 += int(p2.blueprints[t29_k2])
+	_check(t29_bp_cnt2 == t29_bp_cnt + 4, "TEST blueprint grants 4 blueprints (%d -> %d)" % [t29_bp_cnt, t29_bp_cnt2])
+	# 대장간 탭
+	main.open_menu(6)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.menu.visible and main.menu.tab == 6 and main.menu.forge_chip_rects.size() == 3 and main.menu.forge_btn_rects.size() == 9, "대장간 tab renders 3 rarity chips + 9 recipe cards")
+	main.menu._execute({"kind": "forge_chip", "rarity": 3})
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.menu.forge_rarity == 3 and str(main.menu.forge_btn_rects[0]["id"]).begins_with("bp_3_"), "대장간 rarity chip switches recipe pool to 영웅")
+	main.close_menu()
+	await get_tree().process_frame
+
+	# ---------------- 30. 금전 경제 & 거래소 ----------------
+	_check(int(GameData.GUILD_WEEKLY_TIERS[2]["coin"]) == 10 and int(GameData.GUILD_WEEKLY_TIERS[2]["bp"]) == 2, "guild weekly top tier rewards include 금전 + blueprints")
+	# 금전 loot 픽업
+	var t30_coin0: int = p2.gold_coin
+	w2._spawn_loot("goldcoin", p2.pos, 5, {})
+	var t30_l = w2.loots[w2.loots.size() - 1]
+	w2.pickup_loot(t30_l); t30_l.queue_free()
+	_check(p2.gold_coin == t30_coin0 + 5, "goldcoin(금전) loot adds 금전 (+5)")
+	# 거래소 매물 생성
+	w2.gen_market_listings()
+	_check(w2.market_listings.size() == 6, "market generates 6 listings")
+	var t30_kinds := {}
+	var t30_meta_ok := true
+	for t30_l2 in w2.market_listings:
+		t30_kinds[str(t30_l2["kind"])] = true
+		if int(t30_l2["price"]) <= 0 or not ResourceLoader.exists("res://assets/img/" + str(t30_l2["icon"])):
+			t30_meta_ok = false
+	_check(t30_kinds.has("gear") and t30_kinds.has("blueprint") and t30_kinds.has("breakstone") and t30_kinds.has("yeongdan"), "market listings cover gear/blueprint/breakstone/yeongdan (%s)" % str(t30_kinds.keys()))
+	_check(t30_meta_ok, "market listing price>0 and icon asset exists")
+	# 금전 부족 → 구매 실패
+	p2.gold_coin = 0
+	_check(not w2.market_buy(str(w2.market_listings[0]["id"])) and w2.market_listings.size() == 6, "market buy fails with insufficient 금전")
+	p2.gold_coin = 500
+	# 종류별 구매 검증
+	for t30_kind in ["breakstone", "yeongdan", "blueprint", "stones", "gear"]:
+		w2.gen_market_listings()
+		var t30_li: Dictionary = {}
+		for t30_l3 in w2.market_listings:
+			if str(t30_l3["kind"]) == str(t30_kind):
+				t30_li = t30_l3
+				break
+		if t30_li.is_empty():
+			continue
+		var t30_id: String = str(t30_li["id"])
+		var t30_price: int = int(t30_li["price"])
+		var t30_before: int = p2.gold_coin
+		var t30_brk0: int = p2.break_stones
+		var t30_st0b: int = p2.stones
+		var t30_yd_sum0: int = int(p2.yeongdan["low"]) + int(p2.yeongdan["mid"]) + int(p2.yeongdan["high"])
+		var t30_bp_sum0 := 0
+		for t30_kb in p2.blueprints.keys():
+			t30_bp_sum0 += int(p2.blueprints[t30_kb])
+		while p2.gear_inv.size() >= 38:
+			p2.gear_inv.pop_back()
+		var t30_inv2: int = p2.gear_inv.size()
+		var t30_buy_ok: bool = w2.market_buy(t30_id)
+		_check(t30_buy_ok and p2.gold_coin == t30_before - t30_price, "market buy %s deducts 금전 (%d)" % [str(t30_kind), t30_price])
+		_check(w2.market_listings.size() == 5, "bought listing is removed from market")
+		match str(t30_kind):
+			"breakstone":
+				_check(p2.break_stones == t30_brk0 + int(t30_li["payload"].get("n", 1)), "bought breakstone delivered")
+			"yeongdan":
+				_check(int(p2.yeongdan["low"]) + int(p2.yeongdan["mid"]) + int(p2.yeongdan["high"]) == t30_yd_sum0 + int(t30_li["payload"].get("n", 1)), "bought yeongdan delivered")
+			"blueprint":
+				var t30_bp_sum1 := 0
+				for t30_kb2 in p2.blueprints.keys():
+					t30_bp_sum1 += int(p2.blueprints[t30_kb2])
+				_check(t30_bp_sum1 == t30_bp_sum0 + 1, "bought blueprint delivered")
+			"stones":
+				_check(p2.stones == t30_st0b + int(t30_li["payload"].get("n", 10)), "bought stones delivered")
+			"gear":
+				var t30_gi: Dictionary = p2.gear_inv[p2.gear_inv.size() - 1]
+				_check(p2.gear_inv.size() == t30_inv2 + 1 and int(t30_gi["bound"]) == 1, "bought gear delivered and marked 귀속(bound)")
+	# 판매 등록: 비귀속 장비
+	p2.gold_coin = 100
+	var t30_ug: Dictionary = GameData.make_gear("helm", 1, 6, "", 1.0, false)
+	t30_ug["bound"] = 0
+	p2.gear_inv.append(t30_ug)
+	var t30_ug_idx: int = p2.gear_inv.size() - 1
+	var t30_pend0: int = w2.market_pending.size()
+	_check(w2.market_register_gear(t30_ug_idx), "unbound gear can be registered on market")
+	_check(w2.market_pending.size() == t30_pend0 + 1 and p2.gear_inv.find(t30_ug) == -1, "registered gear leaves inventory and enters pending sales")
+	var t30_pend1: Dictionary = w2.market_pending[w2.market_pending.size() - 1]
+	_check(int(t30_pend1["price"]) == GameData.market_gear_price(t30_ug) and int(t30_pend1["price"]) > 0, "pending sale price uses market_gear_price")
+	# 귀속 장비 / 강화 장비 등록 불가
+	var t30_bg: Dictionary = GameData.make_gear("gloves", 2, 8, "", 1.0, true)
+	p2.gear_inv.append(t30_bg)
+	var t30_bg_idx: int = p2.gear_inv.size() - 1
+	_check(not w2.market_register_gear(t30_bg_idx), "bound(crafted/bought) gear cannot be registered")
+	var t30_eg: Dictionary = GameData.make_gear("belt", 1, 6, "", 1.0, false)
+	t30_eg["enh"] = 2
+	p2.gear_inv.append(t30_eg)
+	var t30_eg_idx: int = p2.gear_inv.size() - 1
+	_check(not w2.market_register_gear(t30_eg_idx), "enhanced gear cannot be registered (비귀속·미강화 only)")
+	_check(not w2.market_sellable_gear_indices().has(t30_bg_idx) and not w2.market_sellable_gear_indices().has(t30_eg_idx), "sellable gear index excludes bound/enhanced items")
+	# 도안·돌파석·영단 등록
+	w2.give_blueprint("bp_3_fan", 1, true)
+	var t30_p2: int = w2.market_pending.size()
+	_check(w2.market_register_blueprint("bp_3_fan") and w2.blueprint_owned("bp_3_fan") == 0 and w2.market_pending.size() == t30_p2 + 1, "blueprint can be registered and is consumed")
+	p2.break_stones = 2
+	var t30_p3: int = w2.market_pending.size()
+	_check(w2.market_register_breakstone() and p2.break_stones == 1 and w2.market_pending.size() == t30_p3 + 1, "breakstone can be registered")
+	p2.yeongdan["high"] = 1
+	var t30_p4: int = w2.market_pending.size()
+	_check(w2.market_register_yeongdan("high") and int(p2.yeongdan["high"]) == 0 and w2.market_pending.size() == t30_p4 + 1, "yeongdan can be registered")
+	_check(w2.market_best_yeongdan_tier() != "" or (int(p2.yeongdan["low"]) == 0 and int(p2.yeongdan["mid"]) == 0), "market_best_yeongdan_tier returns highest owned tier")
+	# 판매 대기 정산 (12초 후 자동 판매)
+	var t30_exp_net := 0
+	for t30_pd in w2.market_pending:
+		t30_exp_net += maxi(1, int(floor(float(int(t30_pd["price"])) * (1.0 - GameData.MARKET_FEE))))
+	var t30_coin_before: int = p2.gold_coin
+	w2.market_tick(13.0)
+	_check(w2.market_pending.is_empty(), "pending sales complete after countdown")
+	_check(p2.gold_coin == t30_coin_before + t30_exp_net, "completed sales credit net 금전 after 5%% fee (+%d)" % t30_exp_net)
+	# 매물 새로고침
+	w2.market_refresh_t = 0.4
+	w2.market_tick(0.5)
+	_check(w2.market_listings.size() == 6 and w2.market_refresh_t == GameData.MARKET_REFRESH_SEC, "market refreshes listings when refresh timer expires")
+	w2.run_test_action("market")
+	_check(w2.market_listings.size() == 6, "TEST market refresh regenerates 6 listings")
+	# 거래소 탭
+	main.open_menu(7)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.menu.visible and main.menu.tab == 7 and main.menu.market_buy_rects.size() == w2.market_listings.size() and main.menu.market_quick_rects.size() == 3, "거래소 tab renders buy list + 3 quick-sell cards")
+	main.close_menu()
+	await get_tree().process_frame
+
+	# ---------------- 31. 비경 3종 ----------------
+	var t31_field_zone: String = w2.zone_id
+	var t31_field_pos: Vector2 = p2.pos
+	w2.auto_hunt = false
+	# --- 화염의 비경 (제한시간 내 웨이브) ---
+	var t31_st0: int = p2.stones
+	var t31_bk0: int = p2.break_stones
+	var t31_cn0: int = p2.gold_coin
+	p2.pos = t31_field_pos
+	_check(w2.enter_dungeon("flame"), "enter 화염의 비경")
+	_check(w2.in_dungeon() and w2.dungeon_id == "flame" and w2.zone_id == t31_field_zone, "dungeon mode active while field zone preserved")
+	_check(w2.auto_hunt and w2.monsters.size() == 0, "dungeon entry enables auto-hunt and clears field monsters")
+	w2.auto_hunt = false  # 결정적 검증을 위해 자동 공격 정지 (스폰·클리어 로직만 검증)
+	_check(not w2.enter_dungeon("den"), "cannot enter another dungeon while inside")
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.dungeon_leave_rect.size.x > 0.0 and w2.dungeon_progress_text() != "" and w2.dungeon_timer_text() != "", "HUD dungeon bar draws with leave button, progress and timer")
+	_step(w2, 30)
+	_check(w2.dungeon_wave == 1 and w2.dungeon_phase == "fight" and w2.monsters.size() == 4, "flame dungeon spawns wave 1 (4 monsters) after intro")
+	_check(w2.dungeon_time < 120.0 and w2.dungeon_time > 110.0, "flame dungeon timer counts down (%.1fs)" % w2.dungeon_time)
+	for t31_wi in 5:
+		for t31_m in w2.monsters.duplicate():
+			if is_instance_valid(t31_m) and t31_m.alive:
+				t31_m.take_damage(999999.0, false, p2.pos)
+		_step(w2, 1)
+		if t31_wi < 4:
+			_check(w2.dungeon_cleared == t31_wi + 1 and w2.dungeon_phase == "rest", "flame wave %d cleared -> intermission" % (t31_wi + 1))
+			_step(w2, 26)
+	_check(not w2.in_dungeon(), "flame dungeon finishes after final wave and returns to field")
+	_check(p2.stones >= t31_st0 + 19 and p2.break_stones == t31_bk0 + 3, "flame full clear grants 강화석 +19 and 돌파석 +3 (stones +%d, break +%d)" % [p2.stones - t31_st0, p2.break_stones - t31_bk0])
+	_check(w2.dungeon_last_result.contains("강화석 +19") and w2.dungeon_last_result.contains("돌파석 +3") and w2.dungeon_last_result.contains("금전 +11"), "flame full clear reward summary exact (강화석 +19 · 돌파석 +3 · 금전 +11)")
+	_check(p2.gold_coin >= t31_cn0 + 11, "flame full clear grants 금전 (>= +11)")
+	_check(int(p2.dungeon_best.get("flame", 0)) == 5 and w2.dungeon_last_result.contains("완료"), "flame record 5 waves recorded (%s)" % w2.dungeon_last_result)
+	_check(w2.zone_id == t31_field_zone and p2.pos.distance_to(t31_field_pos) < 0.2 and w2.auto_hunt == false, "returning from dungeon restores field zone/pos/auto state")
+	# --- 영단의 소굴 (몰이사냥) ---
+	var t31_yd_m0: int = int(p2.yeongdan.get("mid", 0))
+	var t31_sh0: int = p2.skill_shards
+	var t31_cn1: int = p2.gold_coin
+	_check(w2.enter_dungeon("den"), "enter 영단의 소굴")
+	_step(w2, 30)
+	_check((w2.monsters.size() >= 1 or w2.dungeon_kills >= 1) and w2.dungeon_time < 90.0 and w2.dungeon_time > 85.0, "den dungeon spawns mobs over time (monsters=%d, kills=%d, time=%.1f)" % [w2.monsters.size(), w2.dungeon_kills, w2.dungeon_time])
+	for t31_di in 14:
+		if w2._dungeon_alive_count() == 0:
+			w2._spawn_den_mob()
+		for t31_m2 in w2.monsters.duplicate():
+			if is_instance_valid(t31_m2) and t31_m2.alive:
+				t31_m2.take_damage(999999.0, false, p2.pos)
+		_step(w2, 1)
+	_check(w2.dungeon_kills >= 14, "den dungeon counts kills (%d)" % w2.dungeon_kills)
+	_check(w2.dungeon_yd >= 1, "den dungeon drops yeongdan loot during mob hunt (yd=%d)" % w2.dungeon_yd)
+	w2.dungeon_time = 0.05
+	_step(w2, 2)
+	_check(not w2.in_dungeon(), "den dungeon ends when 90s timer runs out and returns to field")
+	_check(int(p2.dungeon_best.get("den", 0)) >= 14, "den dungeon records best kill count (%d)" % int(p2.dungeon_best.get("den", 0)))
+	_check(int(p2.yeongdan.get("mid", 0)) >= t31_yd_m0 + 1 + int(w2.dungeon_kills / 10.0), "den dungeon grants 중급 영단 (+%d)" % (int(p2.yeongdan.get("mid", 0)) - t31_yd_m0))
+	_check(p2.skill_shards >= t31_sh0 + int(w2.dungeon_kills / 12.0) and p2.gold_coin >= t31_cn1 + 2 + int(w2.dungeon_kills / 8.0), "den dungeon grants 도술 조각 and 금전")
+	_check(w2.dungeon_last_result.contains("완료"), "den result banner records completion")
+	# --- 수련의 탑 (층별 정예·보스) ---
+	var t31_atk0: float = p2.atk
+	var t31_cn2: int = p2.gold_coin
+	_check(w2.enter_dungeon("tower"), "enter 수련의 탑")
+	w2.auto_hunt = false  # 결정적 검증을 위해 자동 공격 정지
+	_check(w2.dungeon_timer_text() == "무제한", "tower has no time limit (무제한)")
+	_step(w2, 30)
+	_check(w2.dungeon_floor == 1 and w2.dungeon_phase == "fight" and w2.monsters.size() == 1, "tower floor 1 spawns 1 elite guardian (floor=%d, phase=%s, mobs=%d)" % [w2.dungeon_floor, w2.dungeon_phase, w2.monsters.size()])
+	for t31_tf in 3:
+		for t31_m3 in w2.monsters.duplicate():
+			if is_instance_valid(t31_m3) and t31_m3.alive:
+				t31_m3.take_damage(999999.0, false, p2.pos)
+		_step(w2, 1)
+		_check(w2.dungeon_cleared == t31_tf + 1, "tower floor %d cleared" % (t31_tf + 1))
+		if t31_tf < 2:
+			_step(w2, 32)
+	_check(p2.tower_best == 3 and int(p2.dungeon_best.get("tower", 0)) == 3, "tower best floor recorded as 3")
+	_check(p2.atk > t31_atk0, "tower floor 3 permanent reward raises attack (%.2f -> %.2f)" % [t31_atk0, p2.atk])
+	_check(p2.gold_coin >= t31_cn2 + 7 + 10 + 13 + 16, "tower floors grant 금전 per floor + milestone coin")
+	_check(w2.dungeon_progress_text().contains("최고 기록 3층"), "tower progress text shows best floor")
+	# 조기 나가기
+	w2.exit_dungeon(true)
+	_check(not w2.in_dungeon() and p2.pos.distance_to(t31_field_pos) < 0.2 and w2.zone_id == t31_field_zone, "exit_dungeon returns to field at saved position")
+	_check(w2.auto_hunt == false, "exit_dungeon restores previous auto-hunt state")
+	# 사망 시 비경 종료 → 필드 귀환
+	_check(w2.enter_dungeon("tower"), "re-enter tower for death-exit test")
+	w2.auto_hunt = false
+	_step(w2, 30)
+	p2.invuln = 0.0; p2.dodge_inv = 0.0; p2.shield_hp = 0.0
+	p2.hp = 1.0
+	w2.damage_player(99999.0, p2.pos)
+	_check(p2.dead, "player dies in dungeon when HP is depleted")
+	_step(w2, 60)
+	_check(not w2.in_dungeon() and not p2.dead and p2.hp > 0.0, "dying in dungeon ends the run and returns player to field alive")
+	# HUD 비경 모달 · 메뉴 비경 탭
+	main.hud._open_dungeon_modal()
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.modal_open and main.hud.modal_kind == "dungeon" and main.hud.dm_btn_rects.size() == 3, "HUD dungeon modal lists 3 dungeons with enter buttons")
+	main.hud._dungeon_modal_press(Vector2(4, 4))
+	_check(not main.hud.modal_open, "dungeon modal closes on outside tap")
+	main.open_menu(8)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.menu.visible and main.menu.tab == 8 and main.menu.dn_btn_rects.size() == 3, "menu 비경 tab renders 3 dungeon cards")
+	main.close_menu()
+	await get_tree().process_frame
+
+	# ---------------- 32. 이동·전투 모션 2차 폴리싱 ----------------
+	w2.test_full_heal()
+	p2.mount = "tiger"
+	if not p2.mounts_owned.has("tiger"):
+		p2.mounts_owned.append("tiger")
+	p2.recalc()
+	w2.auto_hunt = false
+	p2.pos = Vector2(-4.0, 2.0)
+	p2.move_input = Vector2(1, 0)
+	p2.attack_anim = 0.0
+	p2.vel = Vector2.ZERO
+	var t32_spark0 := 0
+	var t32_slash0 := 0
+	for t32_f in 40:
+		p2.update(0.05)
+		for t32_it in w2.fx.items:
+			if str(t32_it.get("type", "")) == "spark":
+				t32_spark0 += 1
+			elif str(t32_it.get("type", "")) == "slash":
+				t32_slash0 += 1
+	_check(p2.sprinting and p2.vel.length() > p2.spd * 0.7, "sprint state detected at high speed on mount (v=%.2f)" % p2.vel.length())
+	_check(t32_spark0 > 0, "mount sprint emits extra dust/wind spark particles (%d)" % t32_spark0)
+	_check(t32_slash0 > 0, "mount sprint emits wind-line slash streaks (%d)" % t32_slash0)
+	_check(p2.mount_sprite.position.y > 0.05 or absf(p2.mount_sprite.rotation.z) > 0.02, "mount gallop shows stronger bounce & forward tilt")
+	p2.attack_anim = 0.1
+	p2.update(0.016)
+	_check(absf(p2.sprite.position.x) > 0.3, "attack lunge step strengthened (|x|=%.2f)" % absf(p2.sprite.position.x))
+	p2.attack_anim = 0.0
+	p2.move_input = Vector2.ZERO
+	for t32_f2 in 45:
+		p2.update(0.05)
+	_check(not p2.sprinting and p2.wind_t <= 0.0, "sprint wind stops when player halts")
+	# 달리기 중 걷기 프레임 순환 (질주 시 빠른 케이던스)
+	p2.mount = "none"
+	p2.recalc()
+	p2.move_input = Vector2(1, 0)
+	var t32_frames := {}
+	for t32_f3 in 20:
+		p2.update(0.05)
+		t32_frames[int(p2.sprite.frame)] = true
+	_check(t32_frames.size() >= 3, "walk/run cycle still plays multiple frames after polish (%s)" % str(t32_frames.keys()))
+	p2.move_input = Vector2.ZERO
+	for t32_f4 in 40:
+		p2.update(0.05)
+	# 스프라이트 시트 프레임 수/폭
+	_check(p2.sprite.hframes == 8 and p2.sprite.texture.get_width() >= p2.sprite.texture.get_height() * 4, "polished sprite sheets keep 8 frames layout")
+
+	# ---------------- 33. TEST 신규 버튼 (금전 지급) ----------------
+	var t33_c0: int = p2.gold_coin
+	w2.run_test_action("coin")
+	_check(p2.gold_coin == t33_c0 + 100, "TEST coin grants +100 금전")
+	main.hud.modal_open = true
+	main.hud.modal_kind = "test"
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.test_btn_rects.size() == 20, "TEST modal renders 20 buttons (19 actions + close) in 4 columns")
+	var t33_has_offline := false
+	for t33_b in main.hud.test_btn_rects:
+		if str(t33_b["action"]) == "offline":
+			t33_has_offline = true
+	_check(t33_has_offline, "TEST modal includes 오프라인 2시간 시뮬 button")
+	main.hud.modal_open = false
+
+	# ---------------- 34. 저장/이어하기 v3 + 오프라인 재접속 트리거 ----------------
+	w2.pending_offline = {}
+	p2.gold_coin = 77
+	p2.blueprints = {"bp_3_fan": 2}
+	w2.save_game()
+	var t34_raw: String = FileAccess.get_file_as_string("user://save.json")
+	var t34_d: Dictionary = JSON.parse_string(t34_raw)
+	_check(int(t34_d.get("ver", 0)) == 3 and int(t34_d.get("saved_at", 0)) > 0, "save v3 stores saved_at timestamp")
+	_check(int(t34_d.get("gold_coin", -1)) == 77 and int(t34_d.get("tower_best", 0)) == 3 and t34_d.has("blueprints") and t34_d.has("market_listings") and t34_d.has("dungeon_best"), "save v3 stores 금전/도안/탑기록/거래소/비경기록")
+	# 저장 시각을 2시간 전으로 조작 후 재시작 시뮬레이션
+	t34_d["saved_at"] = int(Time.get_unix_time_from_system()) - 7200
+	var t34_f := FileAccess.open("user://save.json", FileAccess.WRITE)
+	t34_f.store_string(JSON.stringify(t34_d))
+	t34_f.close()
+	main.show_title()
+	await get_tree().process_frame
+	main.continue_game()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	w2 = main.world
+	p2 = w2.player
+	_check(main.hud.modal_open and main.hud.modal_kind == "offline", "continuing after 2h offline opens offline settlement popup")
+	_check(not w2.pending_offline.is_empty() and float(w2.pending_offline.get("seconds", 0.0)) >= 7100.0, "pending offline reward computed from saved_at delta")
+	_check(p2.gold_coin == 77 and int(p2.blueprints.get("bp_3_fan", 0)) == 2 and p2.tower_best == 3, "continue restores 금전/도안/탑기록")
+	_check(w2.market_listings.size() >= 1 and w2.market_listings[0].get("color") is Color, "continue restores market listings with Color restored")
+	# 정산 대기 중에는 저장 시각이 갱신되지 않음 (중복 지급 방지)
+	var t34_d2: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
+	_check(int(t34_d2.get("saved_at", 9999999999)) < int(Time.get_unix_time_from_system()) - 3600, "save_game does not overwrite saved_at while offline reward is pending")
+	var t34_g0: int = p2.gold
+	var t34_rw_off: Dictionary = w2.pending_offline.duplicate()
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.offline_btn_rect.size.x > 100.0, "offline modal ready on resumed session")
+	main.hud._offline_modal_press(main.hud.offline_btn_rect.position + main.hud.offline_btn_rect.size * 0.5)
+	_check(w2.pending_offline.is_empty() and not main.hud.modal_open and p2.gold >= t34_g0 + int(t34_rw_off["gold"]), "claiming resumed offline reward grants 엽전 and clears pending")
+	w2.save_game()
+	var t34_d3: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
+	_check(int(t34_d3.get("saved_at", 0)) >= int(Time.get_unix_time_from_system()) - 10, "saved_at refreshed after claiming offline reward")
+	# 최근 저장이면 오프라인 팝업이 다시 뜨지 않음
+	main.show_title()
+	await get_tree().process_frame
+	main.continue_game()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	w2 = main.world
+	p2 = w2.player
+	_check(not main.hud.modal_open and not w2.in_dungeon() and w2.zone_id != "", "recent save continues without offline popup")
+	_check(p2.sprite.hframes == 8, "resumed world renders polished 8-frame hero sheet")
 
 	# ---------------- 마무리 ----------------
 	_clear_save()

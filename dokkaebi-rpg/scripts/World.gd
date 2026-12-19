@@ -65,6 +65,41 @@ var guide_chest := Vector2.INF
 var target_monster: Monster = null
 var target_t := 0.0
 
+# ---- v0.3.0: 비경 · 절전/오프라인 · 거래소 · 지표 ----
+var dungeon_id := ""
+var dungeon_floor := 0
+var dungeon_wave := 0
+var dungeon_cleared := 0
+var dungeon_kills := 0
+var dungeon_yd := 0
+var dungeon_time := 0.0
+var dungeon_phase := "rest"
+var dungeon_rest := 0.0
+var dungeon_spawn_t := 0.0
+var dungeon_last_result := ""
+var field_pos := Vector2.ZERO
+var field_auto := false
+
+var sleep_mode := false
+var sleep_time := 0.0
+var sleep_exp := 0.0
+var sleep_gold := 0
+var sleep_kills := 0
+var sleep_yd := 0
+
+var metric_t := 0.0
+var ev_kills: Array = []
+var ev_exp: Array = []
+var ev_gold: Array = []
+var ev_yd: Array = []
+var ev_coin: Array = []
+var pending_offline: Dictionary = {}
+
+var market_listings: Array = []
+var market_pending: Array = []
+var market_refresh_t := 0.0
+var market_next_id := 1
+
 const AIM_RANGE_MELEE := 4.6
 const AIM_RANGE_RANGED := 12.0
 const BASE_ATTACK_RANGE := 3.3
@@ -125,11 +160,14 @@ func setup(p_game, save: Dictionary) -> void:
 	if st.has("pos") and st["pos"] is Array and st["pos"].size() >= 2:
 		player.pos = Vector2(float(st["pos"][0]), float(st["pos"][1]))
 	_guild_refresh_week()
+	_load_market_from_save(st)
 	load_zone(zone_id, true)
 
 func _make_env() -> void:
 	var env: Environment = world_env.environment
 	var zd: Dictionary = GameData.ZONES[zone_id]
+	if dungeon_id != "" and GameData.DUNGEONS.has(dungeon_id):
+		zd = GameData.DUNGEONS[dungeon_id]
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = zd["sky"]
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -151,9 +189,7 @@ func _make_env() -> void:
 #  구역 로딩 + 3D 스테이지 구성
 # =====================================================================
 
-func load_zone(zid: String, initial: bool = false) -> void:
-	zone_id = zid
-	# 기존 노드 정리
+func _clear_stage_nodes() -> void:
 	for m in monsters:
 		if is_instance_valid(m):
 			m.queue_free()
@@ -178,10 +214,18 @@ func load_zone(zid: String, initial: bool = false) -> void:
 	chests.clear()
 	npcs.clear()
 	portal_node = null
+	portal_pos = Vector2.ZERO
+	portal_to = ""
 	zone_spawn_timers.clear()
-	_make_env()
 	if stage != null:
 		stage.queue_free()
+		stage = null
+
+func load_zone(zid: String, initial: bool = false) -> void:
+	dungeon_id = ""
+	zone_id = zid
+	_clear_stage_nodes()
+	_make_env()
 	stage = Node3D.new()
 	add_child(stage)
 	var zd: Dictionary = GameData.ZONES[zone_id]
@@ -767,6 +811,9 @@ func aim_world(v_screen: Vector2) -> Vector2:
 	return _aim_dir()
 
 func _tick(delta: float) -> void:
+	metric_t += delta
+	_prune_metrics()
+	market_tick(delta)
 	player.update(delta)
 
 	# 타겟 해제
@@ -800,6 +847,9 @@ func _tick(delta: float) -> void:
 
 	if player.dead:
 		if player.dead_t <= 0.0:
+			if in_dungeon():
+				_finish_dungeon(false)
+				return
 			_respawn_player()
 	else:
 		if auto_hunt:
@@ -869,6 +919,18 @@ func _tick(delta: float) -> void:
 			field_list.remove_at(fi)
 		fi -= 1
 
+	# 비경 모드: 필드 리스폰·보스·상자 로직 대신 비경 전용 틱
+	if in_dungeon():
+		_tick_dungeon(delta)
+		if sleep_mode:
+			sleep_time += delta
+		save_t += delta
+		if save_t >= 8.0:
+			save_t = 0.0
+			_guild_refresh_week()
+			save_game()
+		return
+
 	# 구역별 리스폰
 	var zd: Dictionary = GameData.ZONES[zone_id]
 	for zi in zd["spawns"].size():
@@ -914,6 +976,8 @@ func _tick(delta: float) -> void:
 			fx.sparks(cc["pos"], Color(1.0, 0.86, 0.45), 2, 1.0, 0.2)
 
 	# 자동 저장
+	if sleep_mode:
+		sleep_time += delta
 	save_t += delta
 	if save_t >= 8.0:
 		save_t = 0.0
@@ -1549,6 +1613,8 @@ func _pick_auto_target() -> Monster:
 	return best
 
 func _pick_roam_point() -> Vector2:
+	if in_dungeon():
+		return Vector2(randf_range(-7.0, 7.0), randf_range(-4.5, 4.5))
 	if quest_guide_kind != "":
 		var gc: Vector2 = _guide_roam_center()
 		if gc != Vector2.INF:
@@ -1737,6 +1803,28 @@ func on_monster_killed(m: Monster) -> void:
 		_set_target(null)
 	_quest_on_kill(m)
 	_codex_on_kill(m)
+	if in_dungeon():
+		dungeon_kills += 1
+		if dungeon_id == "den":
+			if randf() < 0.42:
+				_spawn_loot("yeongdan", pos, 1, {"tier": "mid"})
+			if randf() < 0.10:
+				_spawn_loot("yeongdan", pos, 1, {"tier": "high"})
+			if randf() < 0.12:
+				player.skill_shards += 1
+				fx.popup(pos + Vector2(0, -m.height - 0.9), "도술 조각 +1", Color(0.85, 0.75, 1.0), 20)
+		if randf() < 0.12:
+			give_blueprint(GameData.random_blueprint_id(0.2), 1)
+	else:
+		if m.is_boss:
+			give_blueprint(GameData.random_blueprint_id(0.6), 1)
+		elif randf() < (0.14 if m.is_elite else 0.025):
+			give_blueprint(GameData.random_blueprint_id(0.0), 1)
+	_push_ev("kills", 1.0)
+	_push_ev("exp", m.exp_val)
+	if sleep_mode:
+		sleep_kills += 1
+		sleep_exp += m.exp_val
 	var cx: Vector2 = pos + Vector2(0, 0.0)
 	Sfx.play("death", -3.0, 1.0 if not m.is_boss else 0.6)
 	fx.sparks(cx, Color(1.0, 0.75, 0.4), 12 if not m.is_boss else 30, 6.0 if not m.is_boss else 11.0, 0.24, true)
@@ -1763,6 +1851,8 @@ func on_monster_killed(m: Monster) -> void:
 	if m.is_boss:
 		for k in 5:
 			_spawn_loot("gold", pos, int(total_gold / 5), {})
+		# 보스는 금전(거래소·도안 재료)을 추가로 떨군다
+		_spawn_loot("goldcoin", pos, randi_range(3, 5) + int(player.level / 4.0), {})
 	else:
 		var piles: int = 1 if total_gold < 14 else 2
 		for k in piles:
@@ -1807,7 +1897,16 @@ func pickup_loot(l: Loot) -> void:
 	match l.kind:
 		"gold":
 			player.gold += l.amount
+			_push_ev("gold", l.amount)
+			if sleep_mode:
+				sleep_gold += l.amount
 			Sfx.play("coin", -6.0, randf_range(0.95, 1.1))
+		"goldcoin":
+			player.gold_coin += l.amount
+			_push_ev("coin", l.amount)
+			Sfx.play("coin", -5.0, 0.85)
+			if hud != null:
+				hud.toast("금전 +%d — 거래소·도안 재료에 사용하세요" % l.amount, Color(1.0, 0.78, 0.28))
 		"hp":
 			player.hp_pot += l.amount
 			Sfx.play("potion", -5.0)
@@ -1831,6 +1930,11 @@ func pickup_loot(l: Loot) -> void:
 		"yeongdan":
 			var tier: String = str(l.item.get("tier", "low"))
 			player.yeongdan[tier] = int(player.yeongdan.get(tier, 0)) + l.amount
+			_push_ev("yd", l.amount)
+			if sleep_mode:
+				sleep_yd += l.amount
+			if in_dungeon():
+				dungeon_yd += l.amount
 			Sfx.play("potion", -6.0, 1.35)
 			if hud != null:
 				hud.toast("%s +%d — 상단 [영단]에서 개봉!" % [GameData.YEONGDAN_NAMES[tier], l.amount], GameData.YEONGDAN_COLORS[tier])
@@ -1845,7 +1949,7 @@ func give_gear(item: Dictionary, silent: bool = false) -> void:
 	if player.gear_inv.size() >= 40:
 		player.gold += int(item.get("price", 10))
 		if hud != null and not silent:
-			hud.toast("가방이 가득 차 [%s] %s 자동 판매 (+%s G)" % [GameData.RARITY_NAMES[int(item["rarity"])], item["name"], Ui.fmt(int(item.get("price", 10)))])
+			hud.toast("가방이 가득 차 [%s] %s 자동 판매 (+%s 엽전)" % [GameData.RARITY_NAMES[int(item["rarity"])], item["name"], Ui.fmt(int(item.get("price", 10)))])
 		Sfx.play("coin", -4.0)
 		return
 	player.gear_inv.append(GameData.normalize_gear(item))
@@ -1862,7 +1966,7 @@ func give_talisman(item: Dictionary, silent: bool = false) -> void:
 	if player.talismans.size() >= 40:
 		player.gold += int(item.get("price", 10))
 		if hud != null and not silent:
-			hud.toast("부적 주머니가 가득 차 %s 자동 판매 (+%s G)" % [item["name"], Ui.fmt(int(item.get("price", 10)))])
+			hud.toast("부적 주머니가 가득 차 %s 자동 판매 (+%s 엽전)" % [item["name"], Ui.fmt(int(item.get("price", 10)))])
 		Sfx.play("coin", -4.0)
 		return
 	player.talismans.append(item)
@@ -2081,7 +2185,7 @@ func sell_all_extra() -> int:
 	if total > 0:
 		Sfx.play("coin", 0.0)
 		if hud != null:
-			hud.toast("미장착 장비·부적을 모두 판매했습니다 (+%s G)" % Ui.fmt(total), Ui.GOLD)
+			hud.toast("미장착 장비·부적을 모두 판매했습니다 (+%s 엽전)" % Ui.fmt(total), Ui.GOLD)
 	else:
 		if hud != null:
 			hud.toast("판매할 장비·부적이 없습니다")
@@ -2134,7 +2238,7 @@ func open_chest(idx: int) -> bool:
 	var parts: Array = []
 	if int(reward.get("gold", 0)) > 0:
 		player.gold += int(reward["gold"])
-		parts.append("+%s G" % Ui.fmt(int(reward["gold"])))
+		parts.append("+%s 엽전" % Ui.fmt(int(reward["gold"])))
 	if int(reward.get("hp_pot", 0)) > 0:
 		player.hp_pot += int(reward["hp_pot"])
 		parts.append("체력 물약 %d개" % int(reward["hp_pot"]))
@@ -2147,7 +2251,7 @@ func open_chest(idx: int) -> bool:
 			parts.append("새 도술 [%s]" % GameData.skill_name(sk))
 		else:
 			player.gold += 80
-			parts.append("+80 G")
+			parts.append("+80 엽전")
 	if reward.has("outfit"):
 		var of := str(reward["outfit"])
 		if not player.outfits_owned.has(of):
@@ -2317,7 +2421,7 @@ func claim_quest_reward() -> bool:
 	var gold_amt: int = int(q.get("gold", 0))
 	if gold_amt > 0:
 		player.gold += gold_amt
-		parts.append("%s G" % Ui.fmt(gold_amt))
+		parts.append("%s 엽전" % Ui.fmt(gold_amt))
 	if int(q.get("hp_pot", 0)) > 0:
 		player.hp_pot += int(q["hp_pot"])
 		parts.append("체력 물약 %d개" % int(q["hp_pot"]))
@@ -2451,6 +2555,765 @@ func _start_chest_guide() -> void:
 	Sfx.play("click", -2.0, 1.15)
 
 # =====================================================================
+#  v0.3.0 — 비경(화염의 비경 · 영단의 소굴 · 수련의 탑)
+# =====================================================================
+
+func in_dungeon() -> bool:
+	return dungeon_id != "" and GameData.DUNGEONS.has(dungeon_id)
+
+func dungeon_def() -> Dictionary:
+	return GameData.DUNGEONS.get(dungeon_id, {})
+
+func dungeon_record(did: String) -> int:
+	if did == "tower":
+		return maxi(player.tower_best, int(player.dungeon_best.get("tower", 0)))
+	return int(player.dungeon_best.get(did, 0))
+
+func _load_dungeon_stage(did: String) -> void:
+	_clear_stage_nodes()
+	_make_env()
+	stage = Node3D.new()
+	add_child(stage)
+	var dd: Dictionary = GameData.DUNGEONS[did]
+	_build_ground(dd)
+	_build_backdrop(dd)
+	match did:
+		"flame": _build_altar()
+		"den": _build_bamboo()
+		"tower": _build_fog()
+	# 중앙 표식 링
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 2.2
+	tm.outer_radius = 2.4
+	tm.rings = 40
+	tm.ring_segments = 6
+	ring.mesh = tm
+	var rm := StandardMaterial3D.new()
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var ac: Color = dd["accent"]
+	rm.albedo_color = Color(ac.r, ac.g, ac.b, 0.5)
+	ring.material_override = rm
+	ring.position = Vector3(0, 0.06, 0)
+	stage.add_child(ring)
+	cam_rig.position = Vector3(player.pos.x, 0.0, player.pos.y)
+
+func enter_dungeon(did: String) -> bool:
+	if not GameData.DUNGEONS.has(did):
+		return false
+	if in_dungeon():
+		if hud != null:
+			hud.toast("이미 비경에 입장해 있습니다 — 먼저 나가주세요")
+		return false
+	if player.dead:
+		return false
+	field_pos = player.pos
+	field_auto = auto_hunt
+	dungeon_id = did
+	var dd: Dictionary = GameData.DUNGEONS[did]
+	dungeon_floor = 0
+	dungeon_wave = 0
+	dungeon_cleared = 0
+	dungeon_kills = 0
+	dungeon_yd = 0
+	dungeon_time = float(dd.get("time", 0.0))
+	dungeon_phase = "rest"
+	dungeon_rest = 1.0
+	dungeon_spawn_t = 0.2
+	guide_chest = Vector2.INF
+	quest_guide_kind = ""
+	quest_auto_tap = false
+	player.pos = Vector2(0.0, 4.4)
+	player.move_input = Vector2.ZERO
+	player.auto_move = Vector2.ZERO
+	player.vel = Vector2.ZERO
+	player.hp = maxf(player.hp, player.max_hp * 0.5)
+	if player.hp <= 1.0:
+		player.hp = player.max_hp * 0.6
+	auto_hunt = true
+	auto_target = null
+	auto_roam_t = 0.0
+	_load_dungeon_stage(did)
+	if hud != null:
+		hud.banner(str(dd["name"]), str(dd["sub"]), dd["accent"])
+		hud.toast("◆ %s 입장 ◆ %s" % [str(dd["name"]), str(dd["desc"])], dd["accent"])
+		hud.auto_pulse = 1.0
+	Sfx.play("portal", -1.0, 1.1)
+	fx.ring(player.pos, 1.4, dd["accent"], 0.6, 0.2, 2.4)
+	return true
+
+func exit_dungeon(_abandoned: bool = true) -> void:
+	if not in_dungeon():
+		return
+	var was_id := dungeon_id
+	var dd: Dictionary = GameData.DUNGEONS[was_id]
+	dungeon_id = ""
+	dungeon_phase = "rest"
+	boss_alive = false
+	boss = null
+	boss_cd = 0.0
+	player.move_input = Vector2.ZERO
+	player.auto_move = Vector2.ZERO
+	player.vel = Vector2.ZERO
+	if player.dead:
+		player.dead = false
+		player.dead_t = 0.0
+		player.hp = player.max_hp * 0.6
+		player.mp = player.max_mp * 0.5
+	player.pos = field_pos
+	load_zone(zone_id)
+	player.invuln = maxf(player.invuln, 1.5)
+	player.recalc()
+	auto_hunt = field_auto
+	auto_target = null
+	if hud != null:
+		hud.toast("◆ %s에서 나왔습니다 ◆" % str(dd["name"]), Ui.GOLD)
+	fx.ring(player.pos, 1.2, Color(0.6, 0.9, 1.0), 0.5, 0.2, 2.4)
+	save_game()
+
+func _spawn_dungeon_monster(kind: String, pos: Vector2, level: int, hp_bonus: float = 1.0) -> Monster:
+	var m := Monster.new()
+	m.setup(self, kind, maxi(1, level), pos, hp_bonus)
+	add_child(m)
+	monsters.append(m)
+	return m
+
+func _dungeon_alive_count() -> int:
+	var n := 0
+	for m in monsters:
+		if is_instance_valid(m) and m.alive:
+			n += 1
+	return n
+
+func dungeon_boss() -> Monster:
+	for m in monsters:
+		if is_instance_valid(m) and m.alive and m.is_boss:
+			return m
+	return null
+
+func _dungeon_ring_pos(i: int, total: int, radius: float = 4.6) -> Vector2:
+	var a := TAU * float(i) / float(maxi(1, total)) + randf_range(-0.25, 0.25)
+	var r := radius * randf_range(0.82, 1.05)
+	return Vector2(cos(a) * r, sin(a) * r * 0.72)
+
+func _spawn_wave(w: int) -> void:
+	var dd: Dictionary = GameData.DUNGEONS["flame"]
+	var wks: Array = dd["wave_kinds"][clampi(w - 1, 0, dd["wave_kinds"].size() - 1)]
+	var lv: int = maxi(1, player.level + int(dd["level_bonus"]))
+	for i in wks.size():
+		_spawn_dungeon_monster(str(wks[i]), _dungeon_ring_pos(i, wks.size(), 5.0), lv, float(dd["hp_bonus"]))
+	fx.ring(Vector2.ZERO, 1.0, Color(1.0, 0.55, 0.25), 0.5, 0.2, 3.0)
+	if hud != null:
+		hud.toast("화염의 비경 — 웨이브 %d / %d" % [w, int(dd["waves"])], Color(1.0, 0.6, 0.3))
+	Sfx.play("boss_roar", -6.0, 1.3)
+
+func _spawn_den_mob() -> void:
+	var dd: Dictionary = GameData.DUNGEONS["den"]
+	var pool: Array = dd["pool"]
+	var kind: String = str(pool[randi() % pool.size()])
+	var lv: int = maxi(1, player.level + int(dd["level_bonus"]))
+	_spawn_dungeon_monster(kind, _dungeon_ring_pos(randi() % 12, 12, 5.6), lv, float(dd["hp_bonus"]))
+
+func _spawn_tower_floor(n: int) -> void:
+	var lv: int = player.level + n
+	if n % 5 == 0:
+		_spawn_dungeon_monster("boss", Vector2(0.0, -1.5), maxi(3, lv - 2), 0.5 + 0.06 * float(n))
+		fx.ring(Vector2(0.0, -1.5), 2.0, Color(1.0, 0.4, 0.3), 0.7, 0.3, 2.6)
+		if hud != null:
+			hud.toast("수련의 탑 %d층 — 수호자 강림!" % n, Color(1.0, 0.6, 0.45))
+		Sfx.play("boss_roar", -3.0)
+	else:
+		var count: int = mini(1 + int(n / 2.0), 4)
+		var elite_n: int = 1 if n >= 2 else 0
+		var pool: Array = ["kid", "bamboo", "toad", "wraith"]
+		for i in count:
+			var kind: String = "hunter" if i < elite_n else str(pool[(n + i) % pool.size()])
+			_spawn_dungeon_monster(kind, _dungeon_ring_pos(i, count, 4.4), lv, 0.55 + 0.04 * float(n))
+		if hud != null:
+			hud.toast("수련의 탑 %d층 — 적 %d마리" % [n, count], Color(1.0, 0.84, 0.45))
+	Sfx.play("click", -5.0, 1.15)
+
+func _tick_dungeon(delta: float) -> void:
+	if not in_dungeon():
+		return
+	if player.dead:
+		return
+	var dd: Dictionary = GameData.DUNGEONS[dungeon_id]
+	var kind: String = str(dd["kind"])
+	if kind == "wave":
+		dungeon_time = maxf(0.0, dungeon_time - delta)
+		if dungeon_phase == "rest":
+			dungeon_rest -= delta
+			if dungeon_rest <= 0.0:
+				dungeon_wave += 1
+				_spawn_wave(dungeon_wave)
+				dungeon_phase = "fight"
+		elif dungeon_phase == "fight":
+			if _dungeon_alive_count() == 0:
+				dungeon_cleared = dungeon_wave
+				if dungeon_wave >= int(dd["waves"]):
+					_finish_dungeon(true)
+					return
+				dungeon_phase = "rest"
+				dungeon_rest = 1.1
+				if hud != null:
+					hud.toast("웨이브 %d 격파! 다음 웨이브 준비..." % dungeon_wave, Color(1.0, 0.82, 0.45))
+				Sfx.play("levelup", -6.0, 1.15)
+		if dungeon_time <= 0.0 and in_dungeon():
+			_finish_dungeon(false)
+	elif kind == "mob":
+		dungeon_time = maxf(0.0, dungeon_time - delta)
+		dungeon_spawn_t -= delta
+		if dungeon_spawn_t <= 0.0 and _dungeon_alive_count() < int(dd["max_alive"]):
+			dungeon_spawn_t = float(dd["spawn_interval"])
+			_spawn_den_mob()
+		if dungeon_time <= 0.0 and in_dungeon():
+			_finish_dungeon(true)
+	elif kind == "tower":
+		if dungeon_phase == "rest":
+			dungeon_rest -= delta
+			if dungeon_rest <= 0.0:
+				dungeon_floor += 1
+				_spawn_tower_floor(dungeon_floor)
+				dungeon_phase = "fight"
+		elif dungeon_phase == "fight":
+			if _dungeon_alive_count() == 0:
+				_on_tower_floor_clear()
+
+func _on_tower_floor_clear() -> void:
+	var dd: Dictionary = GameData.DUNGEONS["tower"]
+	var rw: Dictionary = dd["reward"]
+	var n: int = dungeon_floor
+	var coin: int = int(rw["coin_base"]) + n * int(rw["coin_per_floor"])
+	player.gold_coin += coin
+	dungeon_cleared = n
+	var parts: Array = ["금전 +%d" % coin]
+	if n > player.tower_best:
+		player.tower_best = n
+		player.dungeon_best["tower"] = n
+		for tm in GameData.TOWER_MILESTONES:
+			if int(tm["floor"]) == n:
+				var mc: int = int(tm.get("coin", 0))
+				if mc > 0:
+					player.gold_coin += mc
+				parts.append("영구 보상 [%s] %s" % [str(tm["name"]), str(tm["desc"])])
+				if hud != null:
+					hud.banner("최고층 갱신!  %d층" % n, "%s — %s" % [str(tm["name"]), str(tm["desc"])], dd["accent"])
+					hud.flash_screen(Color(1.0, 0.86, 0.45, 0.3), 0.3)
+				Sfx.play("levelup", -1.0)
+		player.recalc()
+		player.hp = minf(player.max_hp, player.hp + player.max_hp * 0.15)
+		player.mp = minf(player.max_mp, player.mp + player.max_mp * 0.15)
+	else:
+		player.hp = minf(player.max_hp, player.hp + player.max_hp * 0.12)
+		player.mp = minf(player.max_mp, player.mp + player.max_mp * 0.12)
+	if hud != null:
+		hud.toast("수련의 탑 %d층 격파!  %s" % [n, " · ".join(parts)], Ui.GOLD)
+	Sfx.play("coin", -3.0)
+	dungeon_phase = "rest"
+	dungeon_rest = 1.4
+	save_game()
+
+func _finish_dungeon(success: bool) -> void:
+	if not in_dungeon():
+		return
+	var did := dungeon_id
+	var dd: Dictionary = GameData.DUNGEONS[did]
+	var rw: Dictionary = dd["reward"]
+	var parts: Array = []
+	match did:
+		"flame":
+			var w: int = dungeon_cleared
+			var all_clear: bool = w >= int(dd["waves"])
+			var stones: int = w * int(rw["stone"]) + (int(rw["clear_stone"]) if all_clear else 0)
+			var breaks: int = int(w / int(rw["break_every"])) + (int(rw["clear_break"]) if all_clear else 0)
+			var gold_amt: int = w * int(rw["gold"])
+			var coin: int = int(rw["coin_base"]) + w * int(rw["coin"]) + (int(rw["clear_coin"]) if all_clear else 0)
+			var exp_amt: int = w * int(rw["exp"]) + (int(rw["clear_exp"]) if all_clear else 0)
+			player.stones += stones
+			player.break_stones += breaks
+			player.gold += gold_amt
+			player.gold_coin += coin
+			player.gain_exp(float(exp_amt))
+			parts = ["강화석 +%d" % stones, "돌파석 +%d" % breaks, "엽전 +%s" % Ui.fmt(gold_amt), "금전 +%d" % coin, "EXP +%d" % exp_amt]
+			if w > int(player.dungeon_best.get("flame", 0)):
+				player.dungeon_best["flame"] = w
+			if all_clear and randf() < 0.5:
+				var bpid: String = GameData.random_blueprint_id(0.6)
+				if give_blueprint(bpid, 1, true):
+					parts.append("제작 도안 %s" % str(GameData.blueprint_def(bpid)["bp_name"]))
+		"den":
+			var k: int = dungeon_kills
+			var mid: int = int(rw["mid_base"]) + int(k / int(rw["mid_every"]))
+			var high: int = int(k / int(rw["high_every"]))
+			var shards: int = int(k / int(rw["shard_every"]))
+			var coin2: int = int(rw["coin_base"]) + int(k / int(rw["coin_every"]))
+			var gold2: int = k * int(rw["gold"])
+			var exp2: int = k * int(rw["exp"])
+			player.yeongdan["mid"] = int(player.yeongdan.get("mid", 0)) + mid
+			player.yeongdan["high"] = int(player.yeongdan.get("high", 0)) + high
+			player.skill_shards += shards
+			player.gold_coin += coin2
+			player.gold += gold2
+			player.gain_exp(float(exp2))
+			parts = ["중급 영단 +%d" % mid]
+			if high > 0:
+				parts.append("상급 영단 +%d" % high)
+			if shards > 0:
+				parts.append("도술 조각 +%d" % shards)
+			parts.append("금전 +%d" % coin2)
+			parts.append("엽전 +%s" % Ui.fmt(gold2))
+			parts.append("EXP +%d" % exp2)
+			if k > int(player.dungeon_best.get("den", 0)):
+				player.dungeon_best["den"] = k
+		"tower":
+			parts = ["도달 %d층 · 최고 기록 %d층" % [dungeon_cleared, player.tower_best]]
+			if dungeon_cleared > int(player.dungeon_best.get("tower", 0)):
+				player.dungeon_best["tower"] = dungeon_cleared
+	var status_txt: String = "완료!" if success else ("제한 시간 종료" if did != "tower" else "도전 종료")
+	dungeon_last_result = "%s — %s" % [status_txt, " · ".join(parts)]
+	exit_dungeon(false)
+	if hud != null:
+		hud.banner("%s %s" % [str(dd["name"]), status_txt], " · ".join(parts), dd["accent"])
+		hud.toast("◆ %s %s ◆ %s" % [str(dd["name"]), status_txt, " · ".join(parts)], Ui.GOLD)
+		hud.flash_screen(Color(1.0, 0.86, 0.45, 0.25), 0.3)
+	Sfx.play("levelup", -0.5, 1.1)
+	save_game()
+
+func dungeon_timer_text() -> String:
+	if not in_dungeon():
+		return ""
+	var dd: Dictionary = GameData.DUNGEONS[dungeon_id]
+	if str(dd["kind"]) == "tower":
+		return "무제한"
+	var sec: int = int(ceil(maxf(0.0, dungeon_time)))
+	return "%02d:%02d" % [int(sec / 60.0), sec % 60]
+
+func dungeon_progress_text() -> String:
+	if not in_dungeon():
+		return ""
+	var dd: Dictionary = GameData.DUNGEONS[dungeon_id]
+	match str(dd["kind"]):
+		"wave":
+			var cur_w: int = clampi(dungeon_wave + (1 if dungeon_phase == "rest" else 0), 1, int(dd["waves"]))
+			return "웨이브 %d / %d · 남은 요괴 %d · 처치 %d" % [cur_w, int(dd["waves"]), _dungeon_alive_count(), dungeon_kills]
+		"mob":
+			return "처치 %d · 영단 %d · 남은 요괴 %d" % [dungeon_kills, dungeon_yd, _dungeon_alive_count()]
+		"tower":
+			return "도전 층 %d · 처치 %d · 최고 기록 %d층" % [maxi(1, dungeon_floor), dungeon_kills, player.tower_best]
+	return ""
+
+# =====================================================================
+#  v0.3.0 — 대장간(제작 도안 · 장비 제작)
+# =====================================================================
+
+func give_blueprint(bp_id: String, n: int = 1, silent: bool = false) -> bool:
+	var d: Dictionary = GameData.blueprint_def(bp_id)
+	if d.is_empty():
+		return false
+	player.blueprints[bp_id] = int(player.blueprints.get(bp_id, 0)) + n
+	if hud != null and not silent:
+		hud.toast("제작 도안 획득: %s ×%d — 메뉴 [대장간]에서 제작!" % [str(d["bp_name"]), n], GameData.RARITY_COLORS[int(d["rarity"])])
+		hud.bag_pulse = 1.0
+	Sfx.play("talisman", -5.0, 1.25)
+	return true
+
+func blueprint_owned(bp_id: String) -> int:
+	return int(player.blueprints.get(bp_id, 0))
+
+func can_craft(bp_id: String) -> bool:
+	var d: Dictionary = GameData.blueprint_def(bp_id)
+	if d.is_empty() or blueprint_owned(bp_id) < 1:
+		return false
+	var c: Dictionary = d["cost"]
+	return player.gold >= int(c["gold"]) and player.stones >= int(c["stones"]) and player.break_stones >= int(c["break"]) and player.gold_coin >= int(c["coin"])
+
+func craft_gear(bp_id: String) -> bool:
+	var d: Dictionary = GameData.blueprint_def(bp_id)
+	if d.is_empty():
+		return false
+	if blueprint_owned(bp_id) < 1:
+		if hud != null:
+			hud.toast("보유한 [%s]이(가) 없습니다 — 보스·비경·문파·거래소에서 획득" % str(d.get("bp_name", "")), Ui.TEXT_DIM)
+		Sfx.play("click", -8.0)
+		return false
+	if not can_craft(bp_id):
+		var c0: Dictionary = d["cost"]
+		if hud != null:
+			hud.toast("제작 재료 부족 — 필요: 엽전 %s · 강화석 %d · 돌파석 %d · 금전 %d" % [Ui.fmt(int(c0["gold"])), int(c0["stones"]), int(c0["break"]), int(c0["coin"])])
+		Sfx.play("click", -8.0)
+		return false
+	var c: Dictionary = d["cost"]
+	player.gold -= int(c["gold"])
+	player.stones -= int(c["stones"])
+	player.break_stones -= int(c["break"])
+	player.gold_coin -= int(c["coin"])
+	player.blueprints[bp_id] = blueprint_owned(bp_id) - 1
+	if int(player.blueprints[bp_id]) <= 0:
+		player.blueprints.erase(bp_id)
+	var ilvl: int = GameData.blueprint_ilvl(int(d["rarity"]), player.level)
+	var item: Dictionary = GameData.make_gear(str(d["slot"]), int(d["rarity"]), ilvl, str(d.get("weapon_type", "")), -1.0, true)
+	give_gear(item)
+	if hud != null:
+		hud.banner("제작 완료!", "%s — %s" % [str(d["bp_name"]), GameData.gear_display_name(item)], GameData.RARITY_COLORS[int(d["rarity"])])
+		hud.flash_screen(Color(1.0, 0.86, 0.45, 0.3), 0.3)
+	Sfx.play("levelup", -3.0, 1.2)
+	save_game()
+	return true
+
+# =====================================================================
+#  v0.3.0 — 사냥 지표 · 절전 모드 · 오프라인 자동사냥 정산
+# =====================================================================
+
+func _push_ev(kind: String, amount: float) -> void:
+	match kind:
+		"kills": ev_kills.append([metric_t, amount])
+		"exp": ev_exp.append([metric_t, amount])
+		"gold": ev_gold.append([metric_t, amount])
+		"yd": ev_yd.append([metric_t, amount])
+		"coin": ev_coin.append([metric_t, amount])
+
+func _prune_one(arr: Array) -> void:
+	var cutoff: float = metric_t - 62.0
+	while arr.size() > 0 and float(arr[0][0]) < cutoff:
+		arr.pop_front()
+
+func _prune_metrics() -> void:
+	_prune_one(ev_kills)
+	_prune_one(ev_exp)
+	_prune_one(ev_gold)
+	_prune_one(ev_yd)
+	_prune_one(ev_coin)
+
+func _rate_per_hour(arr: Array) -> float:
+	var total := 0.0
+	var cutoff: float = metric_t - 60.0
+	for e in arr:
+		if float(e[0]) >= cutoff:
+			total += float(e[1])
+	var window: float = clampf(metric_t, 5.0, 60.0)
+	return total * (3600.0 / window)
+
+func kills_per_min() -> float:
+	return _rate_per_hour(ev_kills) / 60.0
+
+func yeongdan_per_hour() -> float:
+	return _rate_per_hour(ev_yd)
+
+func exp_per_hour() -> float:
+	return _rate_per_hour(ev_exp)
+
+func gold_per_hour() -> float:
+	return _rate_per_hour(ev_gold)
+
+func set_sleep(on: bool) -> void:
+	if sleep_mode == on:
+		return
+	sleep_mode = on
+	if on:
+		sleep_time = 0.0
+		sleep_exp = 0.0
+		sleep_gold = 0
+		sleep_kills = 0
+		sleep_yd = 0
+		if not auto_hunt:
+			auto_hunt = true
+		if hud != null:
+			hud.toast("절전 모드 — 자동사냥을 이어갑니다. 화면을 탭하거나 밀어서 해제", Ui.GOLD)
+		Sfx.play("click", -3.0, 0.8)
+	else:
+		if hud != null:
+			hud.toast("절전 모드 해제 — 처치 %d · EXP %d · 엽전 %s · 영단 %d" % [sleep_kills, int(sleep_exp), Ui.fmt(sleep_gold), sleep_yd], Ui.GOLD)
+		Sfx.play("click", -3.0, 1.15)
+
+func zone_offline_kpm() -> float:
+	return float(GameData.OFFLINE_KPM.get(zone_id, 12.0))
+
+func compute_offline_reward(elapsed_sec: float) -> Dictionary:
+	var sec: float = clampf(elapsed_sec, 0.0, GameData.OFFLINE_MAX_SEC)
+	if sec < GameData.OFFLINE_MIN_SEC:
+		return {}
+	var minutes: float = sec / 60.0
+	var kpm: float = zone_offline_kpm() * GameData.OFFLINE_EFF
+	var kills: int = maxi(1, int(round(kpm * minutes)))
+	var zd: Dictionary = GameData.ZONES.get(zone_id, GameData.ZONES["village"])
+	var lv: int = maxi(1, player.level)
+	var exp_sum := 0.0
+	var gold_sum := 0.0
+	var n_kinds := 0
+	for sp in zd.get("spawns", []):
+		var md: Dictionary = GameData.MONSTERS.get(str(sp["kind"]), {})
+		if md.is_empty():
+			continue
+		exp_sum += float(md["exp"]) * (1.0 + 0.06 * float(lv - 1))
+		gold_sum += float(int(md["gold"][0]) + int(md["gold"][1])) * 0.5 * (1.0 + 0.1 * float(lv - 1))
+		n_kinds += 1
+	if n_kinds <= 0:
+		n_kinds = 1
+		exp_sum = 12.0
+		gold_sum = 6.0
+	var avg_exp: float = exp_sum / float(n_kinds)
+	var avg_gold: float = gold_sum / float(n_kinds)
+	var exp_gain: int = int(round(avg_exp * kills * 0.7))
+	var gold_gain: int = int(round(avg_gold * kills * 0.7))
+	var yd_total: float = kills * 0.32
+	var low: int = int(round(yd_total * 0.86))
+	var mid: int = int(round(yd_total * 0.14))
+	var stones: int = int(round(kills * 0.28))
+	return {"seconds": sec, "zone": zone_id, "kills": kills, "exp": exp_gain, "gold": gold_gain, "yeongdan": {"low": low, "mid": mid}, "stones": stones, "kills_pm": kpm}
+
+func offer_offline_settlement(elapsed_sec: float) -> Dictionary:
+	var rw: Dictionary = compute_offline_reward(elapsed_sec)
+	if rw.is_empty():
+		return {}
+	pending_offline = rw
+	if hud != null:
+		hud.open_offline_modal(rw)
+	return rw
+
+func claim_offline_reward() -> Dictionary:
+	if pending_offline.is_empty():
+		return {}
+	var rw: Dictionary = pending_offline
+	pending_offline = {}
+	player.gain_exp(float(rw["exp"]))
+	player.gold += int(rw["gold"])
+	player.stones += int(rw["stones"])
+	var yd_rw: Dictionary = rw["yeongdan"]
+	player.yeongdan["low"] = int(player.yeongdan.get("low", 0)) + int(yd_rw.get("low", 0))
+	player.yeongdan["mid"] = int(player.yeongdan.get("mid", 0)) + int(yd_rw.get("mid", 0))
+	if hud != null:
+		hud.modal_open = false
+		hud.toast("오프라인 자동사냥 보상 수령!  EXP %d · 엽전 %s · 영단 하급 %d · 중급 %d · 강화석 %d" % [int(rw["exp"]), Ui.fmt(int(rw["gold"])), int(yd_rw.get("low", 0)), int(yd_rw.get("mid", 0)), int(rw["stones"])], Ui.GOLD)
+		hud.flash_screen(Color(1.0, 0.85, 0.45, 0.22), 0.3)
+	Sfx.play("levelup", -2.0, 1.15)
+	save_game()
+	return rw
+
+# =====================================================================
+#  v0.3.0 — 금전 거래소 (비귀속 장비 · 도안 · 돌파석 · 영단)
+# =====================================================================
+
+func _load_market_from_save(st: Dictionary) -> void:
+	market_listings = []
+	var ml: Array = st.get("market_listings", [])
+	if ml is Array:
+		for l in ml:
+			if l is Dictionary and not l.is_empty():
+				var ld: Dictionary = l
+				ld["color"] = Color(str(ld.get("color", "#ffffff")))
+				market_listings.append(ld)
+	market_pending = []
+	var mp: Array = st.get("market_pending", [])
+	if mp is Array:
+		for p in mp:
+			if p is Dictionary and not p.is_empty():
+				var pd: Dictionary = p
+				pd["color"] = Color(str(pd.get("color", "#ffffff")))
+				market_pending.append(pd)
+	market_refresh_t = float(st.get("market_refresh_t", 0.0))
+	market_next_id = maxi(1, int(st.get("market_next_id", 1)))
+	if market_listings.is_empty():
+		gen_market_listings()
+
+func _market_for_save(arr: Array) -> Array:
+	var out: Array = []
+	for l in arr:
+		var c: Dictionary = (l as Dictionary).duplicate(true)
+		var col = c.get("color", Color(1, 1, 1))
+		c["color"] = ("#" + (col as Color).to_html(false)) if col is Color else "#ffffff"
+		out.append(c)
+	return out
+
+func gen_market_listings() -> void:
+	market_listings = []
+	for i in GameData.MARKET_SIZE:
+		var l: Dictionary = {}
+		match i:
+			0, 1:
+				var it: Dictionary = GameData.roll_gear(player.level + 1, 0.35)
+				it["bound"] = 0
+				l = {"kind": "gear", "name": "%s [%s]" % [str(it["name"]), GameData.RARITY_NAMES[int(it["rarity"])]], "desc": GameData.gear_summary(it), "price": GameData.market_gear_price(it), "payload": it, "icon": str(GameData.GEAR_ICONS.get(str(it["slot"]), "icon_weapon.png")), "color": GameData.RARITY_COLORS[int(it["rarity"])]}
+			2:
+				var bpid: String = GameData.random_blueprint_id(0.4)
+				var bd: Dictionary = GameData.blueprint_def(bpid)
+				l = {"kind": "blueprint", "name": str(bd["bp_name"]), "desc": str(bd["desc"]), "price": GameData.market_bp_price(bpid), "payload": {"bp_id": bpid}, "icon": "icon_blueprint.png", "color": bd["color"]}
+			3:
+				l = {"kind": "breakstone", "name": "돌파석 ×2", "desc": "개방·돌파·도안 제작 재료", "price": GameData.MARKET_COIN_BREAK * 2, "payload": {"n": 2}, "icon": "icon_breakstone.png", "color": Color(1.0, 0.6, 0.5)}
+			4:
+				var high_t: bool = randf() < 0.45
+				var yt: String = "high" if high_t else "mid"
+				var yn: int = 1 if high_t else 2
+				l = {"kind": "yeongdan", "name": "%s ×%d" % [str(GameData.YEONGDAN_NAMES[yt]), yn], "desc": "개봉 시 재화·도술 조각·장비", "price": int(GameData.MARKET_COIN_YEONGDAN[yt]) * yn, "payload": {"tier": yt, "n": yn}, "icon": str(GameData.YEONGDAN_ICONS[yt]), "color": GameData.YEONGDAN_COLORS[yt]}
+			_:
+				l = {"kind": "stones", "name": "강화석 ×10", "desc": "장비 강화 재료", "price": GameData.MARKET_COIN_STONES10, "payload": {"n": 10}, "icon": "icon_stone.png", "color": Color(1.0, 0.82, 0.45)}
+		l["id"] = "m%d" % market_next_id
+		market_next_id += 1
+		market_listings.append(l)
+	market_refresh_t = GameData.MARKET_REFRESH_SEC
+
+func market_tick(delta: float) -> void:
+	if delta <= 0.0:
+		return
+	market_refresh_t = maxf(0.0, market_refresh_t - delta)
+	var i := market_pending.size() - 1
+	while i >= 0:
+		var p: Dictionary = market_pending[i]
+		p["t"] = float(p.get("t", 0.0)) - delta
+		if float(p["t"]) <= 0.0:
+			var gross: int = int(p.get("price", 1))
+			var net: int = maxi(1, int(floor(float(gross) * (1.0 - GameData.MARKET_FEE))))
+			player.gold_coin += net
+			market_pending.remove_at(i)
+			if hud != null:
+				hud.toast("거래소 판매 완료: %s  →  금전 +%d" % [str(p.get("name", "")), net], Ui.GOLD)
+			Sfx.play("coin", -4.0, 0.95)
+		i -= 1
+	if market_refresh_t <= 0.0 and market_pending.is_empty():
+		market_refresh()
+
+func market_refresh() -> void:
+	gen_market_listings()
+	if hud != null:
+		hud.toast("거래소에 새 매물이 등록되었습니다", Ui.GOLD)
+	market_refresh_t = GameData.MARKET_REFRESH_SEC
+
+func market_buy(listing_id: String) -> bool:
+	var idx := -1
+	for i in market_listings.size():
+		if str(market_listings[i].get("id", "")) == listing_id:
+			idx = i
+			break
+	if idx < 0:
+		return false
+	var l: Dictionary = market_listings[idx]
+	var price: int = int(l.get("price", 0))
+	if player.gold_coin < price:
+		if hud != null:
+			hud.toast("금전이 부족합니다 — 필요 %d 금전 (보유 %d)" % [price, player.gold_coin])
+		Sfx.play("click", -8.0)
+		return false
+	player.gold_coin -= price
+	market_listings.remove_at(idx)
+	match str(l["kind"]):
+		"gear":
+			var it: Dictionary = l["payload"]
+			it["bound"] = 1
+			give_gear(it)
+		"blueprint":
+			give_blueprint(str(l["payload"]["bp_id"]), 1)
+		"breakstone":
+			player.break_stones += int(l["payload"].get("n", 1))
+		"yeongdan":
+			var tier: String = str(l["payload"].get("tier", "mid"))
+			player.yeongdan[tier] = int(player.yeongdan.get(tier, 0)) + int(l["payload"].get("n", 1))
+		"stones":
+			player.stones += int(l["payload"].get("n", 10))
+	if hud != null:
+		hud.toast("거래소 구매: %s  (-%d 금전)" % [str(l["name"]), price], Ui.GOLD)
+	Sfx.play("coin", -2.0)
+	save_game()
+	return true
+
+## 거래소 등록 가능한 비귀속 장비 인덱스 (강화·제작·구매 이력 없는 필드 드랍 장비)
+func market_sellable_gear_indices() -> Array:
+	var out: Array = []
+	for i in player.gear_inv.size():
+		var it: Dictionary = player.gear_inv[i]
+		if int(it.get("bound", 0)) == 1:
+			continue
+		if int(it.get("enh", 0)) > 0 or int(it.get("opened", 0)) > 0 or int(it.get("break_lv", 0)) > 0 or int(it.get("awaken", 0)) > 0:
+			continue
+		out.append(i)
+	return out
+
+func _queue_market_sale(kind: String, sname: String, price: int, icon: String, color: Color) -> void:
+	market_pending.append({"kind": kind, "name": sname, "price": price, "icon": icon, "color": color, "t": GameData.MARKET_PENDING_SEC, "id": "p%d" % market_next_id})
+	market_next_id += 1
+
+func market_register_gear(idx: int) -> bool:
+	if idx < 0 or idx >= player.gear_inv.size():
+		return false
+	if not market_sellable_gear_indices().has(idx):
+		if hud != null:
+			hud.toast("이 장비는 귀속되어 거래소에 등록할 수 없습니다 (강화·제작·구매 장비)", Ui.TEXT_DIM)
+		Sfx.play("click", -8.0)
+		return false
+	var it: Dictionary = player.gear_inv[idx]
+	var price: int = GameData.market_gear_price(it)
+	var gname: String = "%s [%s]" % [str(it["name"]), GameData.RARITY_NAMES[int(it["rarity"])]]
+	var col: Color = GameData.RARITY_COLORS[int(it["rarity"])]
+	var icon: String = str(GameData.GEAR_ICONS.get(str(it["slot"]), "icon_weapon.png"))
+	player.gear_inv.remove_at(idx)
+	_queue_market_sale("gear", gname, price, icon, col)
+	if hud != null:
+		hud.toast("거래소 등록: %s  →  %d 금전 예상 (수수료 5%%)" % [gname, price], Ui.GOLD)
+	Sfx.play("talisman", -4.0, 1.1)
+	save_game()
+	return true
+
+func market_register_blueprint(bp_id: String) -> bool:
+	var d: Dictionary = GameData.blueprint_def(bp_id)
+	if d.is_empty() or int(player.blueprints.get(bp_id, 0)) < 1:
+		return false
+	player.blueprints[bp_id] = int(player.blueprints[bp_id]) - 1
+	if int(player.blueprints[bp_id]) <= 0:
+		player.blueprints.erase(bp_id)
+	var price: int = GameData.market_bp_price(bp_id)
+	_queue_market_sale("blueprint", str(d["bp_name"]), price, "icon_blueprint.png", d["color"])
+	if hud != null:
+		hud.toast("거래소 등록: %s  →  %d 금전 예상" % [str(d["bp_name"]), price], Ui.GOLD)
+	Sfx.play("talisman", -4.0, 1.1)
+	save_game()
+	return true
+
+func market_register_breakstone() -> bool:
+	if player.break_stones < 1:
+		return false
+	player.break_stones -= 1
+	_queue_market_sale("breakstone", "돌파석 ×1", GameData.MARKET_COIN_BREAK, "icon_breakstone.png", Color(1.0, 0.6, 0.5))
+	if hud != null:
+		hud.toast("거래소 등록: 돌파석 ×1  →  %d 금전 예상" % GameData.MARKET_COIN_BREAK, Ui.GOLD)
+	Sfx.play("talisman", -4.0, 1.1)
+	save_game()
+	return true
+
+func market_register_yeongdan(tier: String) -> bool:
+	if not GameData.MARKET_COIN_YEONGDAN.has(tier):
+		return false
+	if int(player.yeongdan.get(tier, 0)) < 1:
+		return false
+	player.yeongdan[tier] = int(player.yeongdan[tier]) - 1
+	var price: int = int(GameData.MARKET_COIN_YEONGDAN[tier])
+	_queue_market_sale("yeongdan", "%s ×1" % str(GameData.YEONGDAN_NAMES[tier]), price, str(GameData.YEONGDAN_ICONS[tier]), GameData.YEONGDAN_COLORS[tier])
+	if hud != null:
+		hud.toast("거래소 등록: %s  →  %d 금전 예상" % [str(GameData.YEONGDAN_NAMES[tier]), price], Ui.GOLD)
+	Sfx.play("talisman", -4.0, 1.1)
+	save_game()
+	return true
+
+func market_best_yeongdan_tier() -> String:
+	for t in ["high", "mid", "low"]:
+		if int(player.yeongdan.get(t, 0)) > 0:
+			return str(t)
+	return ""
+
+func market_best_blueprint() -> String:
+	var best := ""
+	var best_r := -1
+	for bpid in player.blueprints.keys():
+		if int(player.blueprints[bpid]) < 1:
+			continue
+		var d: Dictionary = GameData.blueprint_def(str(bpid))
+		if d.is_empty():
+			continue
+		if int(d["rarity"]) > best_r:
+			best_r = int(d["rarity"])
+			best = str(bpid)
+	return best
+
+# =====================================================================
 #  v0.2.0 — 장비 강화·개방·돌파·각성 / 분해 환급
 # =====================================================================
 
@@ -2468,7 +3331,7 @@ func enhance_gear(it: Dictionary) -> bool:
 	var need_s: int = int(c["stone"])
 	if player.gold < need_g or player.stones < need_s:
 		if hud != null:
-			hud.toast("강화 재료 부족 — 필요: %s G · 강화석 %d (보유 %s G · %d)" % [Ui.fmt(need_g), need_s, Ui.fmt(player.gold), player.stones])
+			hud.toast("강화 재료 부족 — 필요: %s 엽전 · 강화석 %d (보유 %s 엽전 · %d)" % [Ui.fmt(need_g), need_s, Ui.fmt(player.gold), player.stones])
 		Sfx.play("click", -8.0)
 		return false
 	player.gold -= need_g
@@ -2482,7 +3345,7 @@ func enhance_gear(it: Dictionary) -> bool:
 		if lvl + 1 == GameData.ENH_MAX:
 			hud.toast("강화 완료! [%s] +%d — [개방] 가능! (실패 없는 강화)" % [it["name"], GameData.ENH_MAX], Ui.GOLD)
 		else:
-			hud.toast("강화 성공! [%s] %s (재료 %s G · 강화석 %d · 실패 없음)" % [it["name"], next_lbl, Ui.fmt(need_g), need_s], Color(1.0, 0.86, 0.5))
+			hud.toast("강화 성공! [%s] %s (재료 %s 엽전 · 강화석 %d · 실패 없음)" % [it["name"], next_lbl, Ui.fmt(need_g), need_s], Color(1.0, 0.86, 0.5))
 	Sfx.play("click", -3.0, 1.05 + 0.004 * float(lvl))
 	if (lvl + 1) % 10 == 0:
 		Sfx.play("levelup", -8.0, 1.2)
@@ -2518,7 +3381,7 @@ func open_gear(it: Dictionary) -> bool:
 	var c: Dictionary = GameData.open_cost()
 	if player.gold < int(c["gold"]) or player.break_stones < int(c["break"]):
 		if hud != null:
-			hud.toast("개방 재료 부족 — 필요: %s G · 돌파석 %d (보유 %d)" % [Ui.fmt(int(c["gold"])), int(c["break"]), player.break_stones])
+			hud.toast("개방 재료 부족 — 필요: %s 엽전 · 돌파석 %d (보유 %d)" % [Ui.fmt(int(c["gold"])), int(c["break"]), player.break_stones])
 		Sfx.play("click", -8.0)
 		return false
 	player.gold -= int(c["gold"])
@@ -2528,7 +3391,7 @@ func open_gear(it: Dictionary) -> bool:
 	it["inv_break"] = int(it.get("inv_break", 0)) + int(c["break"])
 	player.recalc()
 	if hud != null:
-		hud.toast("개방 성공! [%s] — 능력치 +10%% · 돌파 %d단계 개방 (돌파석 %d · %s G)" % [it["name"], GameData.BREAK_MAX, int(c["break"]), Ui.fmt(int(c["gold"]))], Ui.GOLD)
+		hud.toast("개방 성공! [%s] — 능력치 +10%% · 돌파 %d단계 개방 (돌파석 %d · %s 엽전)" % [it["name"], GameData.BREAK_MAX, int(c["break"]), Ui.fmt(int(c["gold"]))], Ui.GOLD)
 		hud.flash_screen(Color(1.0, 0.8, 0.4, 0.18), 0.25)
 	Sfx.play("levelup", -4.0, 1.05)
 	save_game()
@@ -2551,7 +3414,7 @@ func breakthrough_gear(it: Dictionary) -> bool:
 	var c: Dictionary = GameData.break_cost(bl)
 	if player.gold < int(c["gold"]) or player.break_stones < int(c["break"]):
 		if hud != null:
-			hud.toast("돌파 재료 부족 — 필요: %s G · 돌파석 %d (보유 %d)" % [Ui.fmt(int(c["gold"])), int(c["break"]), player.break_stones])
+			hud.toast("돌파 재료 부족 — 필요: %s 엽전 · 돌파석 %d (보유 %d)" % [Ui.fmt(int(c["gold"])), int(c["break"]), player.break_stones])
 		Sfx.play("click", -8.0)
 		return false
 	player.gold -= int(c["gold"])
@@ -2561,7 +3424,7 @@ func breakthrough_gear(it: Dictionary) -> bool:
 	it["inv_break"] = int(it.get("inv_break", 0)) + int(c["break"])
 	player.recalc()
 	if hud != null:
-		hud.toast("돌파 성공! [%s] 돌파 %d/%d — 능력치 상승 (돌파석 %d · %s G)" % [it["name"], bl + 1, GameData.BREAK_MAX, int(c["break"]), Ui.fmt(int(c["gold"]))], Ui.GOLD)
+		hud.toast("돌파 성공! [%s] 돌파 %d/%d — 능력치 상승 (돌파석 %d · %s 엽전)" % [it["name"], bl + 1, GameData.BREAK_MAX, int(c["break"]), Ui.fmt(int(c["gold"]))], Ui.GOLD)
 	Sfx.play("levelup", -4.0, 1.12)
 	if bl + 1 == GameData.BREAK_MAX:
 		Sfx.play("ult", -10.0, 1.3)
@@ -2599,7 +3462,7 @@ func awaken_gear(it: Dictionary) -> bool:
 	var c: Dictionary = GameData.awaken_cost(aw)
 	if player.gold < int(c["gold"]):
 		if hud != null:
-			hud.toast("각성 재료 부족 — 필요: %s G" % Ui.fmt(int(c["gold"])))
+			hud.toast("각성 재료 부족 — 필요: %s 엽전" % Ui.fmt(int(c["gold"])))
 		Sfx.play("click", -8.0)
 		return false
 	player.gold -= int(c["gold"])
@@ -2640,7 +3503,7 @@ func dismantle_gear(it: Dictionary) -> bool:
 	player.break_stones += int(r["break"])
 	player.recalc()
 	if hud != null:
-		var parts: Array = ["+%s G" % Ui.fmt(int(r["gold"]))]
+		var parts: Array = ["+%s 엽전" % Ui.fmt(int(r["gold"]))]
 		if int(r["stone"]) > 0:
 			parts.append("강화석 +%d" % int(r["stone"]))
 		if int(r["break"]) > 0:
@@ -2713,7 +3576,7 @@ func open_yeongdan_tier(tier: String, count: int = 1) -> Array:
 	var lines: Array = []
 	if int(acc["gold"]) > 0:
 		player.gold += int(acc["gold"])
-		lines.append({"text": "+%s G" % Ui.fmt(int(acc["gold"])), "color": Ui.GOLD, "kind": "gold"})
+		lines.append({"text": "+%s 엽전" % Ui.fmt(int(acc["gold"])), "color": Ui.GOLD, "kind": "gold"})
 	if int(acc["stones"]) > 0:
 		player.stones += int(acc["stones"])
 		lines.append({"text": "강화석 +%d" % int(acc["stones"]), "color": Color(1.0, 0.82, 0.45)})
@@ -2730,7 +3593,7 @@ func open_yeongdan_tier(tier: String, count: int = 1) -> Array:
 		give_talisman(t, true)
 		lines.append({"text": "부적: %s" % str(t["name"]), "color": GameData.RARITY_COLORS[int(t["rarity"])]})
 	if lines.is_empty():
-		lines.append({"text": "변방의 티끌... (+0 G)", "color": Ui.TEXT_DIM})
+		lines.append({"text": "변방의 티끌... (+0 엽전)", "color": Ui.TEXT_DIM})
 	save_game()
 	return lines
 
@@ -2787,7 +3650,7 @@ func exchange_skill_shards() -> Dictionary:
 	var out: Dictionary = {}
 	if locked.is_empty():
 		player.gold += GameData.SHARD_FALLBACK_GOLD
-		out = {"text": "도술 조각 %d개 → +%s G" % [cost, Ui.fmt(GameData.SHARD_FALLBACK_GOLD)], "color": Ui.GOLD}
+		out = {"text": "도술 조각 %d개 → +%s 엽전" % [cost, Ui.fmt(GameData.SHARD_FALLBACK_GOLD)], "color": Ui.GOLD}
 	else:
 		var got: String = str(locked[randi() % locked.size()])
 		unlock_skill(got, true)
@@ -2878,6 +3741,13 @@ func guild_claim_weekly() -> Dictionary:
 	if int(tier.get("yd_high", 0)) > 0:
 		player.yeongdan["high"] = int(player.yeongdan.get("high", 0)) + int(tier["yd_high"])
 		parts.append("상급 영단 +%d" % int(tier["yd_high"]))
+	if int(tier.get("coin", 0)) > 0:
+		player.gold_coin += int(tier["coin"])
+		parts.append("금전 +%d" % int(tier["coin"]))
+	for bi in int(tier.get("bp", 0)):
+		var gbpid: String = GameData.random_blueprint_id(0.5)
+		if give_blueprint(gbpid, 1, true):
+			parts.append("도안 %s" % str(GameData.blueprint_def(gbpid)["bp_name"]))
 	if hud != null:
 		hud.toast("분신 토벌령 주간 보상 [%s] 수령!  %s" % [str(tier["name"]), " · ".join(parts)], Ui.GOLD)
 		hud.flash_screen(Color(1.0, 0.84, 0.42, 0.25), 0.3)
@@ -2929,6 +3799,10 @@ func guild_buy(id: String) -> bool:
 func run_test_action(action: String) -> void:
 	match action:
 		"gold": test_grant_gold()
+		"coin": test_grant_coin()
+		"blueprint": test_give_blueprints()
+		"offline": test_offline_2h()
+		"market": market_refresh()
 		"level": test_level_up()
 		"skills": test_unlock_all_skills()
 		"cosmetics": test_unlock_cosmetics()
@@ -2954,7 +3828,7 @@ func run_test_action(action: String) -> void:
 func test_grant_gold(amount: int = 10000) -> void:
 	player.gold += amount
 	if hud != null:
-		hud.toast("TEST: +%s G 지급" % Ui.fmt(amount), Ui.GOLD)
+		hud.toast("TEST: +%s 엽전 지급" % Ui.fmt(amount), Ui.GOLD)
 	Sfx.play("coin", -3.0)
 
 func test_level_up(n: int = 5) -> bool:
@@ -3060,20 +3934,54 @@ func test_skip_quest() -> void:
 	quest_prog = int(quest_def()["need"])
 	_quest_completed_notify()
 
+func test_grant_coin(amount: int = 100) -> int:
+	player.gold_coin += amount
+	if hud != null:
+		hud.toast("TEST: 금전 +%d 지급" % amount, Color(1.0, 0.8, 0.3))
+	Sfx.play("coin", -3.0, 0.9)
+	return amount
+
+func test_give_blueprints(n: int = 3) -> int:
+	var got: int = 0
+	for i in n:
+		var bpid: String = GameData.random_blueprint_id(0.0, int(GameData.BP_RARITIES[i % GameData.BP_RARITIES.size()]))
+		give_blueprint(bpid, 1, true)
+		got += 1
+	# 무기 4유형 중 도검 희귀 도안 확정 1장
+	var sword_bp: String = GameData.blueprint_id(2, "sword")
+	give_blueprint(sword_bp, 1, true)
+	got += 1
+	if hud != null:
+		hud.toast("TEST: 제작 도안 %d장 지급 (희귀·영웅·전설)" % got, Ui.GOLD)
+	Sfx.play("talisman", -3.0, 1.15)
+	return got
+
+func test_offline_2h() -> void:
+	var rw: Dictionary = offer_offline_settlement(7200.0)
+	if hud != null and not rw.is_empty():
+		hud.modal_open = true
+		hud.modal_kind = "offline"
+
 # =====================================================================
 #  저장 / 이어하기
 # =====================================================================
 
 func save_game() -> void:
-	if player == null or player.dead or player.hp <= 0.0:
+	if player == null or player.dead or player.hp <= 0.0 or not pending_offline.is_empty():
 		return
 	var d: Dictionary = player.to_save()
 	d["zone"] = zone_id
-	d["pos"] = [player.pos.x, player.pos.y]
+	var spos: Vector2 = field_pos if in_dungeon() else player.pos
+	d["pos"] = [spos.x, spos.y]
 	d["chests"] = chests_state.duplicate(true)
 	d["quest_idx"] = quest_idx
 	d["quest_prog"] = quest_prog
-	d["auto"] = auto_hunt
+	d["auto"] = field_auto if in_dungeon() else auto_hunt
+	d["saved_at"] = int(Time.get_unix_time_from_system())
+	d["market_listings"] = _market_for_save(market_listings)
+	d["market_pending"] = _market_for_save(market_pending)
+	d["market_refresh_t"] = market_refresh_t
+	d["market_next_id"] = market_next_id
 	var f := FileAccess.open("user://save.json", FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify(d))
@@ -3088,6 +3996,6 @@ static func read_save() -> Dictionary:
 	var txt := f.get_as_text()
 	f.close()
 	var parsed = JSON.parse_string(txt)
-	if parsed is Dictionary and int(parsed.get("ver", 0)) in [1, 2] and parsed.has("deck"):
+	if parsed is Dictionary and int(parsed.get("ver", 0)) in [1, 2, 3] and parsed.has("deck"):
 		return parsed
 	return {}

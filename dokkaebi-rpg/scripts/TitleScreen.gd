@@ -56,10 +56,10 @@ func _draw() -> void:
 	Ui.ltext(self, Vector2(pr.position.x + 28, pr.position.y + 16), "초반부터 시원한 손맛 · 무직업 자유 도술 덱", 23, Ui.GOLD, Ui.serif(), 3)
 	var feats: Array = [
 		["도술 덱 · 프리셋 A/B", "16종 도술을 5칸(문파 수련 시 6칸)에 조합, 같은 계열 3개 → 각성비기! 사냥↔보스 원터치 전환."],
-		["안개보 회피 · 보스전", "보스 장판을 안개보 무적 판정으로 피하면 회피 성공! 궁극 게이지 보너스, 후판정 보스전."],
-		["2.5D 하이브리드", "3D 한옥 마을·대나무숲·안개 고개·혈월 제단 위 2D 빌보드, 시점 회전(◀ ▶) 지원."],
-		["실패 없는 +50 강화", "6부위 장비 강화→개방→돌파→각성, 분해 100% 환급 · 영단 개봉 · 구역 올클리어 · 문파."],
-		["살아 움직이는 2.5D", "다중 프레임 보행·질주·공격 모션, 관성 이동, 부드러운 카메라, AUTO 사냥·자동 물약 %."],
+		["비경 3종 · 수련의 탑", "화염의 비경·영단의 소굴·수련의 탑 3종 — 최고층 기록과 영구 보상, 금전 수급."],
+		["대장간 · 금전 거래소", "제작 도안으로 희귀·영웅·전설 장비 제작, 비귀속 장비·도안·재료를 금전으로 거래."],
+		["절전 · 오프라인 정산", "HUD [절전]에서 분당 처치·시간당 영단 실시간 확인, 최대 8시간 오프라인 정산."],
+		["강화·각성·문파·2.5D", "+50 강화→개방→돌파→각성·분해 100% 환급 · 영단 개봉 · 살아 움직이는 2.5D."],
 	]
 	for i in feats.size():
 		var yy := pr.position.y + 58.0 + i * 46.0
@@ -70,7 +70,7 @@ func _draw() -> void:
 	var by := 496.0
 	if not save.is_empty():
 		btn_continue = Rect2(size.x * 0.5 - 230.0, by, 460.0, 66.0)
-		Ui.button(self, btn_continue, "이어하기   (Lv.%d · %s · %s)" % [int(save.get("level", 1)), str(GameData.ZONES.get(str(save.get("zone", "village")), GameData.ZONES["village"])["name"]), Ui.fmt(int(save.get("gold", 0))) + " G"], {"size": 21, "primary": true})
+		Ui.button(self, btn_continue, "이어하기   (Lv.%d · %s · %s)" % [int(save.get("level", 1)), str(GameData.ZONES.get(str(save.get("zone", "village")), GameData.ZONES["village"])["name"]), Ui.fmt(int(save.get("gold", 0))) + " 엽전"], {"size": 21, "primary": true})
 		btn_new = Rect2(size.x * 0.5 - 230.0, by + 78.0, 460.0, 52.0)
 		Ui.button(self, btn_new, "새로 시작", {"size": 19})
 	else:

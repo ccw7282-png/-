@@ -1,43 +1,52 @@
 # 👹 도깨비전 : 여명록 (Dokkaebi Chronicle: Dawn Record)
 
-**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.2.0 (고도화 + 모션 개선)**
+**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.3.0 (비경·제작·거래소·절전)**
 
 Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.5D(K-판타지) 액션 RPG입니다.
 3D 한옥 마을·대나무숲·안개 고개·혈월 제단 위에 **2D 빌보드 스프라이트**(`Sprite3D`)로 캐릭터·요괴·보스·상자를 올린
 **2.5D 하이브리드 비주얼**과, 무직업 4계열 도술 덱·각성비기(궁극기)·안개보 회피·후판정 보스전을 구현했습니다.
 세계관·명칭·스토리·아트·사운드는 **100% 오리지널 제작물**이며 특정 상용 게임의 고유 명사·이미지를 사용하지 않습니다.
 
-| 타이틀 (v0.2.0) | 한옥 마을 HUD (프리셋 A/B · 영단 · 물약 자동) | 도깨비 대나무숲 ◆ 배너 |
+| 타이틀 (v0.3.0) | 한옥 마을 HUD (엽전·금전 / 비경·절전 버튼) | 비경 선택 모달 (3종) |
 |---|---|---|
-| ![title](docs/screenshots_v0.2.0/01_title.png) | ![hud](docs/screenshots_v0.2.0/02_village_hud.png) | ![bamboo](docs/screenshots_v0.2.0/03_bamboo_banner.png) |
+| ![title](docs/screenshots_v0.3.0/01_title.png) | ![hud](docs/screenshots_v0.3.0/02_hud_village.png) | ![dmodal](docs/screenshots_v0.3.0/03_dungeon_modal.png) |
 
-| 프리셋 B 원터치 전환 | AUTO 자동사냥 (다중 프레임 모션) | TEST 패널 (3열 · 신규 지급 버튼) |
+| 화염의 비경 (웨이브·제한시간) | 오프라인 자동사냥 정산 | 절전 모드 (분당 처치·시간당 영단) |
 |---|---|---|
-| ![preset](docs/screenshots_v0.2.0/04_preset_b.png) | ![auto](docs/screenshots_v0.2.0/05_auto_battle_bamboo.png) | ![test](docs/screenshots_v0.2.0/06b_test_modal_actions.png) |
+| ![flame](docs/screenshots_v0.3.0/04_dungeon_flame_start.png) | ![offline](docs/screenshots_v0.3.0/08_offline_modal.png) | ![sleep](docs/screenshots_v0.3.0/19_sleep_overlay.png) |
 
-| 영단(요괴 구슬) 개봉 모달 | 영단 개봉 결과 연출 | 물약 자동 % · 혈월 제단 보스 |
+| 영단의 소굴 (몰이사냥) | 수련의 탑 (층별 정예·보스) | TEST 패널 (4열 20버튼) |
 |---|---|---|
-| ![yd](docs/screenshots_v0.2.0/07_yeongdan_modal.png) | ![yd2](docs/screenshots_v0.2.0/09_yeongdan_result.png) | ![boss](docs/screenshots_v0.2.0/11_altar_boss.png) |
+| ![den](docs/screenshots_v0.3.0/21_dungeon_den.png) | ![tower](docs/screenshots_v0.3.0/23_dungeon_tower.png) | ![test](docs/screenshots_v0.3.0/07_test_modal_v3.png) |
 
-| 스킬 덱 (프리셋 A/B · 물약 자동 %) | 장비·부적 (＋50 강화→개방→돌파→각성·분해) | 문파 (협력 수련·분신 토벌령·상점) |
+| 대장간 (제작 도안) | 거래소 (금전 · 매물/등록) | 거래소 판매 대기 |
 |---|---|---|
-| ![deck](docs/screenshots_v0.2.0/12_menu_deck.png) | ![gear](docs/screenshots_v0.2.0/15_menu_gear_enhanced.png) | ![guild](docs/screenshots_v0.2.0/17_menu_guild_trained.png) |
+| ![forge](docs/screenshots_v0.3.0/11_menu_forge.png) | ![market](docs/screenshots_v0.3.0/14_menu_market.png) | ![selling](docs/screenshots_v0.3.0/17_menu_market_selling.png) |
 
-| 탈것 (산군 호랑이) 탑승 | 탈것 질주 모션 (전방 기울기·발굽 먼지) | 문파 상점 교환 |
+| 메뉴 비경 탭 | 탈것 질주 모션 (v0.3 폴리싱) | 문파·장비 등 v0.2 화면 |
 |---|---|---|
-| ![mount](docs/screenshots_v0.2.0/19_menu_mount_tiger.png) | ![run](docs/screenshots_v0.2.0/20_mounted_run_right.png) | ![shop](docs/screenshots_v0.2.0/18_menu_guild_shop_buy.png) |
+| ![dtab](docs/screenshots_v0.3.0/18_menu_dungeon_tab.png) | ![run](docs/screenshots_v0.3.0/25_mounted_run_right_v3.png) | ![gear](docs/screenshots_v0.2.0/15_menu_gear_enhanced.png) |
 
-> v0.1.0 스크린샷은 `docs/screenshots/`, v0.2.0 스크린샷 21장은 `docs/screenshots_v0.2.0/`에 있습니다.
+> v0.1.0 스크린샷은 `docs/screenshots/`, v0.2.0 스크린샷 21장은 `docs/screenshots_v0.2.0/`, v0.3.0 스크린샷 26장은 `docs/screenshots_v0.3.0/`에 있습니다.
 
 ## 📲 설치
 
-- 파일: **`dokkaebi-rpg-v0.2.0.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36, versionCode 2)
+- 파일: **`dokkaebi-rpg-v0.3.0.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36, versionCode 3)
 - 패키지명: `com.siuju.dokkaebirpg` · 앱 이름: **도깨비전: 여명록** · 가로(landscape) 전용
 - 서명: 자체 서명 릴리즈 키 (**APK Signature Scheme v2/v3** `apksigner verify` 통과)
 - 설치: APK를 폰으로 받아 탭 → *출처를 알 수 없는 앱 설치* 허용.
   Play Protect가 "보안 위험" 경고를 띄우면 **"무시하고 설치(계속)"** 를 선택하세요. (자체 서명 APK라 정상)
 
-## 🆕 v0.2.0 추가 고도화
+## 🆕 v0.3.0 추가 고도화
+
+- **비경 3종**: **화염의 비경**(120초·웨이브 5단계 → 강화석·돌파석 대량) · **영단의 소굴**(90초 몰이사냥 → 중·상급 영단·도술 조각) · **수련의 탑**(층별 정예/보스 → 최고층 기록·영구 보상·금전). HUD [비경] 버튼 또는 메뉴 [비경] 탭에서 입장, 입장 중에는 상단 비경 바(시간·웨이브/층·보스 체력·[나가기])를 표시합니다.
+- **대장간(제작 도안)**: 희귀·영웅·**전설** 등급 × 9부위(무기 4유형 + 법의·투구·장갑·팔찌·허리띠) **제작 도안 27종**. 보스(확정)·정예·비경·문파·거래소에서 도안을 얻어 메뉴 [대장간]에서 제작합니다(제작 장비는 귀속).
+- **금전 경제(Gold/Silver 이원화)**: **엽전**(필드 사냥 → 강화·상점·제작) / **금전**(보스·문파·비경·거래소). **거래소** 탭에서 매물 6건을 금전으로 구매하고, **비귀속(필드 드랍)·미강화 장비와 도안·돌파석·영단을 등록**해 12초 뒤 수수료 5%를 뺀 금전을 받습니다.
+- **절전 모드 & 오프라인 정산**: HUD [절전] → 어두운 오버레이에 현재 구역·**분당 처치 수**·**시간당 영단 획득량**·누적 EXP/엽전을 실시간 표시(탭/슬라이드 해제). 재접속 시 `saved_at` 비교로 **최대 8시간 오프라인 자동사냥 보상** 정산 팝업(TEST 패널에 [오프라인 2시간 시뮬]).
+- **모션 2차 폴리싱**: 8프레임 시트 보폭·팔 스윙·옷자락·공격 스윙 대비 강화, 질주 케이던스, 탈것 질주 시 먼지 링·**바람 선**·바람 입자 강화.
+- **수정**: Ui StyleBox 캐시 상한(512)으로 퀘스트 글로우/토스트 페이드의 GPU 리소스 누수 차단. TEST 패널 4열 20버튼(금전·도안·오프라인 시뮬·매물 새로고침 추가), 금액 표기 엽전/금전 통일.
+
+## 🆕 v0.2.0 추가 고도화 (이전 버전)
 
 - **장비 성장 4단계 + 분해 환급**: 실패 없는 `+50 강화`(엽전+강화석) → `개방`(+10%, 돌파석) → `돌파 3단계` → `동일 장비 2개 각성 2단계`. 장비 **분해 시 투자 재료 100% 환급**.
 - **장비 6부위 특화 스탯**: 무기 4유형(도검·지팡이·부채·활 = 치명/명중/사거리), 투구(치명), 장갑(명중), **팔찌(회피)**, **허리띠(체력 자연회복)** → 무물약 유지력 세팅.
@@ -85,6 +94,7 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.
 | **혈월 제단** | 혈월 사냥꾼 · 안개 망령 + **필드 보스 적혈 도깨비왕**, 숨은 상자 3 |
 
 - 상단 **지역 버튼(마을/대숲/안개/제단)** 으로 즉시 이동, 포탈 앞에서는 컨텍스트 버튼(포탈 이동), NPC 앞에서는 대화/상점 버튼.
+- **비경 3종**(화염의 비경·영단의 소굴·수련의 탑) · **대장간** · **거래소** · **절전/오프라인 정산**은 v0.3.0에서 추가되었습니다.
 
 ### 5) 탐험 · 수집 · 꾸미기
 - **숨은 보물상자 12개**: 구석진 곳에 배치, 가까이 가면 자동 개봉. 금화·새 도술·화첩 조각·부적·**외형/탈것 해금**(마을: 청람 도포, 대나무숲: 산군 호랑이, 제단: 적월 도포·구름 해태).
@@ -96,11 +106,11 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.
 ### 6) 원터치 가이드 퀘스트 + TEST 패널
 - 좌측 **가이드 퀘스트 패널** 상시 표시: ①각성비기 발동 ②첫 승리 ③숨은 보물상자 ④대나무숲으로 ⑤요괴 도감 등록 ⑥안개 고개 정벌 ⑦적혈 도깨비왕 → ⑧여명 수호(무한 반복).
 - 패널 **탭 → 목표 구역으로 이동 + AUTO 사냥**, 상자 퀘스트는 **상자로 자동 이동**, 달성 시 **보상 받기 ▶**.
-- **TEST 패널**(우측 상단): +10,000 G · +5 Lv · 전체 도술 16종 해금 · 전체 외형/탈것 해금 · 고등급 부적 5장 · 영웅 장비 2종 · **적혈 도깨비왕 즉시 소환** · 보물상자 초기화 · 도감 완성 · HP/MP 회복 · 퀘스트 달성.
-- **로컬 자동 저장** `user://save.json` (8초마다·상자·장착·이동·퀘스트·종료 시): 덱, 해금 도술, 도감, 상자 개봉, 장비/부적, 외형/탈것, 레벨, 퀘스트, 구역/위치.
+- **TEST 패널**(우측 상단, 4열 20버튼): 엽전 +10,000 · 금전 +100 · +5 Lv · 전체 도술 16종 해금 · 전체 외형/탈것 해금 · 고등급 부적 5장 · 영웅 장비 6부위 · 제작 도안 4장 · 강화석/돌파석/영단/공헌도 지급 · **적혈 도깨비왕 즉시 소환** · **오프라인 2시간 시뮬** · 보물상자 초기화 · 도감 완성 · HP/MP 회복 · 퀘스트 달성 · 거래소 매물 새로고침.
+- **로컬 자동 저장** `user://save.json` (8초마다·상자·장착·이동·퀘스트·종료 시, v3): 덱, 해금 도술, 도감, 상자 개봉, 장비/부적, 외형/탈것, 레벨, 퀘스트, 구역/위치, **금전·제작 도안·수련의 탑 최고층·비경 기록·거래소 매물/판매 대기·저장 시각(saved_at)**.
 
 ### 조작
-- (모바일) 좌측 조이스틱 이동 · 우측 공격/도술 5칸/각성비기/안개보/물약 · 우측 상단 AUTO·메뉴·저장·TEST · 지역 버튼 · 시점 회전 ◀ ▶
+- (모바일) 좌측 조이스틱 이동 · 우측 공격/도술 5칸/각성비기/안개보/물약 · 우측 상단 AUTO·메뉴·저장·TEST·영단 · **비경·절전 버튼** · 지역 버튼 · 시점 회전 ◀ ▶
 - (데스크톱) `WASD/방향키` 이동 · `Space` 공격 · `1~5` 도술 · `R` 각성비기 · `Shift` 안개보 · `F/G` 물약 · `T` AUTO · `B` 메뉴 · `Q/E` 시점 회전 · `Esc` 메뉴
 
 ## 🛠 빌드 · 검증
@@ -112,14 +122,14 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.
 # 2) 웹 export + Playwright Chromium(WebGL2) 스크린샷 검수
 godot --headless --path . --export-release "Web" build/web/index.html
 export LD_LIBRARY_PATH=/workspace/sysroot/usr/lib/x86_64-linux-gnu PLAYWRIGHT_BROWSERS_PATH=/workspace/.pw TMPDIR=/workspace/tmpbig
-python3 tools/web_shot_v2.py A && python3 tools/web_shot_v2.py B
+python3 tools/web_shot_v3.py A && python3 tools/web_shot_v3.py B && python3 tools/web_shot_v3.py C && python3 tools/web_shot_v3.py D
 
 # 3) Android APK (릴리즈 키스토어는 저장소에 포함하지 않음)
-tools/build_apk.sh build/dokkaebi-rpg-v0.1.0.apk
-apksigner verify --verbose build/dokkaebi-rpg-v0.1.0.apk
+tools/build_apk.sh build/dokkaebi-rpg-v0.3.0.apk
+apksigner verify --verbose build/dokkaebi-rpg-v0.3.0.apk
 ```
 
-### 자동 테스트 항목 (`tests/TestRunner.gd`, 204 checks · fails=0)
+### 자동 테스트 항목 (`tests/TestRunner.gd`, 367 checks · fails=0)
 - 타이틀·새 게임 기동, 3D Camera3D/DirectionalLight3D(그림자)/WorldEnvironment/Sprite3D 빌보드/3D 메시 스테이지 확인
 - 덱 시너지 규칙(3개→각성비기, 2개→불가), 16종 도술 + 4종 각성비기 시전, 빈 슬롯 시전 불가
 - **안개보 무적 판정(후판정)**: 장판 폭발 시 무적→피해 0·회피 성공·게이지 보너스, 미회피→피해, 쿨다운 중 재사용 불가
@@ -128,12 +138,13 @@ apksigner verify --verbose build/dokkaebi-rpg-v0.1.0.apk
 - 부적 2셋(도깨비 +8% 공격) 효과, 최적 장착, 외형·탈것 능력치 무영향
 - 메뉴 **드래그(스크롤)=장착 안 됨 / 짧은 탭=장착** 분리, 5개 탭 렌더, 상점 구매
 - TEST 12개 액션 전부, AUTO 자동사냥·자동 회피, 원터치 길잡이(구역 이동/AUTO/상자 이동)
-- 저장/이어하기(구역·금화·레벨·덱·각성비기·외형·탈것·도감·상자 상태·해금 도술), 카메라 회전, 사망→부활
+- 저장/이어하기(구역·엽전·레벨·덱·각성비기·외형·탈것·도감·상자 상태·해금 도술), 카메라 회전, 사망→부활
+- **v0.3.0 신규 163 checks**: 전설 등급·제작 도안 27종·전설 장비, 비경 3종(화염 웨이브 풀 클리어 보상·영단의 소굴 몰이 정산·수련의 탑 3층 돌파/영구 보상/조기 나가기/사망 귀환), 대장간 제작·재료 소모·귀속, 거래소 매물 종류별 구매·판매 등록·귀속/강화 장비 등록 불가·수수료 5% 정산·새로고침, 분당 처치/시간당 영단 지표·절전 세션·오프라인 정산(60초 미만/2시간/8시간 상한/수령/중복 방지/TEST 시뮬), saved_at 기반 재접속 오프라인 팝업·중복 저장 방지, 질주 상태/바람 선/먼지/런지 모션, StyleBox 캐시 상한, 저장 v3 왕복
 
 ### 웹 검증 참고
 - 웹 빌드는 GL Compatibility(WebGL2)로 렌더링됩니다.
 - 텍스처는 `Ui.warmup()`으로 `_draw()` 밖에서 미리 로드합니다 (웹에서 draw 중 첫 `load()` 시 흰색으로 그려지는 문제 방지).
-- 소프트웨어 렌더러(SwiftShader) 환경에서 장시간 자동 세션 중 WebGL 컨텍스트가 끊기는 경우가 있어, `tools/web_shot.py`는 세션 A/B로 나눠 짧게 캡처합니다.
+- 소프트웨어 렌더러(SwiftShader) 환경에서 장시간 자동 세션 중 WebGL 컨텍스트가 끊기는 경우가 있어(타이틀 화면에서도 ~90초 후 발생 확인), `tools/web_shot_v3.py`는 세션 A~D 4개로 나눠 한 세션을 60초 안에 끝내도록 캡처합니다.
 
 ## 📁 프로젝트 구조
 ```
@@ -142,21 +153,21 @@ export_presets.cfg        Android(arm64-v8a, com.siuju.dokkaebirpg) + Web(thread
 scenes/Main.tscn          루트 씬 (Game.gd)
 scripts/
   Game.gd                 타이틀 ↔ 게임 전환, Ui.warmup, 저장 연결
-  GameData.gd             계열·도술 16종·각성비기 4종·요괴 6종·도감·구역 4개·상자·부적·외형/탈것·퀘스트·밸런스
-  World.gd                3D 스테이지 생성(한옥/대나무/안개/제단)·전투·AUTO·보스 장판·구역 이동·상자·도감·퀘스트·TEST·저장
-  Player.gd               스탯 재계산(장비+부적 세트+도감), 안개보 회피, 외형/탈것 빌보드
+  GameData.gd             계열·도술 16종·각성비기 4종·요괴 6종·도감·구역 4개·상자·부적·외형/탈것·퀘스트·제작 도안 27종·비경 3종·탑 영구보상·거래소·오프라인·밸런스
+  World.gd                3D 스테이지 생성(한옥/대나무/안개/제단/비경)·전투·AUTO·보스 장판·구역 이동·상자·도감·퀘스트·비경 틱·대장간 제작·거래소·지표·절전/오프라인·TEST·저장
+  Player.gd               스탯 재계산(장비+부적 세트+도감+탑 영구보상), 안개보 회피, 외형/탈것 빌보드, 질주/바람 연출
   Monster.gd              요괴 AI, 상태이상(화상·감전·저주·속박), 보스 패턴
   Projectile.gd Loot.gd Fx.gd Sfx.gd Ui.gd
-  HUD.gd                  상태바·퀘스트·조이스틱·도술 5칸·각성비기·안개보·지역 버튼·시점 회전·TEST 모달
-  Menu.gd                 통합 메뉴(스킬 덱 / 장비·부적 / 도감 / 외형 / 상점) — 드래그/탭 분리
+  HUD.gd                  상태바·퀘스트·조이스틱·도술 5칸·각성비기·안개보·지역 버튼·비경/절전 버튼·비경 모달·비경 바·절전 오버레이·오프라인 모달·시점 회전·TEST 모달
+  Menu.gd                 통합 메뉴 9탭(스킬 덱 / 장비·부적 / 도감 / 외형 / 상점 / 문파 / 대장간 / 거래소 / 비경) — 드래그/탭 분리
   TitleScreen.gd
 shaders/flash.gdshader
 assets/fonts/             Noto Sans KR / Noto Serif KR (한글 전체 음절 서브셋 내장)
 assets/img/               오리지널 AI 생성 아트(3D 배경 텍스처·스프라이트·아이콘) + 유틸 텍스처
 assets/sfx/               합성 효과음 21종 + 배경음악(BGM) wav
-tests/                    헤드리스 자동 테스트 (104 checks)
-tools/                    build_apk.sh, web_shot.py(세션 A/B), shot_bamboo.py
-docs/                     RELEASE_NOTES_v0.1.0.md, RESEARCH_NOTES.md, screenshots/
+tests/                    헤드리스 자동 테스트 (367 checks)
+tools/                    build_apk.sh, web_shot.py(세션 A/B), web_shot_v2.py, web_shot_v3.py(세션 A~D), shot_bamboo.py
+docs/                     RELEASE_NOTES_v0.1.0~v0.3.0.md, RESEARCH_NOTES.md, screenshots/ · screenshots_v0.2.0/ · screenshots_v0.3.0/
 ```
 
 ## ⚖️ 라이선스 · 크레딧

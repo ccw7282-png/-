@@ -3,12 +3,16 @@ extends RefCounted
 ## 도깨비전: 여명록 — 게임 데이터 / 밸런스 / 정의 (100% 오리지널 한국 설화 세계관)
 
 const GAME_TITLE := "도깨비전: 여명록"
-const VERSION := "0.2.0"
+const VERSION := "0.3.0"
 const IMG := "res://assets/img/"
-const SAVE_VER := 2
+const SAVE_VER := 3
 
-const RARITY_NAMES := ["일반", "고급", "희귀", "영웅"]
-const RARITY_COLORS := [Color(0.80, 0.80, 0.78), Color(0.45, 0.88, 0.52), Color(0.42, 0.68, 1.0), Color(1.0, 0.72, 0.25)]
+# 재화 3각 순환: 엽전(필드 사냥 → 강화) · 금전(보스·문파·비경·거래소) · 돌파석(비경·분해 → 개방·돌파)
+const CUR_FIELD := "엽전"
+const CUR_COIN := "금전"
+
+const RARITY_NAMES := ["일반", "고급", "희귀", "영웅", "전설"]
+const RARITY_COLORS := [Color(0.80, 0.80, 0.78), Color(0.45, 0.88, 0.52), Color(0.42, 0.68, 1.0), Color(1.0, 0.72, 0.25), Color(1.0, 0.36, 0.32)]
 
 # ---------------- 4계열 (무직업 자유 스킬 덱) ----------------
 const FAMILY_ORDER := ["fire", "wind", "curse", "guard"]
@@ -318,12 +322,12 @@ const GEAR_SLOT_SPECIALTY := {
 	"gloves": "명중(방어 관통)", "bracelet": "회피(피격 무효)", "belt": "체력 자연회복",
 }
 const GEAR_NAMES := {
-	"weapon": ["무명 부적검", "푸른 기운검", "여명 참월검", "도깨비왕 멸마검"],
-	"armor": ["무명 도복", "청람 도포", "도깨비 문갑", "적월 천갑"],
-	"helm": ["무명 두건", "벼림 투구", "도깨비 철모", "신령 면갑"],
-	"gloves": ["무명 장갑", "가죽 수갑", "도깨비 철장", "신령 비수"],
-	"bracelet": ["무명 팔찌", "청옥 수환", "도깨비 염주", "신령 월환"],
-	"belt": ["무명 허리띠", "가죽 띠", "도깨비 띠", "신령 옥대"],
+	"weapon": ["무명 부적검", "푸른 기운검", "여명 참월검", "도깨비왕 멸마검", "여명 성검"],
+	"armor": ["무명 도복", "청람 도포", "도깨비 문갑", "적월 천갑", "여명 천갑"],
+	"helm": ["무명 두건", "벼림 투구", "도깨비 철모", "신령 면갑", "여명 투관"],
+	"gloves": ["무명 장갑", "가죽 수갑", "도깨비 철장", "신령 비수", "여명 천장"],
+	"bracelet": ["무명 팔찌", "청옥 수환", "도깨비 염주", "신령 월환", "여명 옥환"],
+	"belt": ["무명 허리띠", "가죽 띠", "도깨비 띠", "신령 옥대", "여명 용대"],
 }
 const WEAPON_TYPES := {
 	"sword": {"name": "도검", "desc": "방어 + 치명타", "atk_m": 1.00, "icon": "icon_weapon.png"},
@@ -331,7 +335,7 @@ const WEAPON_TYPES := {
 	"fan": {"name": "부채", "desc": "방어 + 명중", "atk_m": 0.95, "icon": "icon_weapon.png"},
 	"bow": {"name": "활", "desc": "체력 + 명중 + 긴 사거리", "atk_m": 0.95, "icon": "icon_weapon.png"},
 }
-const WEAPON_RARITY_WORD := ["무명", "벼림", "영험", "신령"]
+const WEAPON_RARITY_WORD := ["무명", "벼림", "영험", "신령", "여명"]
 # ---- v0.2.0 장비 성장(실패 없는 +50 강화 → 개방 → 돌파 → 각성) ----
 const ENH_MAX := 50
 const BREAK_MAX := 3
@@ -357,9 +361,9 @@ const GUILD_LANTERNS := [
 	{"id": "insight", "name": "통찰 석등", "desc": "스킬 피해 +2% / Lv · Lv.5에 도술 슬롯 +1칸", "max": 10, "cost_base": 10, "cost_grow": 5, "skill_pct": 0.02, "slot_at": 5, "color": Color(1.0, 0.85, 0.42)},
 ]
 const GUILD_WEEKLY_TIERS := [
-	{"dmg": 3000.0, "name": "한 줄기 불꽃", "contrib": 25, "stones": 4, "break": 0, "yd_high": 0},
-	{"dmg": 12000.0, "name": "제단을 흔드는 검", "contrib": 55, "stones": 6, "break": 2, "yd_high": 0},
-	{"dmg": 40000.0, "name": "혈월을 가르는 자", "contrib": 120, "stones": 10, "break": 4, "yd_high": 1},
+	{"dmg": 3000.0, "name": "한 줄기 불꽃", "contrib": 25, "stones": 4, "break": 0, "yd_high": 0, "coin": 2, "bp": 0},
+	{"dmg": 12000.0, "name": "제단을 흔드는 검", "contrib": 55, "stones": 6, "break": 2, "yd_high": 0, "coin": 5, "bp": 1},
+	{"dmg": 40000.0, "name": "혈월을 가르는 자", "contrib": 120, "stones": 10, "break": 4, "yd_high": 1, "coin": 10, "bp": 2},
 ]
 const GUILD_SHOP := [
 	{"id": "stones", "name": "강화석 5개", "desc": "장비 강화 재료", "cost": 20, "icon": "icon_stone.png"},
@@ -369,6 +373,159 @@ const GUILD_SHOP := [
 	{"id": "shards", "name": "도술 조각 2개", "desc": "3개 모아 미보유 도술 해금", "cost": 35, "icon": "icon_shard.png"},
 	{"id": "talisman", "name": "고급 부적 봉투", "desc": "고급 확정 + 희귀 확률", "cost": 60, "icon": "tal_dokkaebi.png"},
 ]
+
+# =====================================================================
+#  v0.3.0 — 제작 도안(대장간) · 비경 3종 · 수련의 탑 · 금전 거래소 · 절전/오프라인
+# =====================================================================
+
+# ---- 제작 도안(블루프린트): 희귀(2)·영웅(3)·전설(4) × 9부위(무기 4유형 + 법의·투구·장갑·팔찌·허리띠) ----
+const BP_RARITIES := [2, 3, 4]
+const BP_KEYS := ["sword", "staff", "fan", "bow", "armor", "helm", "gloves", "bracelet", "belt"]
+const BP_COST := {
+	2: {"gold": 900, "stones": 6, "break": 1, "coin": 3},
+	3: {"gold": 2400, "stones": 14, "break": 3, "coin": 8},
+	4: {"gold": 6000, "stones": 30, "break": 8, "coin": 20},
+}
+
+static func blueprint_id(rarity: int, key: String) -> String:
+	return "bp_%d_%s" % [rarity, key]
+
+static func blueprint_def(id: String) -> Dictionary:
+	if not id.begins_with("bp_"):
+		return {}
+	var parts: PackedStringArray = id.split("_")
+	if parts.size() != 3:
+		return {}
+	var rarity := int(parts[1])
+	var key: String = str(parts[2])
+	if not BP_RARITIES.has(rarity) or not BP_KEYS.has(key):
+		return {}
+	var slot: String = "weapon" if WEAPON_TYPES.has(key) else key
+	var gname := ""
+	if slot == "weapon":
+		gname = "%s %s" % [WEAPON_RARITY_WORD[rarity], WEAPON_TYPES[key]["name"]]
+	else:
+		gname = str(GEAR_NAMES[slot][rarity])
+	var c: Dictionary = BP_COST[rarity]
+	var type_name: String = str(WEAPON_TYPES[key]["name"]) if slot == "weapon" else str(GEAR_SLOT_NAMES[slot])
+	return {"id": id, "rarity": rarity, "slot": slot, "weapon_type": key if slot == "weapon" else "", "key": key,
+		"name": "%s [%s]" % [gname, RARITY_NAMES[rarity]], "gear_name": gname, "bp_name": "도안: %s" % gname,
+		"icon": str(GEAR_ICONS.get(slot, "icon_weapon.png")), "bp_icon": "icon_blueprint.png",
+		"cost": c.duplicate(), "color": RARITY_COLORS[rarity],
+		"desc": "%s 등급 %s — %s" % [RARITY_NAMES[rarity], type_name, str(GEAR_SLOT_SPECIALTY.get(slot, ""))]}
+
+static func blueprint_ilvl(rarity: int, level: int) -> int:
+	return maxi(level + 1 + rarity, 5 + rarity * 2)
+
+static func blueprint_pool(rarity: int) -> Array:
+	var out: Array = []
+	for k in BP_KEYS:
+		out.append(blueprint_id(rarity, str(k)))
+	return out
+
+static func blueprint_all_ids() -> Array:
+	var out: Array = []
+	for r in BP_RARITIES:
+		out.append_array(blueprint_pool(r))
+	return out
+
+static func random_blueprint_id(bias: float = 0.0, rarity_override: int = 0) -> String:
+	var rarity: int = rarity_override if BP_RARITIES.has(rarity_override) else 2
+	if rarity_override == 0:
+		var r: float = randf() + bias * 0.3
+		if r > 0.93:
+			rarity = 4
+		elif r > 0.62:
+			rarity = 3
+	var key: String = str(BP_KEYS[randi() % BP_KEYS.size()])
+	return blueprint_id(rarity, key)
+
+## 제작 미리보기 (rv=1.0 고정)
+static func gear_preview(slot: String, rarity: int, ilvl: int, weapon_type: String = "") -> Dictionary:
+	return make_gear(slot, rarity, ilvl, weapon_type, 1.0, true)
+
+# ---- 비경 3종 ----
+const DUNGEON_ORDER := ["flame", "den", "tower"]
+const DUNGEON_ENTRY_CD := 0.0
+const DUNGEONS := {
+	"flame": {
+		"name": "화염의 비경", "sub": "제한 시간 내 웨이브 격파", "kind": "wave",
+		"desc": "120초 안에 5개 웨이브를 격파. 강화석·돌파석 대량 수급 · 금전",
+		"icon": "icon_dungeon_flame.png", "record_unit": "웨이브", "record_label": "최고 격파 웨이브",
+		"time": 120.0, "waves": 5,
+		"wave_kinds": [
+			["kid", "kid", "bamboo", "bamboo"],
+			["bamboo", "bamboo", "toad", "toad"],
+			["bamboo", "toad", "wraith", "wraith", "kid"],
+			["wraith", "toad", "hunter", "bamboo", "bamboo", "kid"],
+			["hunter", "hunter", "wraith", "toad", "bamboo", "bamboo", "kid", "kid"],
+		],
+		"hp_bonus": 0.8, "level_bonus": 0,
+		"reward": {"stone": 3, "break_every": 2, "gold": 45, "coin": 1, "coin_base": 2, "clear_stone": 4, "clear_break": 1, "clear_coin": 4, "exp": 20, "clear_exp": 30},
+		"gnd": "gnd_altar.jpg", "backdrop": "backdrop_altar.jpg",
+		"sky": Color(0.24, 0.07, 0.04), "ambient": Color(1.0, 0.78, 0.62), "ambient_e": 0.82, "fog": 0.012, "fog_col": Color(0.6, 0.26, 0.16),
+		"sun_col": Color(1.0, 0.72, 0.5), "sun_e": 1.15, "accent": Color(1.0, 0.5, 0.22),
+	},
+	"den": {
+		"name": "영단의 소굴", "sub": "요괴 몰이사냥 — 영단 · 도술 조각", "kind": "mob",
+		"desc": "90초 동안 쏟아지는 요괴를 몰아잡아 중·상급 영단과 도술 조각을 수급",
+		"icon": "icon_dungeon_den.png", "record_unit": "처치", "record_label": "최고 처치 수",
+		"time": 90.0, "max_alive": 16, "spawn_interval": 0.5,
+		"pool": ["kid", "kid", "bamboo", "bamboo", "toad", "wraith"],
+		"hp_bonus": 0.55, "level_bonus": -1,
+		"reward": {"mid_base": 1, "mid_every": 10, "high_every": 30, "shard_every": 12, "coin_base": 2, "coin_every": 8, "gold": 4, "exp": 8},
+		"gnd": "gnd_bamboo.jpg", "backdrop": "backdrop_bamboo.jpg",
+		"sky": Color(0.07, 0.13, 0.17), "ambient": Color(0.62, 0.86, 0.92), "ambient_e": 0.8, "fog": 0.012, "fog_col": Color(0.24, 0.5, 0.56),
+		"sun_col": Color(0.76, 0.95, 1.0), "sun_e": 1.1, "accent": Color(0.62, 0.85, 1.0),
+	},
+	"tower": {
+		"name": "수련의 탑", "sub": "층별 정예·보스 격파 — 최고층 기록", "kind": "tower",
+		"desc": "층을 오를수록 최고층 기록과 영구 보상이 쌓입니다. 층마다 금전 지급",
+		"icon": "icon_dungeon_tower.png", "record_unit": "층", "record_label": "최고 도달 층",
+		"time": 0.0,
+		"reward": {"coin_base": 4, "coin_per_floor": 3},
+		"gnd": "gnd_fog.jpg", "backdrop": "backdrop_fog.jpg",
+		"sky": Color(0.12, 0.14, 0.2), "ambient": Color(0.78, 0.84, 0.95), "ambient_e": 0.8, "fog": 0.014, "fog_col": Color(0.5, 0.58, 0.72),
+		"sun_col": Color(0.86, 0.9, 1.0), "sun_e": 1.05, "accent": Color(1.0, 0.84, 0.42),
+	},
+}
+
+## 수련의 탑 영구 보상 (최고층 도달 시 누적 적용)
+const TOWER_MILESTONES := [
+	{"floor": 1, "name": "첫 관문", "desc": "금전 +6", "coin": 6},
+	{"floor": 3, "name": "탑의 가호 I", "desc": "공격력 +1% · 금전 +10", "atk_pct": 0.01, "coin": 10},
+	{"floor": 5, "name": "탑의 가호 II", "desc": "체력 +2% · 금전 +18", "hp_pct": 0.02, "coin": 18},
+	{"floor": 7, "name": "탑의 가호 III", "desc": "방어력 +1% · 금전 +28", "def_pct": 0.01, "coin": 28},
+	{"floor": 10, "name": "탑의 가호 IV", "desc": "공격력 +2% · 치명 +1% · 금전 +50", "atk_pct": 0.02, "crit": 0.01, "coin": 50},
+	{"floor": 15, "name": "탑의 가호 V", "desc": "체력 +3% · 궁극 +5% · 금전 +100", "hp_pct": 0.03, "ult_pct": 0.05, "coin": 100},
+]
+
+# ---- 절전 모드 · 오프라인 자동사냥 정산 ----
+const OFFLINE_MAX_SEC := 28800.0
+const OFFLINE_MIN_SEC := 60.0
+const OFFLINE_EFF := 0.6
+const OFFLINE_KPM := {"village": 10.0, "bamboo": 16.0, "fog": 16.0, "altar": 12.0}
+
+# ---- 금전 거래소 (시뮬레이션 매물) ----
+const MARKET_SIZE := 6
+const MARKET_REFRESH_SEC := 240.0
+const MARKET_PENDING_SEC := 12.0
+const MARKET_FEE := 0.05
+const MARKET_COIN_YEONGDAN := {"low": 1, "mid": 2, "high": 5}
+const MARKET_COIN_BREAK := 2
+const MARKET_COIN_STONES10 := 4
+const MARKET_COIN_BP := {2: 5, 3: 12, 4: 30}
+
+static func market_gear_price(it) -> int:
+	if it == null or not (it is Dictionary) or it.is_empty():
+		return 2
+	return maxi(2, int(round(gear_power(it) / 38.0)))
+
+static func market_bp_price(id: String) -> int:
+	var d: Dictionary = blueprint_def(id)
+	if d.is_empty():
+		return 5
+	return int(MARKET_COIN_BP.get(int(d["rarity"]), 5))
 
 # ---------------- 원터치 가이드 퀘스트 ----------------
 const QUESTS := [
@@ -406,13 +563,14 @@ static func base_stats(level: int) -> Dictionary:
 		"crit": 0.08 + 0.002 * lv,
 	}
 
-static func make_gear(slot: String, rarity: int, ilvl: int, weapon_type: String = "") -> Dictionary:
-	rarity = clampi(rarity, 0, 3)
+static func make_gear(slot: String, rarity: int, ilvl: int, weapon_type: String = "", rv_override: float = -1.0, bound: bool = false) -> Dictionary:
+	rarity = clampi(rarity, 0, 4)
 	ilvl = maxi(ilvl, 1)
-	var rv := 0.9 + randf() * 0.2
+	var rv := rv_override if rv_override > 0.0 else (0.9 + randf() * 0.2)
 	var it := {"kind": "gear", "slot": slot, "rarity": rarity, "ilvl": ilvl, "name": GEAR_NAMES.get(slot, GEAR_NAMES["weapon"])[rarity],
 		"atk": 0, "def": 0, "hp": 0, "crit": 0.0, "acc": 0.0, "rng": 0.0, "eva": 0.0, "regen": 0.0,
-		"enh": 0, "opened": 0, "break_lv": 0, "awaken": 0, "inv_gold": 0, "inv_stone": 0, "inv_break": 0}
+		"enh": 0, "opened": 0, "break_lv": 0, "awaken": 0, "inv_gold": 0, "inv_stone": 0, "inv_break": 0,
+		"bound": 1 if bound else 0}
 	match slot:
 		"weapon":
 			if weapon_type == "" or not WEAPON_TYPES.has(weapon_type):
@@ -420,38 +578,38 @@ static func make_gear(slot: String, rarity: int, ilvl: int, weapon_type: String 
 				weapon_type = str(wk[randi() % wk.size()])
 			it["weapon_type"] = weapon_type
 			it["name"] = "%s %s" % [WEAPON_RARITY_WORD[rarity], WEAPON_TYPES[weapon_type]["name"]]
-			it["atk"] = int(round(([6.0, 12.0, 20.0, 32.0][rarity] + ilvl * [1.3, 1.9, 2.6, 3.4][rarity]) * rv * float(WEAPON_TYPES[weapon_type]["atk_m"])))
+			it["atk"] = int(round(([6.0, 12.0, 20.0, 32.0, 48.0][rarity] + ilvl * [1.3, 1.9, 2.6, 3.4, 4.4][rarity]) * rv * float(WEAPON_TYPES[weapon_type]["atk_m"])))
 			match weapon_type:
 				"sword":
-					it["def"] = int(round(([3.0, 5.0, 8.0, 12.0][rarity] + ilvl * [0.5, 0.8, 1.1, 1.5][rarity]) * rv))
-					it["crit"] = [0.02, 0.035, 0.05, 0.07][rarity] + ilvl * 0.0012
+					it["def"] = int(round(([3.0, 5.0, 8.0, 12.0, 16.0][rarity] + ilvl * [0.5, 0.8, 1.1, 1.5, 1.9][rarity]) * rv))
+					it["crit"] = [0.02, 0.035, 0.05, 0.07, 0.095][rarity] + ilvl * 0.0012
 				"staff":
-					it["hp"] = int(round(([36.0, 70.0, 115.0, 175.0][rarity] + ilvl * [6.0, 10.0, 14.0, 19.0][rarity]) * rv))
-					it["crit"] = [0.015, 0.028, 0.042, 0.06][rarity] + ilvl * 0.001
+					it["hp"] = int(round(([36.0, 70.0, 115.0, 175.0, 255.0][rarity] + ilvl * [6.0, 10.0, 14.0, 19.0, 25.0][rarity]) * rv))
+					it["crit"] = [0.015, 0.028, 0.042, 0.06, 0.08][rarity] + ilvl * 0.001
 					it["rng"] = 0.9 + rarity * 0.35
 				"fan":
-					it["def"] = int(round(([3.0, 5.0, 8.0, 12.0][rarity] + ilvl * [0.5, 0.8, 1.1, 1.5][rarity]) * rv))
-					it["acc"] = [6.0, 10.0, 14.0, 18.0][rarity] + ilvl * [0.6, 0.9, 1.2, 1.6][rarity]
+					it["def"] = int(round(([3.0, 5.0, 8.0, 12.0, 16.0][rarity] + ilvl * [0.5, 0.8, 1.1, 1.5, 1.9][rarity]) * rv))
+					it["acc"] = [6.0, 10.0, 14.0, 18.0, 24.0][rarity] + ilvl * [0.6, 0.9, 1.2, 1.6, 2.0][rarity]
 				"bow":
-					it["hp"] = int(round(([24.0, 46.0, 76.0, 116.0][rarity] + ilvl * [4.0, 7.0, 10.0, 13.0][rarity]) * rv))
-					it["acc"] = [8.0, 12.0, 16.0, 20.0][rarity] + ilvl * [0.8, 1.1, 1.4, 1.8][rarity]
+					it["hp"] = int(round(([24.0, 46.0, 76.0, 116.0, 170.0][rarity] + ilvl * [4.0, 7.0, 10.0, 13.0, 17.0][rarity]) * rv))
+					it["acc"] = [8.0, 12.0, 16.0, 20.0, 26.0][rarity] + ilvl * [0.8, 1.1, 1.4, 1.8, 2.2][rarity]
 					it["rng"] = 1.1 + rarity * 0.4
 		"armor":
-			it["def"] = int(round(([5.0, 9.0, 14.0, 21.0][rarity] + ilvl * [0.9, 1.3, 1.9, 2.6][rarity]) * rv))
-			it["hp"] = int(round(([26.0, 48.0, 80.0, 130.0][rarity] + ilvl * [5.0, 8.0, 13.0, 19.0][rarity]) * rv))
+			it["def"] = int(round(([5.0, 9.0, 14.0, 21.0, 30.0][rarity] + ilvl * [0.9, 1.3, 1.9, 2.6, 3.4][rarity]) * rv))
+			it["hp"] = int(round(([26.0, 48.0, 80.0, 130.0, 195.0][rarity] + ilvl * [5.0, 8.0, 13.0, 19.0, 25.0][rarity]) * rv))
 		"helm":
-			it["def"] = int(round(([2.0, 3.5, 5.5, 8.0][rarity] + ilvl * [0.3, 0.5, 0.7, 1.0][rarity]) * rv))
-			it["crit"] = [0.02, 0.035, 0.05, 0.07][rarity] + ilvl * 0.0012
+			it["def"] = int(round(([2.0, 3.5, 5.5, 8.0, 11.5][rarity] + ilvl * [0.3, 0.5, 0.7, 1.0, 1.35][rarity]) * rv))
+			it["crit"] = [0.02, 0.035, 0.05, 0.07, 0.09][rarity] + ilvl * 0.0012
 		"gloves":
-			it["def"] = int(round(([1.5, 2.5, 4.0, 6.0][rarity] + ilvl * [0.2, 0.35, 0.5, 0.7][rarity]) * rv))
-			it["acc"] = [6.0, 10.0, 14.0, 18.0][rarity] + ilvl * [0.6, 0.9, 1.2, 1.6][rarity]
+			it["def"] = int(round(([1.5, 2.5, 4.0, 6.0, 8.5][rarity] + ilvl * [0.2, 0.35, 0.5, 0.7, 0.95][rarity]) * rv))
+			it["acc"] = [6.0, 10.0, 14.0, 18.0, 24.0][rarity] + ilvl * [0.6, 0.9, 1.2, 1.6, 2.0][rarity]
 		"bracelet":
-			it["hp"] = int(round(([14.0, 26.0, 42.0, 68.0][rarity] + ilvl * [2.0, 3.5, 5.0, 7.0][rarity]) * rv))
-			it["eva"] = [5.0, 8.0, 11.0, 15.0][rarity] + ilvl * [0.5, 0.7, 0.9, 1.2][rarity]
+			it["hp"] = int(round(([14.0, 26.0, 42.0, 68.0, 102.0][rarity] + ilvl * [2.0, 3.5, 5.0, 7.0, 9.5][rarity]) * rv))
+			it["eva"] = [5.0, 8.0, 11.0, 15.0, 19.0][rarity] + ilvl * [0.5, 0.7, 0.9, 1.2, 1.5][rarity]
 		"belt":
-			it["def"] = int(round(([2.0, 3.5, 5.5, 8.0][rarity] + ilvl * [0.3, 0.5, 0.7, 1.0][rarity]) * rv))
-			it["regen"] = [2.0, 4.0, 6.0, 9.0][rarity] + ilvl * [0.4, 0.6, 0.8, 1.1][rarity]
-	it["price"] = int(round([18.0, 48.0, 120.0, 280.0][rarity] * (1.0 + ilvl * 0.18)))
+			it["def"] = int(round(([2.0, 3.5, 5.5, 8.0, 11.5][rarity] + ilvl * [0.3, 0.5, 0.7, 1.0, 1.35][rarity]) * rv))
+			it["regen"] = [2.0, 4.0, 6.0, 9.0, 13.0][rarity] + ilvl * [0.4, 0.6, 0.8, 1.1, 1.4][rarity]
+	it["price"] = int(round([18.0, 48.0, 120.0, 280.0, 620.0][rarity] * (1.0 + ilvl * 0.18)))
 	return it
 
 ## 구세이브 장비 딕셔너리에 v0.2.0 필드 보정 (기존 장비는 투자 0으로 유지)
@@ -464,7 +622,7 @@ static func normalize_gear(it) -> Dictionary:
 	for k in ["crit", "acc", "rng", "eva", "regen"]:
 		if not d.has(k):
 			d[k] = 0.0
-	for k in ["enh", "opened", "break_lv", "awaken", "inv_gold", "inv_stone", "inv_break"]:
+	for k in ["enh", "opened", "break_lv", "awaken", "inv_gold", "inv_stone", "inv_break", "bound"]:
 		if not d.has(k):
 			d[k] = 0
 	return d
@@ -584,7 +742,7 @@ static func make_talisman(set_id: String, rarity: int, ilvl: int) -> Dictionary:
 static func talisman_power(it) -> float:
 	if it == null or not (it is Dictionary) or it.is_empty():
 		return 0.0
-	return float(it.get("atk", 0)) * 3.0 + float(it.get("def", 0)) * 2.2 + float(it.get("hp", 0)) * 0.32 + float(it.get("crit", 0)) * 420.0 + [0.0, 2.0, 5.0, 9.0][int(it.get("rarity", 0))]
+	return float(it.get("atk", 0)) * 3.0 + float(it.get("def", 0)) * 2.2 + float(it.get("hp", 0)) * 0.32 + float(it.get("crit", 0)) * 420.0 + [0.0, 2.0, 5.0, 9.0, 14.0][clampi(int(it.get("rarity", 0)), 0, 4)]
 
 static func roll_talisman(ilvl: int, bonus: float = 0.0) -> Dictionary:
 	var set_id: String = TAL_SET_ORDER[randi() % TAL_SET_ORDER.size()]
@@ -631,8 +789,9 @@ static func new_save() -> Dictionary:
 	var preset_a: Array = STARTER_DECK.duplicate()
 	var preset_b: Array = DEFAULT_PRESET_B.duplicate()
 	return {
-		"ver": SAVE_VER, "level": 1, "exp": 0, "gold": 150, "hp_pot": 5, "mp_pot": 3,
+		"ver": SAVE_VER, "level": 1, "exp": 0, "gold": 150, "gold_coin": 0, "hp_pot": 5, "mp_pot": 3,
 		"stones": 0, "break_stones": 0, "skill_shards": 0,
+		"blueprints": {}, "tower_best": 0, "dungeon_best": {"flame": 0, "den": 0, "tower": 0},
 		"yeongdan": {"low": 0, "mid": 0, "high": 0},
 		"hp": -1.0, "mp": -1.0,
 		"unlocked": STARTER_SKILLS.duplicate(), "deck": preset_a.duplicate(), "presets": {"A": preset_a, "B": preset_b}, "active_preset": "A",

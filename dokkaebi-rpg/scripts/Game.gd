@@ -58,6 +58,12 @@ func _start_game(save: Dictionary) -> void:
 	_clear_game()
 	_clear_screens()
 	state = "game"
+	# 오프라인 자동사냥 경과 시간 (마지막 저장 시각 비교 · 최대 8시간)
+	var offline_elapsed := 0.0
+	if not save.is_empty() and save.has("saved_at"):
+		var ts := int(save.get("saved_at", 0))
+		if ts > 0:
+			offline_elapsed = maxf(0.0, Time.get_unix_time_from_system() - float(ts))
 	world = World.new()
 	add_child(world)
 	world.setup(self, save)
@@ -74,6 +80,8 @@ func _start_game(save: Dictionary) -> void:
 		hud.toast("여명의 도사여, 요괴를 베고 각성비기를 깨워라! (퀘스트 패널을 탭하세요)", Ui.GOLD)
 	else:
 		hud.toast("이어하기 완료 — ◆ %s ◆" % str(GameData.ZONES[world.zone_id]["name"]), Ui.GOLD)
+	if offline_elapsed >= GameData.OFFLINE_MIN_SEC:
+		world.offer_offline_settlement(offline_elapsed)
 	world.save_game()
 
 func in_game() -> bool:

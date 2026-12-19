@@ -465,14 +465,14 @@ func _update_visual(delta: float) -> void:
 		sprite.frame = fr
 	var lunge := 0.0
 	if attack_anim > 0.0:
-		lunge = sin(clampf(attack_anim / 0.3, 0.0, 1.0) * PI) * 0.32 * fsign
+		lunge = sin(clampf(attack_anim / 0.3, 0.0, 1.0) * PI) * 0.36 * fsign
 	if hurt_flash > 0.0:
 		_shake_off = randf_range(-0.1, 0.1)
 	else:
 		_shake_off = 0.0
 	var bounce: float = absf(sin(anim_clock * 1.1)) * 0.12 * spd_ratio if moving_now else 0.0
 	var sq: float = ((absf(sin(anim_clock * 1.1)) - 0.5) * 0.06 * spd_ratio + sin(atk_phase * PI) * 0.06) if (moving_now or attack_anim > 0.0) else 0.0
-	var tilt_t: float = 0.045 * spd_ratio * fsign + sin(atk_phase * PI) * 0.11 * fsign
+	var tilt_t: float = 0.05 * spd_ratio * fsign + sin(atk_phase * PI) * 0.14 * fsign
 	sprite.position = Vector3(lunge + _shake_off, bounce, 0.0)
 	sprite.rotation.z = lerpf(sprite.rotation.z, -tilt_t, clampf(10.0 * delta, 0.0, 1.0))
 	sprite.scale = Vector3(1.0 + sq, 1.0 - sq, 1.0)
@@ -497,7 +497,7 @@ func _update_visual(delta: float) -> void:
 		var rm: StandardMaterial3D = ring_node.material_override
 		rm.albedo_color = Color(1.0, 0.22, 0.16, 0.6 + 0.35 * pul)
 	# 미니 체력바
-	var show_bar: bool = (not is_boss) and hit_bar_t > 0.0 and hp < max_hp and alive
+	var show_bar: bool = (not is_boss or (world != null and world.in_dungeon())) and hit_bar_t > 0.0 and hp < max_hp and alive
 	hpbar.visible = show_bar
 	if show_bar and hpbar_fill != null:
 		var bw: float = float(hpbar_fill.get_meta("bar_w"))

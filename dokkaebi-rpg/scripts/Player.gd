@@ -13,6 +13,10 @@ var mp_pot := 3
 var stones := 0
 var break_stones := 0
 var skill_shards := 0
+var gold_coin := 0
+var blueprints := {}
+var tower_best := 0
+var dungeon_best := {"flame": 0, "den": 0, "tower": 0}
 var yeongdan := {"low": 0, "mid": 0, "high": 0}
 var kills := 0
 var boss_kills := 0
@@ -98,6 +102,8 @@ var walk_t := 0.0
 var moving := false
 var vel := Vector2.ZERO
 var dust_t := 0.0
+var wind_t := 0.0
+var sprinting := false
 var mount_phase := 0.0
 var levelup_glow := 0.0
 var time_alive := 0.0
@@ -226,6 +232,21 @@ func apply_save(save: Dictionary) -> void:
 	stones = int(save.get("stones", 0))
 	break_stones = int(save.get("break_stones", 0))
 	skill_shards = int(save.get("skill_shards", 0))
+	gold_coin = maxi(0, int(save.get("gold_coin", 0)))
+	blueprints = {}
+	var bps: Dictionary = save.get("blueprints", {})
+	if bps is Dictionary:
+		for bpid in bps.keys():
+			var bd: Dictionary = GameData.blueprint_def(str(bpid))
+			if not bd.is_empty() and int(bps[bpid]) > 0:
+				blueprints[str(bpid)] = int(bps[bpid])
+	tower_best = maxi(0, int(save.get("tower_best", 0)))
+	dungeon_best = {"flame": 0, "den": 0, "tower": 0}
+	var db: Dictionary = save.get("dungeon_best", {})
+	if db is Dictionary:
+		for dk in GameData.DUNGEON_ORDER:
+			dungeon_best[dk] = maxi(0, int(db.get(dk, 0)))
+	dungeon_best["tower"] = maxi(int(dungeon_best["tower"]), tower_best)
 	yeongdan = {"low": 0, "mid": 0, "high": 0}
 	var yd: Dictionary = save.get("yeongdan", {})
 	for k in GameData.YEONGDAN_ORDER:
@@ -359,8 +380,9 @@ func to_save() -> Dictionary:
 	for sl in GameData.GEAR_SLOTS:
 		eq_out[sl] = equipped.get(sl, null)
 	return {
-		"ver": GameData.SAVE_VER, "level": level, "exp": exp, "gold": gold, "hp_pot": hp_pot, "mp_pot": mp_pot,
+		"ver": GameData.SAVE_VER, "level": level, "exp": exp, "gold": gold, "gold_coin": gold_coin, "hp_pot": hp_pot, "mp_pot": mp_pot,
 		"stones": stones, "break_stones": break_stones, "skill_shards": skill_shards, "yeongdan": yeongdan.duplicate(),
+		"blueprints": blueprints.duplicate(), "tower_best": tower_best, "dungeon_best": dungeon_best.duplicate(),
 		"kills": kills, "boss_kills": boss_kills, "playtime": playtime, "evade_count": evade_count,
 		"unlocked": unlocked.duplicate(), "deck": deck.duplicate(), "presets": presets.duplicate(true), "active_preset": active_preset,
 		"potion_auto_pct": potion_auto_pct, "ult_gauge": ult_gauge,
@@ -521,12 +543,21 @@ func recalc() -> void:
 		hp_mult += float(gd.get("hp_pct", 0.0)) * float(glv)
 		def_mult += float(gd.get("def_pct", 0.0)) * float(glv)
 		skill_mult += float(gd.get("skill_pct", 0.0)) * float(glv)
+	# 수련의 탑 최고층 영구 보상
+	var tower_crit := 0.0
+	for tm in GameData.TOWER_MILESTONES:
+		if tower_best >= int(tm["floor"]):
+			atk_mult += float(tm.get("atk_pct", 0.0))
+			hp_mult += float(tm.get("hp_pct", 0.0))
+			def_mult += float(tm.get("def_pct", 0.0))
+			ult_mult += float(tm.get("ult_pct", 0.0))
+			tower_crit += float(tm.get("crit", 0.0))
 	max_hp = (float(b["max_hp"]) + e_hp + t_hp) * hp_mult
 	max_mp = float(b["max_mp"])
 	atk = (float(b["atk"]) + e_atk + t_atk) * atk_mult
 	defense = (float(b["def"]) + e_def + t_def) * def_mult
 	spd = float(b["spd"]) * move_mult
-	crit = float(b["crit"]) + e_crit + t_crit + codex_crit + zc_crit
+	crit = float(b["crit"]) + e_crit + t_crit + codex_crit + zc_crit + tower_crit
 	accuracy = e_acc
 	range_bonus = e_rng
 	evasion = e_eva
@@ -763,28 +794,43 @@ func update(delta: float) -> void:
 	pos += vel * delta
 	var cur_spd: float = vel.length()
 	moving = cur_spd > 0.25
+	var run_ratio: float = clampf((cur_spd / maxf(spd, 0.01) - 0.62) / 0.38, 0.0, 1.0)
+	sprinting = moving and run_ratio > 0.35
 	if moving:
-		walk_t += delta * (10.0 + cur_spd * 0.9)
+		var cadence: float = 1.12 if sprinting else 1.0
+		walk_t += delta * (10.0 + cur_spd * 0.9) * cadence
 		if mount_sprite.visible:
-			mount_phase += delta * (9.5 + cur_spd * 1.5)
+			mount_phase += delta * (9.5 + cur_spd * 1.7) * cadence
 		else:
-			mount_phase += delta * (4.0 + cur_spd * 0.6)
+			mount_phase += delta * (4.0 + cur_spd * 0.6) * cadence
 		hp = minf(max_hp, hp + max_hp * 0.004 * delta)
 		mp = minf(max_mp, mp + max_mp * 0.012 * delta)
-		# 발밑 먼지 / 발굽 파티클
+		# 발밑 먼지 / 발굽 파티클 + 질주 바람 선
 		dust_t -= delta
+		wind_t -= delta
+		var back_dir: Vector2 = vel.normalized() * -1.0 if cur_spd > 0.3 else Vector2(-float(facing), 0.0)
 		if dust_t <= 0.0 and world != null:
 			if mount_sprite.visible:
-				dust_t = 0.085
+				dust_t = 0.058 if sprinting else 0.085
 				var dp: Vector2 = pos + Vector2(-float(facing) * 0.7, 0.1)
-				world.fx.ring(dp, 0.18, Color(0.85, 0.76, 0.58, 0.5), 0.26, 0.14, 0.85)
-				world.fx.sparks(dp, Color(0.82, 0.72, 0.54), 2, 1.1, 0.13)
+				world.fx.ring(dp, 0.2 + 0.08 * run_ratio, Color(0.88, 0.78, 0.58, 0.55), 0.28, 0.15, 0.95 + 0.35 * run_ratio)
+				world.fx.sparks(dp, Color(0.85, 0.74, 0.55), 2 + int(run_ratio * 2.0), 1.3 + run_ratio, 0.13)
+				world.fx.sparks(dp + back_dir * 0.25, Color(0.78, 0.66, 0.5), 1, 0.8, 0.1)
 			else:
-				dust_t = 0.17
-				world.fx.sparks(pos + Vector2(-float(facing) * 0.45, 0.05), Color(0.8, 0.72, 0.58), 1, 0.9, 0.15)
+				dust_t = 0.105 if sprinting else 0.17
+				world.fx.sparks(pos + Vector2(-float(facing) * 0.45, 0.05), Color(0.8, 0.72, 0.58), 2 if sprinting else 1, 1.0 + run_ratio * 0.5, 0.15)
+		if world != null and wind_t <= 0.0 and run_ratio > 0.15:
+			wind_t = 0.11
+			var wp: Vector2 = pos + back_dir * (1.0 + 0.5 * run_ratio)
+			world.fx.sparks(wp, Color(0.86, 0.94, 1.0, 0.85), 2 if not mount_sprite.visible else 3, 0.9 + 0.9 * run_ratio, 0.12, true)
+			if mount_sprite.visible:
+				# 탈것 질주 바람 선 — 뒤쪽으로 뻗는 밝은 궤적
+				world.fx.slash(pos + back_dir * 1.3, back_dir.angle(), 2.2 + 0.7 * run_ratio, 60.0, Color(0.9, 0.97, 1.0, 0.68), 0.26, 13.0, 200.0)
 	else:
 		walk_t = lerpf(walk_t, 0.0, clampf(10.0 * delta, 0.0, 1.0))
 		mount_phase = lerpf(mount_phase, 0.0, clampf(8.0 * delta, 0.0, 1.0))
+		sprinting = false
+		wind_t = 0.0
 		hp = minf(max_hp, hp + max_hp * 0.015 * delta)
 		mp = minf(max_mp, mp + max_mp * 0.035 * delta)
 	_clamp_pos()
@@ -813,46 +859,47 @@ func _update_visual(delta: float) -> void:
 	if attack_anim > 0.0:
 		rider_frame = 4 if attack_anim > 0.14 else 5
 	elif moving:
-		rider_frame = posmod(int(walk_t * 0.55), 4)
+		rider_frame = posmod(int(walk_t * (0.70 if sprinting else 0.55)), 4)
 	if sprite.hframes > 1:
 		sprite.frame = rider_frame
 	var mount_frame := 6
 	if attack_anim > 0.0:
 		mount_frame = 4 if attack_anim > 0.14 else 5
 	elif moving:
-		mount_frame = posmod(int(mount_phase * 0.62), 4)
+		mount_frame = posmod(int(mount_phase * (0.80 if sprinting else 0.62)), 4)
 	if mount_sprite.hframes > 1:
 		mount_sprite.frame = mount_frame
 	var bob: float = 0.0
 	var lunge := 0.0
 	if attack_anim > 0.0:
-		lunge = sin(clampf(attack_anim / 0.2, 0.0, 1.0) * PI) * 0.42 * fsign
+		lunge = sin(clampf(attack_anim / 0.2, 0.0, 1.0) * PI) * 0.46 * fsign
 	var tilt_t := 0.0
 	var sq := 0.0  # 스쿼시&스트레치 (+면 납작해짐)
 	var base_y := 0.0
+	var run_ratio: float = clampf((spd_ratio - 0.62) / 0.38, 0.0, 1.0)
 	if mount_sprite.visible:
 		# 탈것: 질주 바운스(발굽 리듬) + 전방 기울임, 기수는 위상이 다른 탄성 바운드
-		var m_bounce: float = absf(sin(mount_phase)) * 0.24 * (0.3 + 0.7 * spd_ratio)
-		var m_tilt: float = (sin(mount_phase * 0.5) * 0.05 * spd_ratio + 0.06 * spd_ratio) * fsign + sin(atk_phase * PI) * 0.10 * fsign
+		var m_bounce: float = absf(sin(mount_phase)) * (0.26 + 0.05 * run_ratio) * (0.3 + 0.7 * spd_ratio)
+		var m_tilt: float = (sin(mount_phase * 0.5) * 0.065 * spd_ratio + (0.06 + 0.04 * run_ratio) * spd_ratio) * fsign + sin(atk_phase * PI) * 0.13 * fsign
 		mount_sprite.position = Vector3(lunge * 0.5, m_bounce, 0.0)
 		mount_sprite.rotation.z = lerpf(mount_sprite.rotation.z, -m_tilt, clampf(12.0 * delta, 0.0, 1.0))
-		var r_bounce: float = absf(sin(mount_phase - 0.75)) * 0.15 * (0.3 + 0.7 * spd_ratio)
+		var r_bounce: float = absf(sin(mount_phase - 0.75)) * 0.17 * (0.3 + 0.7 * spd_ratio)
 		base_y = 0.72 + r_bounce
-		tilt_t = (sin(mount_phase - 0.75) * 0.06 * spd_ratio + 0.05 * spd_ratio) * fsign + sin(atk_phase * PI) * 0.14 * fsign
-		sq = (absf(sin(mount_phase - 0.75)) - 0.5) * 0.05 * spd_ratio
+		tilt_t = (sin(mount_phase - 0.75) * 0.08 * spd_ratio + (0.05 + 0.035 * run_ratio) * spd_ratio) * fsign + sin(atk_phase * PI) * 0.16 * fsign
+		sq = (absf(sin(mount_phase - 0.75)) - 0.5) * 0.06 * spd_ratio
 	else:
 		if moving:
 			var stride: float = absf(sin(walk_t * 0.55))
-			bob = stride * 0.11 * spd_ratio
-			sq = (stride - 0.5) * 0.055 * spd_ratio
-			tilt_t = 0.045 * spd_ratio * fsign
+			bob = stride * (0.12 + 0.035 * run_ratio) * spd_ratio
+			sq = (stride - 0.5) * (0.06 + 0.012 * run_ratio) * spd_ratio
+			tilt_t = (0.045 + 0.055 * run_ratio) * spd_ratio * fsign
 		base_y = bob
 	if attack_anim > 0.0:
-		var ap: float = sin(atk_phase * PI)
-		sq += 0.07 * ap
-		tilt_t += 0.11 * ap * fsign
+		var ap: float = sin(pow(atk_phase, 0.8) * PI)
+		sq += 0.085 * ap
+		tilt_t += 0.135 * ap * fsign
 		if mount_sprite.visible:
-			base_y += 0.05 * ap
+			base_y += 0.065 * ap
 	var tilt: float = sin(walk_t) * 0.02 if moving and not mount_sprite.visible else 0.0
 	sprite.position = Vector3(lunge, base_y, 0.0)
 	sprite.rotation.z = lerpf(sprite.rotation.z, tilt - tilt_t, clampf(12.0 * delta, 0.0, 1.0))

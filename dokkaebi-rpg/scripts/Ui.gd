@@ -40,7 +40,9 @@ static func sb(bg: Color, border: Color = Color(0, 0, 0, 0), radius: int = 10, b
 	if shadow > 0:
 		s.shadow_color = Color(0, 0, 0, 0.45)
 		s.shadow_size = shadow
-	_sb_cache[key] = s
+	# 캐시 상한: 펄스/글로우 등 매 프레임 변하는 색을 무한정 쌓지 않는다 (GPU 리소스 누수 방지)
+	if _sb_cache.size() < 512:
+		_sb_cache[key] = s
 	return s
 
 static func panel(ci: CanvasItem, rect: Rect2, bg: Color = INK, border: Color = GOLD_DIM, radius: int = 12, bw: int = 2, shadow: int = 0) -> void:

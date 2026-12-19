@@ -7,7 +7,7 @@ var world: World
 var game = null
 var tab := 0
 
-const TAB_NAMES := ["스킬 덱", "장비·부적", "도감", "외형", "상점", "문파"]
+const TAB_NAMES := ["스킬 덱", "장비·부적", "도감", "외형", "상점", "문파", "대장간", "거래소", "비경"]
 const PANEL := Rect2(30, 24, 1220, 672)
 const DRAG_THRESHOLD := 14.0
 const TAP_MAX_MS := 520
@@ -32,6 +32,18 @@ var gear_act_rects: Dictionary = {}
 var lantern_rects: Array = []
 var guild_claim_rect := Rect2()
 var guild_shop_rects: Array = []
+var forge_rarity := 2
+var forge_msg := ""
+var forge_chip_rects: Array = []
+var forge_btn_rects: Array = []
+var market_buy_rects: Array = []
+var market_sell_gear_rects: Array = []
+var market_quick_rects: Array = []
+var market_gear_page := 0
+var market_page_prev := Rect2()
+var market_page_next := Rect2()
+var market_refresh_rect := Rect2()
+var dn_btn_rects: Array = []
 var list_rect := Rect2()
 var scroll := 0
 var scroll_max := 0
@@ -180,6 +192,13 @@ func _same_target(a: Dictionary, b: Dictionary) -> bool:
 		"outfit": return str(a.get("id", "")) == str(b.get("id", ""))
 		"mount": return str(a.get("id", "")) == str(b.get("id", ""))
 		"shop": return str(a.get("id", "")) == str(b.get("id", ""))
+		"forge_chip": return int(a.get("rarity", -1)) == int(b.get("rarity", -1))
+		"forge_craft": return str(a.get("id", "")) == str(b.get("id", ""))
+		"market_buy": return str(a.get("id", "")) == str(b.get("id", ""))
+		"market_sell_gear": return int(a.get("idx", -1)) == int(b.get("idx", -1))
+		"market_quick": return str(a.get("id", "")) == str(b.get("id", ""))
+		"market_page": return int(a.get("dir", 0)) == int(b.get("dir", 0))
+		"dungeon_enter": return str(a.get("id", "")) == str(b.get("id", ""))
 	return true
 
 func _hit_target(pos: Vector2) -> Dictionary:
@@ -242,6 +261,33 @@ func _hit_target(pos: Vector2) -> Dictionary:
 			for r in guild_shop_rects:
 				if (r["rect"] as Rect2).has_point(pos):
 					return {"kind": "guild_buy", "id": str(r["id"])}
+		6:
+			for r in forge_chip_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "forge_chip", "rarity": int(r["rarity"])}
+			for r in forge_btn_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "forge_craft", "id": str(r["id"])}
+		7:
+			for r in market_buy_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "market_buy", "id": str(r["id"])}
+			for r in market_sell_gear_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "market_sell_gear", "idx": int(r["idx"])}
+			for r in market_quick_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "market_quick", "id": str(r["id"])}
+			if market_page_prev.has_point(pos):
+				return {"kind": "market_page", "dir": -1}
+			if market_page_next.has_point(pos):
+				return {"kind": "market_page", "dir": 1}
+			if market_refresh_rect.has_point(pos):
+				return {"kind": "market_refresh"}
+		8:
+			for r in dn_btn_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "dungeon_enter", "id": str(r["id"])}
 	return {}
 
 func _execute(t: Dictionary) -> void:
@@ -321,6 +367,45 @@ func _execute(t: Dictionary) -> void:
 				Sfx.play("click", -8.0)
 		"shop":
 			_buy(str(t["id"]))
+		"forge_chip":
+			forge_rarity = clampi(int(t["rarity"]), 2, 4)
+			forge_msg = ""
+			Sfx.play("click", -4.0, 1.1)
+		"forge_craft":
+			var fbid := str(t["id"])
+			var fdef: Dictionary = GameData.blueprint_def(fbid)
+			if world.craft_gear(fbid):
+				forge_msg = "제작 완료!  %s — 메뉴 [장비·부적]에서 장착하세요" % str(fdef.get("name", ""))
+			else:
+				forge_msg = ""
+		"market_buy":
+			world.market_buy(str(t["id"]))
+		"market_sell_gear":
+			world.market_register_gear(int(t["idx"]))
+		"market_quick":
+			var qid := str(t["id"])
+			match qid:
+				"blueprint":
+					var bpid: String = world.market_best_blueprint()
+					if bpid != "":
+						world.market_register_blueprint(bpid)
+					elif world.hud != null:
+						world.hud.toast("등록할 제작 도안이 없습니다", Ui.TEXT_DIM)
+				"breakstone":
+					world.market_register_breakstone()
+				"yeongdan":
+					var yt: String = world.market_best_yeongdan_tier()
+					if yt != "":
+						world.market_register_yeongdan(yt)
+					elif world.hud != null:
+						world.hud.toast("등록할 영단이 없습니다", Ui.TEXT_DIM)
+		"market_page":
+			market_gear_page = maxi(0, market_gear_page + int(t["dir"]))
+		"market_refresh":
+			world.market_refresh()
+		"dungeon_enter":
+			if world.enter_dungeon(str(t["id"])):
+				close()
 
 func _deck_toggle(id: String) -> void:
 	var p: Player = world.player
@@ -365,17 +450,17 @@ func _buy(id: String) -> void:
 				p.gold -= 40
 				p.hp_pot += 1
 				Sfx.play("potion", -3.0)
-				world.hud.toast("체력 물약 +1 구매 (-40 G)")
+				world.hud.toast("체력 물약 +1 구매 (-40 엽전)")
 			else:
-				world.hud.toast("금화가 부족합니다")
+				world.hud.toast("엽전가 부족합니다")
 		"mp":
 			if p.gold >= 40:
 				p.gold -= 40
 				p.mp_pot += 1
 				Sfx.play("potion", -3.0, 1.1)
-				world.hud.toast("마나 물약 +1 구매 (-40 G)")
+				world.hud.toast("마나 물약 +1 구매 (-40 엽전)")
 			else:
-				world.hud.toast("금화가 부족합니다")
+				world.hud.toast("엽전가 부족합니다")
 		"skill":
 			var locked: Array = []
 			for sid in GameData.SKILLS.keys():
@@ -390,14 +475,14 @@ func _buy(id: String) -> void:
 				world.unlock_skill(got)
 				world.save_game()
 			else:
-				world.hud.toast("금화가 부족합니다 (300 G 필요)")
+				world.hud.toast("엽전가 부족합니다 (300 엽전 필요)")
 		"talisman":
 			if p.gold >= 180:
 				p.gold -= 180
 				world.give_talisman(GameData.roll_talisman(maxi(p.level, 3), 0.25))
 				world.save_game()
 			else:
-				world.hud.toast("금화가 부족합니다 (180 G 필요)")
+				world.hud.toast("엽전가 부족합니다 (180 엽전 필요)")
 		"dye":
 			var locked_o: Array = []
 			for o in GameData.OUTFIT_ORDER:
@@ -414,7 +499,7 @@ func _buy(id: String) -> void:
 				world.hud.toast("새 외형 해금: [%s] (능력치 없음 · 순수 꾸미기)" % GameData.OUTFITS[got_o]["name"], Ui.GOLD)
 				world.save_game()
 			else:
-				world.hud.toast("금화가 부족합니다 (500 G 필요)")
+				world.hud.toast("엽전가 부족합니다 (500 엽전 필요)")
 
 # ---------------- 그리기 ----------------
 
@@ -429,13 +514,14 @@ func _draw() -> void:
 	# 탭
 	tab_rects.clear()
 	for i in TAB_NAMES.size():
-		var tr := Rect2(PANEL.position.x + 100.0 + i * 116.0, PANEL.position.y + 14.0, 108.0, 44.0)
+		var tr := Rect2(PANEL.position.x + 96.0 + i * 89.0, PANEL.position.y + 14.0, 86.0, 44.0)
 		var on: bool = i == tab
 		Ui.panel(self, tr, Color(0.3, 0.2, 0.08, 0.95) if on else Color(0.13, 0.1, 0.08, 0.9), Ui.GOLD if on else Color(0.42, 0.34, 0.22), 10, 2 if on else 1, 0)
-		Ui.ctext(self, tr, TAB_NAMES[i], 17, Ui.GOLD if on else Ui.TEXT_DIM, Ui.serif() if on else Ui.sans(), 2)
+		Ui.ctext(self, tr, TAB_NAMES[i], 15, Ui.GOLD if on else Ui.TEXT_DIM, Ui.serif() if on else Ui.sans(), 2)
 		tab_rects.append({"rect": tr, "idx": i})
-	# 재화 표시: 금화 · 강화석 · 돌파석 · 도술 조각
-	Ui.rtext(self, Vector2(PANEL.end.x - 96.0, PANEL.position.y + 16.0), "%s G · 강화석 %d · 돌파석 %d · 조각 %d" % [Ui.fmt(p.gold), p.stones, p.break_stones, p.skill_shards], 15, Ui.GOLD, Ui.sans(), 2)
+	# 재화 표시: 엽전 · 금전 / 강화석 · 돌파석 · 도술 조각
+	Ui.rtext(self, Vector2(PANEL.end.x - 96.0, PANEL.position.y + 5.0), "엽전 %s · 금전 %d" % [Ui.fmt(p.gold), p.gold_coin], 13, Ui.GOLD, Ui.sans(), 2)
+	Ui.rtext(self, Vector2(PANEL.end.x - 96.0, PANEL.position.y + 27.0), "강화 %d · 돌파 %d · 조각 %d" % [p.stones, p.break_stones, p.skill_shards], 12, Color(0.9, 0.82, 0.68), Ui.sans(), 2)
 	close_rect = Rect2(PANEL.end.x - 86.0, PANEL.position.y + 14.0, 68.0, 44.0)
 	Ui.button(self, close_rect, "닫기", {"size": 17})
 	draw_line(Vector2(PANEL.position.x + 16, PANEL.position.y + 70), Vector2(PANEL.end.x - 16, PANEL.position.y + 70), Color(0.75, 0.6, 0.3, 0.35), 1.5)
@@ -453,6 +539,15 @@ func _draw() -> void:
 	lantern_rects.clear()
 	guild_shop_rects.clear()
 	guild_claim_rect = Rect2()
+	forge_chip_rects.clear()
+	forge_btn_rects.clear()
+	market_buy_rects.clear()
+	market_sell_gear_rects.clear()
+	market_quick_rects.clear()
+	market_page_prev = Rect2()
+	market_page_next = Rect2()
+	market_refresh_rect = Rect2()
+	dn_btn_rects.clear()
 	list_rect = Rect2()
 	scroll_max = 0
 	btn_optimize = Rect2()
@@ -464,6 +559,9 @@ func _draw() -> void:
 		3: _draw_outfit(p)
 		4: _draw_shop(p)
 		5: _draw_guild(p)
+		6: _draw_forge(p)
+		7: _draw_market(p)
+		8: _draw_dungeon_tab(p)
 
 func _clip_text(pos: Vector2, text: String, max_w: float, sz: int, color: Color) -> void:
 	var f: Font = Ui.sans()
@@ -799,7 +897,7 @@ func _draw_gear(p: Player) -> void:
 			Ui.ltext(self, Vector2(dx, dy + 29.0), "%s  ·  아이템 레벨 %d  ·  %s" % [GameData.gear_specialty_text(it), int(it.get("ilvl", 1)), ("장착 중" if sel_kind == "eq_gear" else "가방")], 13, Ui.TEXT_DIM)
 			Ui.ltext(self, Vector2(dx, dy + 48.0), GameData.gear_summary(it), 16, Color(1.0, 0.95, 0.84), Ui.sans(), 2)
 			var refund: Dictionary = GameData.gear_refund(it)
-			var inv_line: String = "강화 +%d/%d · 개방 %s · 돌파 %d/%d · 각성 %d/%d   |   투자 환급: %s G · 강화석 %d · 돌파석 %d (분해 시 100%%)" % [
+			var inv_line: String = "강화 +%d/%d · 개방 %s · 돌파 %d/%d · 각성 %d/%d   |   투자 환급: %s 엽전 · 강화석 %d · 돌파석 %d (분해 시 100%%)" % [
 				int(it.get("enh", 0)), GameData.ENH_MAX, ("완료" if int(it.get("opened", 0)) == 1 else "미개방"),
 				int(it.get("break_lv", 0)), GameData.BREAK_MAX, int(it.get("awaken", 0)), GameData.AWAKEN_MAX,
 				Ui.fmt(int(refund["gold"])), int(refund["stone"]), int(refund["break"])]
@@ -822,7 +920,7 @@ func _draw_gear(p: Player) -> void:
 			else:
 				var ec: Dictionary = GameData.enh_cost(enh_lv)
 				var can_e: bool = p.gold >= int(ec["gold"]) and p.stones >= int(ec["stone"])
-				_draw_gear_btn(en_r, "강화 +%d → +%d" % [enh_lv, enh_lv + 1], "%s G · 강화석 %d%s" % [Ui.fmt(int(ec["gold"])), int(ec["stone"]), "" if can_e else " (부족)"], true, true)
+				_draw_gear_btn(en_r, "강화 +%d → +%d" % [enh_lv, enh_lv + 1], "%s 엽전 · 강화석 %d%s" % [Ui.fmt(int(ec["gold"])), int(ec["stone"]), "" if can_e else " (부족)"], true, true)
 			gear_act_rects["enhance"] = en_r
 			# 3) 개방
 			var op_r := Rect2(dx + pitch * 2.0, act_y, bw, act_h)
@@ -832,7 +930,7 @@ func _draw_gear(p: Player) -> void:
 				_draw_gear_btn(op_r, "개방", "+50 강화 후 가능", false)
 			else:
 				var oc: Dictionary = GameData.open_cost()
-				_draw_gear_btn(op_r, "개방 (+10%)", "돌파석 %d · %s G" % [int(oc["break"]), Ui.fmt(int(oc["gold"]))], true, false)
+				_draw_gear_btn(op_r, "개방 (+10%)", "돌파석 %d · %s 엽전" % [int(oc["break"]), Ui.fmt(int(oc["gold"]))], true, false)
 			gear_act_rects["open"] = op_r
 			# 4) 돌파
 			var br_r := Rect2(dx + pitch * 3.0, act_y, bw, act_h)
@@ -842,7 +940,7 @@ func _draw_gear(p: Player) -> void:
 				_draw_gear_btn(br_r, "돌파 완료", "%d/%d 최대" % [GameData.BREAK_MAX, GameData.BREAK_MAX], false)
 			else:
 				var bc: Dictionary = GameData.break_cost(blv)
-				_draw_gear_btn(br_r, "돌파 %d → %d" % [blv, blv + 1], "돌파석 %d · %s G" % [int(bc["break"]), Ui.fmt(int(bc["gold"]))], true, false)
+				_draw_gear_btn(br_r, "돌파 %d → %d" % [blv, blv + 1], "돌파석 %d · %s 엽전" % [int(bc["break"]), Ui.fmt(int(bc["gold"]))], true, false)
 			gear_act_rects["breakthrough"] = br_r
 			# 5) 각성
 			var aw_r := Rect2(dx + pitch * 4.0, act_y, bw, act_h)
@@ -856,11 +954,11 @@ func _draw_gear(p: Player) -> void:
 					if not is_same(g, it) and GameData.is_duplicate_gear(it, g):
 						dup_n += 1
 				var ac: Dictionary = GameData.awaken_cost(awv)
-				_draw_gear_btn(aw_r, "각성 %d → %d" % [awv, awv + 1], "동일 장비 1개(보유 %d) · %s G" % [dup_n, Ui.fmt(int(ac["gold"]))], true, false)
+				_draw_gear_btn(aw_r, "각성 %d → %d" % [awv, awv + 1], "동일 장비 1개(보유 %d) · %s 엽전" % [dup_n, Ui.fmt(int(ac["gold"]))], true, false)
 			gear_act_rects["awaken"] = aw_r
 			# 6) 분해
 			var ds_r := Rect2(dx + pitch * 5.0, act_y, bw, act_h)
-			_draw_gear_btn(ds_r, "분해 (100% 환급)", "+%s G · 강화석 %d · 돌파석 %d" % [Ui.fmt(int(refund["gold"])), int(refund["stone"]), int(refund["break"])], true, false)
+			_draw_gear_btn(ds_r, "분해 (100% 환급)", "+%s 엽전 · 강화석 %d · 돌파석 %d" % [Ui.fmt(int(refund["gold"])), int(refund["stone"]), int(refund["break"])], true, false)
 			gear_act_rects["dismantle"] = ds_r
 		else:
 			var tset2: Dictionary = GameData.TAL_SETS[str(it.get("set", "rabbit"))]
@@ -1124,7 +1222,7 @@ func _draw_guild(p: Player) -> void:
 func _draw_shop(p: Player) -> void:
 	var px := PANEL.position.x + 24.0
 	var py := PANEL.position.y + 86.0
-	Ui.ltext(self, Vector2(px, py), "행상 도령의 상점 — 금화로 도술·부적·물약·염색약을 구매합니다", 16, Ui.TEXT_DIM)
+	Ui.ltext(self, Vector2(px, py), "행상 도령의 상점 — 엽전로 도술·부적·물약·염색약을 구매합니다", 16, Ui.TEXT_DIM)
 	var defs: Array = [
 		{"id": "hp", "name": "체력 물약", "desc": "체력 45%를 즉시 회복", "price": 40, "icon": "loot_hp.png"},
 		{"id": "mp", "name": "마나 물약", "desc": "마나 50%를 즉시 회복", "price": 40, "icon": "loot_mp.png"},
@@ -1142,5 +1240,217 @@ func _draw_shop(p: Player) -> void:
 		Ui.ltext(self, Vector2(r.position.x + 88.0, r.position.y + 12.0), str(d["name"]), 22, Ui.GOLD, Ui.serif(), 2)
 		Ui.ltext(self, Vector2(r.position.x + 88.0, r.position.y + 46.0), str(d["desc"]), 14, Ui.TEXT_DIM)
 		var br := Rect2(r.end.x - 190.0, r.position.y + 16.0, 172.0, 52.0)
-		Ui.button(self, br, "%s G 구매" % Ui.fmt(int(d["price"])), {"size": 19, "primary": p.gold >= int(d["price"])})
+		Ui.button(self, br, "%s 엽전 구매" % Ui.fmt(int(d["price"])), {"size": 19, "primary": p.gold >= int(d["price"])})
 		shop_rects.append({"rect": r, "id": str(d["id"])})
+
+# =====================================================================
+#  v0.3.0 — 대장간 · 거래소 · 비경 탭
+# =====================================================================
+
+func _fmt_mmss(sec: float) -> String:
+	var s: int = maxi(0, int(ceil(sec)))
+	return "%02d:%02d" % [int(s / 60.0), s % 60]
+
+func _yd_owned_text(p: Player) -> String:
+	return "하급 %d · 중급 %d · 상급 %d" % [int(p.yeongdan.get("low", 0)), int(p.yeongdan.get("mid", 0)), int(p.yeongdan.get("high", 0))]
+
+func _draw_forge(p: Player) -> void:
+	var px := PANEL.position.x + 24.0
+	var py := PANEL.position.y + 80.0
+	Ui.ltext(self, Vector2(px, py), "대장간 — 제작 도안으로 희귀·영웅·전설 장비 제작", 20, Ui.GOLD, Ui.serif(), 2)
+	var total_bp := 0
+	for bpid in p.blueprints.keys():
+		total_bp += int(p.blueprints[bpid])
+	Ui.rtext(self, Vector2(PANEL.end.x - 28.0, py + 3.0), "보유 도안  %d장" % total_bp, 17, Color(1.0, 0.86, 0.52), Ui.sans(), 2)
+	forge_rarity = clampi(forge_rarity, 2, 4)
+	forge_chip_rects.clear()
+	for i in GameData.BP_RARITIES.size():
+		var r: int = int(GameData.BP_RARITIES[i])
+		var cr := Rect2(px + i * 176.0, py + 34.0, 168.0, 40.0)
+		var on: bool = r == forge_rarity
+		var rc: Color = GameData.RARITY_COLORS[r]
+		Ui.panel(self, cr, Color(rc.r * 0.28, rc.g * 0.28, rc.b * 0.28, 0.95) if on else Color(0.11, 0.095, 0.08, 0.9), rc if on else Color(0.42, 0.36, 0.28), 9, 2 if on else 1, 0)
+		Ui.ctext(self, cr, "%s 등급 (금전 %d~)" % [GameData.RARITY_NAMES[r], int(GameData.BP_COST[r]["coin"])], 15, rc.lightened(0.2) if on else Ui.TEXT_DIM, Ui.serif() if on else Ui.sans(), 1)
+		forge_chip_rects.append({"rect": cr, "rarity": r})
+	Ui.rtext(self, Vector2(PANEL.end.x - 28.0, py + 42.0), forge_msg if forge_msg != "" else "도안 획득: 보스 · 비경 · 문파 주간보상 · 거래소", 12, Ui.GREEN if forge_msg != "" else Ui.TEXT_DIM, Ui.sans(), 2)
+	forge_btn_rects.clear()
+	var pool: Array = GameData.blueprint_pool(forge_rarity)
+	var ilvl: int = GameData.blueprint_ilvl(forge_rarity, p.level)
+	for i in pool.size():
+		var bpid: String = str(pool[i])
+		var bd: Dictionary = GameData.blueprint_def(bpid)
+		var col: int = i % 3
+		var row: int = int(i / 3.0)
+		var cw := 378.0
+		var ch := 158.0
+		var cr := Rect2(px + col * (cw + 12.0), py + 86.0 + row * (ch + 10.0), cw, ch)
+		var rc2: Color = bd["color"]
+		var owned: int = world.blueprint_owned(bpid)
+		var can: bool = world.can_craft(bpid)
+		Ui.panel(self, cr, Color(0.105, 0.09, 0.075, 0.95), Color(rc2.r, rc2.g, rc2.b, 0.85 if owned > 0 else 0.35), 12, 2 if owned > 0 else 1, 0)
+		var ic: Texture2D = _tex("res://assets/img/" + str(bd["icon"]))
+		if ic != null:
+			draw_texture_rect(ic, Rect2(cr.position.x + 10.0, cr.position.y + 10.0, 50.0, 50.0), false)
+		Ui.ltext(self, Vector2(cr.position.x + 68.0, cr.position.y + 6.0), str(bd["name"]), 17, rc2.lightened(0.15), Ui.serif(), 2)
+		Ui.ltext(self, Vector2(cr.position.x + 68.0, cr.position.y + 30.0), "도안 보유 %d  ·  제작 Lv.%d" % [owned, ilvl], 12, Ui.GOLD if owned > 0 else Ui.TEXT_DIM, Ui.sans(), 1)
+		var prv: Dictionary = GameData.gear_preview(str(bd["slot"]), forge_rarity, ilvl, str(bd.get("weapon_type", "")))
+		_clip_text(Vector2(cr.position.x + 12.0, cr.position.y + 64.0), GameData.gear_summary(prv), cr.size.x - 24.0, 11, Ui.TEXT)
+		var cst: Dictionary = bd["cost"]
+		var need_txt: String = "엽전 %s · 강화석 %d · 돌파석 %d · 금전 %d" % [Ui.fmt(int(cst["gold"])), int(cst["stones"]), int(cst["break"]), int(cst["coin"])]
+		_clip_text(Vector2(cr.position.x + 12.0, cr.position.y + 84.0), need_txt, cr.size.x - 104.0, 12, Ui.TEXT_DIM)
+		if owned < 1:
+			_clip_text(Vector2(cr.position.x + 12.0, cr.position.y + 112.0), "도안 필요 — 보스·비경·문파·거래소에서 획득", cr.size.x - 24.0, 11, Color(0.85, 0.6, 0.5))
+		elif not can:
+			_clip_text(Vector2(cr.position.x + 12.0, cr.position.y + 112.0), "재료 부족", cr.size.x - 24.0, 11, Color(0.9, 0.55, 0.45))
+		else:
+			_clip_text(Vector2(cr.position.x + 12.0, cr.position.y + 112.0), "제작 가능 — 귀속 장비로 생성됩니다", cr.size.x - 24.0, 11, Ui.GREEN)
+		var br := Rect2(cr.end.x - 88.0, cr.end.y - 46.0, 78.0, 36.0)
+		Ui.button(self, br, "제작", {"size": 15, "primary": can, "disabled": owned < 1})
+		forge_btn_rects.append({"rect": br, "id": bpid})
+
+func _draw_market(p: Player) -> void:
+	var px := PANEL.position.x + 24.0
+	var py := PANEL.position.y + 80.0
+	Ui.ltext(self, Vector2(px, py), "금전 거래소 — 비귀속 장비·도안·돌파석·영단 등록·구매 (시뮬레이션)", 20, Ui.GOLD, Ui.serif(), 2)
+	Ui.rtext(self, Vector2(PANEL.end.x - 28.0, py + 3.0), "보유 금전  %d  ·  판매 수수료 5%%" % p.gold_coin, 16, Color(1.0, 0.84, 0.4), Ui.sans(), 2)
+	# ---- 좌측: 구매 매물 ----
+	var lw := 640.0
+	var lx := px
+	var ly := py + 40.0
+	Ui.ltext(self, Vector2(lx, ly), "구매 — 거래소 매물 (%d건 · %s 후 새 매물)" % [world.market_listings.size(), _fmt_mmss(world.market_refresh_t)], 14, Ui.TEXT_DIM)
+	market_buy_rects.clear()
+	for i in world.market_listings.size():
+		if i >= 6:
+			break
+		var l: Dictionary = world.market_listings[i]
+		var rr := Rect2(lx, ly + 26.0 + i * 78.0, lw, 70.0)
+		var lc: Color = l.get("color", Ui.TEXT)
+		Ui.panel(self, rr, Color(0.11, 0.095, 0.08, 0.95), Color(lc.r, lc.g, lc.b, 0.55), 10, 1, 0)
+		var ic: Texture2D = _tex("res://assets/img/" + str(l.get("icon", "loot_coin.png")))
+		if ic != null:
+			draw_texture_rect(ic, Rect2(rr.position.x + 8.0, rr.position.y + 10.0, 50.0, 50.0), false)
+		_clip_text(Vector2(rr.position.x + 68.0, rr.position.y + 4.0), str(l.get("name", "")), rr.size.x - 68.0 - 138.0, 16, lc.lightened(0.2))
+		_clip_text(Vector2(rr.position.x + 68.0, rr.position.y + 25.0), str(l.get("desc", "")), rr.size.x - 68.0 - 138.0, 11, Ui.TEXT_DIM)
+		var price: int = int(l.get("price", 0))
+		Ui.ltext(self, Vector2(rr.position.x + 68.0, rr.position.y + 42.0), "%d 금전" % price, 15, Color(1.0, 0.8, 0.3) if p.gold_coin >= price else Ui.RED, Ui.sans(), 2)
+		var br := Rect2(rr.end.x - 120.0, rr.position.y + 14.0, 108.0, 42.0)
+		Ui.button(self, br, "구매", {"size": 16, "primary": p.gold_coin >= price})
+		market_buy_rects.append({"rect": br, "id": str(l.get("id", ""))})
+	if world.market_listings.is_empty():
+		Ui.panel(self, Rect2(lx, ly + 26.0, lw, 110.0), Color(0.09, 0.08, 0.07, 0.9), Color(0.4, 0.34, 0.24), 10, 1, 0)
+		Ui.ctext(self, Rect2(lx, ly + 26.0, lw, 110.0), "모든 매물이 거래되었습니다 — [매물 새로고침] 또는 잠시 후 새 매물이 등록됩니다", 14, Ui.TEXT_DIM)
+	market_refresh_rect = Rect2(lx, ly + 26.0 + 6.0 * 78.0 + 4.0, 220.0, 38.0)
+	Ui.button(self, market_refresh_rect, "매물 새로고침", {"size": 15})
+	Ui.ltext(self, Vector2(lx + 236.0, ly + 26.0 + 6.0 * 78.0 + 12.0), "금전 획득: 보스 · 문파 주간보상 · 비경 · 거래소 판매", 12, Ui.TEXT_DIM)
+	# ---- 우측: 판매 등록 ----
+	var rx := lx + lw + 16.0
+	var rw := PANEL.end.x - 26.0 - rx
+	var ry := ly + 26.0
+	var gr := Rect2(rx, ry, rw, 290.0)
+	Ui.panel(self, gr, Color(0.10, 0.09, 0.075, 0.95), Color(0.55, 0.42, 0.25), 12, 2, 0)
+	Ui.ltext(self, Vector2(gr.position.x + 14.0, gr.position.y + 8.0), "비귀속 장비 등록", 16, Ui.GOLD, Ui.serif(), 2)
+	Ui.ltext(self, Vector2(gr.position.x + 150.0, gr.position.y + 12.0), "필드 드랍 · 미강화만", 11, Ui.TEXT_DIM, Ui.sans(), 2)
+	market_sell_gear_rects.clear()
+	var idxs: Array = world.market_sellable_gear_indices()
+	var per_page := 3
+	var pages: int = maxi(1, int(ceil(float(idxs.size()) / float(per_page))))
+	market_gear_page = clampi(market_gear_page, 0, pages - 1)
+	market_page_prev = Rect2(gr.end.x - 190.0, gr.position.y + 8.0, 30.0, 26.0)
+	market_page_next = Rect2(gr.end.x - 58.0, gr.position.y + 8.0, 30.0, 26.0)
+	if idxs.size() > per_page:
+		Ui.panel(self, market_page_prev, Color(0.14, 0.11, 0.09, 0.95), Color(0.5, 0.4, 0.26), 6, 1, 0)
+		Ui.ctext(self, market_page_prev, "◀", 13, Ui.TEXT)
+		Ui.panel(self, market_page_next, Color(0.14, 0.11, 0.09, 0.95), Color(0.5, 0.4, 0.26), 6, 1, 0)
+		Ui.ctext(self, market_page_next, "▶", 13, Ui.TEXT)
+		Ui.ltext(self, Vector2(gr.end.x - 122.0, gr.position.y + 12.0), "%d/%d" % [market_gear_page + 1, pages], 12, Ui.TEXT)
+	if idxs.is_empty():
+		Ui.ctext(self, Rect2(gr.position.x + 10.0, gr.position.y + 80.0, gr.size.x - 20.0, 60.0), "등록 가능한 비귀속 장비가 없습니다\n(필드 드랍 · 미강화 장비만 거래 가능)", 13, Ui.TEXT_DIM)
+	else:
+		for pi in per_page:
+			var li: int = market_gear_page * per_page + pi
+			if li >= idxs.size():
+				break
+			var gidx: int = int(idxs[li])
+			var it: Dictionary = p.gear_inv[gidx]
+			var rc: Color = GameData.RARITY_COLORS[int(it["rarity"])]
+			var row_r := Rect2(gr.position.x + 10.0, gr.position.y + 38.0 + pi * 84.0, gr.size.x - 20.0, 76.0)
+			Ui.panel(self, row_r, Color(0.13, 0.11, 0.09, 0.95), Color(rc.r, rc.g, rc.b, 0.45), 9, 1, 0)
+			var ic2: Texture2D = _tex("res://assets/img/" + str(GameData.GEAR_ICONS.get(str(it["slot"]), "icon_weapon.png")))
+			if ic2 != null:
+				draw_texture_rect(ic2, Rect2(row_r.position.x + 6.0, row_r.position.y + 14.0, 46.0, 46.0), false)
+			_clip_text(Vector2(row_r.position.x + 58.0, row_r.position.y + 6.0), "%s [+0]" % str(it["name"]), row_r.size.x - 58.0 - 92.0, 14, rc.lightened(0.15))
+			_clip_text(Vector2(row_r.position.x + 58.0, row_r.position.y + 28.0), GameData.gear_summary(it), row_r.size.x - 58.0 - 92.0, 10, Ui.TEXT_DIM)
+			Ui.ltext(self, Vector2(row_r.position.x + 58.0, row_r.position.y + 46.0), "예상 %d 금전" % GameData.market_gear_price(it), 14, Color(1.0, 0.8, 0.3), Ui.sans(), 1)
+			var sbr := Rect2(row_r.end.x - 80.0, row_r.position.y + 18.0, 74.0, 38.0)
+			Ui.button(self, sbr, "등록", {"size": 14, "primary": true})
+			market_sell_gear_rects.append({"rect": sbr, "idx": gidx})
+	# 빠른 등록 (도안·돌파석·영단)
+	var qr := Rect2(rx, ry + 298.0, rw, 146.0)
+	Ui.panel(self, qr, Color(0.10, 0.09, 0.075, 0.95), Color(0.55, 0.42, 0.25), 12, 2, 0)
+	Ui.ltext(self, Vector2(qr.position.x + 14.0, qr.position.y + 8.0), "도안 · 재료 빠른 등록", 16, Ui.GOLD, Ui.serif(), 2)
+	market_quick_rects.clear()
+	var best_bp: String = world.market_best_blueprint()
+	var best_bp_cnt := 0
+	var best_bp_name := "보유 도안 없음"
+	if best_bp != "":
+		best_bp_cnt = world.blueprint_owned(best_bp)
+		best_bp_name = str(GameData.blueprint_def(best_bp)["bp_name"])
+	var best_yd: String = world.market_best_yeongdan_tier()
+	var quick_defs: Array = [
+		{"id": "blueprint", "name": "제작 도안", "sub": "%s ×%d" % [best_bp_name, best_bp_cnt], "can": best_bp != "", "price": GameData.market_bp_price(best_bp) if best_bp != "" else 0},
+		{"id": "breakstone", "name": "돌파석", "sub": "보유 %d개" % p.break_stones, "can": p.break_stones >= 1, "price": GameData.MARKET_COIN_BREAK},
+		{"id": "yeongdan", "name": "영단", "sub": _yd_owned_text(p), "can": best_yd != "", "price": int(GameData.MARKET_COIN_YEONGDAN.get(best_yd, 0))},
+	]
+	for qi in quick_defs.size():
+		var qd: Dictionary = quick_defs[qi]
+		var cw2: float = (qr.size.x - 28.0) / 3.0 - 6.0
+		var cr := Rect2(qr.position.x + 14.0 + qi * (cw2 + 9.0), qr.position.y + 34.0, cw2, 104.0)
+		Ui.panel(self, cr, Color(0.13, 0.11, 0.09, 0.95), Color(0.42, 0.34, 0.22), 9, 1, 0)
+		Ui.ltext(self, Vector2(cr.position.x + 10.0, cr.position.y + 4.0), str(qd["name"]), 15, Ui.GOLD, Ui.serif(), 1)
+		_clip_text(Vector2(cr.position.x + 10.0, cr.position.y + 25.0), str(qd["sub"]), cr.size.x - 20.0, 11, Ui.TEXT_DIM)
+		if bool(qd["can"]):
+			Ui.ltext(self, Vector2(cr.position.x + 10.0, cr.position.y + 42.0), "%d 금전 예상" % int(qd["price"]), 13, Color(1.0, 0.8, 0.3), Ui.sans(), 1)
+		var qbr := Rect2(cr.position.x + 10.0, cr.end.y - 36.0, cr.size.x - 20.0, 30.0)
+		Ui.button(self, qbr, "등록", {"size": 13, "primary": bool(qd["can"]), "disabled": not bool(qd["can"])})
+		market_quick_rects.append({"rect": qbr, "id": str(qd["id"])})
+	# 판매 대기
+	var pr := Rect2(rx, ry + 452.0, rw, 72.0)
+	Ui.panel(self, pr, Color(0.10, 0.09, 0.075, 0.95), Color(0.55, 0.42, 0.25), 12, 2, 0)
+	Ui.ltext(self, Vector2(pr.position.x + 14.0, pr.position.y + 5.0), "판매 대기 — 곧 구매자가 나타납니다", 14, Ui.GOLD, Ui.serif(), 2)
+	if world.market_pending.is_empty():
+		_clip_text(Vector2(pr.position.x + 14.0, pr.position.y + 34.0), "등록한 매물이 없습니다. 비귀속 장비·도안·돌파석·영단을 금전으로 바꿔 보세요.", pr.size.x - 28.0, 12, Ui.TEXT_DIM)
+	else:
+		for pi in world.market_pending.size():
+			if pi >= 2:
+				break
+			var pd2: Dictionary = world.market_pending[pi]
+			_clip_text(Vector2(pr.position.x + 14.0, pr.position.y + 30.0 + pi * 20.0), "%s  →  %d 금전  (%.0f초 후 판매)" % [str(pd2.get("name", "")), int(pd2.get("price", 0)), maxf(0.0, float(pd2.get("t", 0.0)))], pr.size.x - 28.0, 12, Ui.TEXT)
+		if world.market_pending.size() > 2:
+			Ui.rtext(self, Vector2(pr.end.x - 14.0, pr.position.y + 7.0), "외 %d건" % (world.market_pending.size() - 2), 11, Ui.TEXT_DIM)
+
+func _draw_dungeon_tab(p: Player) -> void:
+	var px := PANEL.position.x + 24.0
+	var py := PANEL.position.y + 80.0
+	Ui.ltext(self, Vector2(px, py), "비경 — 인스턴스 던전 3종 (입장 시 자동사냥 진행 · [나가기]로 귀환)", 20, Ui.GOLD, Ui.serif(), 2)
+	Ui.rtext(self, Vector2(PANEL.end.x - 28.0, py + 3.0), "최고 기록  ·  화염 %d웨이브 · 소굴 %d처치 · 탑 %d층" % [int(p.dungeon_best.get("flame", 0)), int(p.dungeon_best.get("den", 0)), p.tower_best], 14, Color(1.0, 0.85, 0.55), Ui.sans(), 2)
+	dn_btn_rects.clear()
+	for i in GameData.DUNGEON_ORDER.size():
+		var did: String = str(GameData.DUNGEON_ORDER[i])
+		var dd: Dictionary = GameData.DUNGEONS[did]
+		var ac: Color = dd["accent"]
+		var cr := Rect2(px, py + 44.0 + i * 174.0, PANEL.size.x - 48.0, 162.0)
+		Ui.panel(self, cr, Color(0.10, 0.09, 0.085, 0.96), Color(ac.r, ac.g, ac.b, 0.7), 14, 2, 0)
+		var ic: Texture2D = _tex("res://assets/img/" + str(dd["icon"]))
+		if ic != null:
+			draw_texture_rect(ic, Rect2(cr.position.x + 18.0, cr.position.y + 36.0, 92.0, 92.0), false)
+		Ui.ltext(self, Vector2(cr.position.x + 128.0, cr.position.y + 14.0), str(dd["name"]), 28, ac.lightened(0.15), Ui.serif(), 2)
+		Ui.ltext(self, Vector2(cr.position.x + 128.0, cr.position.y + 54.0), str(dd["sub"]), 16, Ui.TEXT)
+		_clip_text(Vector2(cr.position.x + 128.0, cr.position.y + 82.0), str(dd["desc"]), cr.size.x - 128.0 - 260.0, 14, Ui.TEXT_DIM)
+		var rec: int = world.dungeon_record(did)
+		Ui.ltext(self, Vector2(cr.position.x + 128.0, cr.position.y + 112.0), "%s  %d %s" % [str(dd["record_label"]), rec, str(dd["record_unit"])], 17, Ui.GOLD, Ui.sans(), 1)
+		var br := Rect2(cr.end.x - 226.0, cr.position.y + 48.0, 204.0, 60.0)
+		var can: bool = not p.dead and not world.in_dungeon()
+		Ui.button(self, br, "입장 ▶", {"size": 24, "primary": can, "disabled": not can})
+		dn_btn_rects.append({"rect": br, "id": did})
+	if world.dungeon_last_result != "":
+		_clip_text(Vector2(px, py + 44.0 + 3.0 * 174.0 + 4.0), "최근 결과: %s" % world.dungeon_last_result, PANEL.size.x - 48.0, 14, Ui.TEXT_DIM)

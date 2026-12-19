@@ -1,6 +1,6 @@
 class_name Loot
 extends Node3D
-## 전리품 (금화 / 물약 / 장비 / 부적) — 2.5D 빌보드
+## 전리품 (엽전 / 물약 / 장비 / 부적) — 2.5D 빌보드
 
 var world = null
 var kind := "gold"          # gold, hp, mp, gear, talisman
@@ -28,6 +28,9 @@ func setup(p_world, p_kind: String, p_pos: Vector2, p_amount: int = 0, p_item: D
 	if kind == "gold":
 		tex = Ui.texture("res://assets/img/loot_coin.png")
 		color = Color(1.0, 0.86, 0.4)
+	elif kind == "goldcoin":
+		tex = Ui.texture("res://assets/img/loot_goldcoin.png")
+		color = Color(1.0, 0.74, 0.22)
 	elif kind == "hp":
 		tex = Ui.texture("res://assets/img/loot_hp.png")
 		color = Color(1.0, 0.5, 0.5)
