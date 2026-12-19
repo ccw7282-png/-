@@ -34,6 +34,17 @@ var guild_weekly_dmg := 0.0
 var guild_week_id := 0
 var guild_weekly_claimed := false
 
+# ---- v0.4.0: 문파 증표 · 도술 돌파/각성 · 기운 발현 · 내면의 길 · 문파 전장 ----
+var sect_tokens := 0
+var gi_stones := 0
+var skill_bt := {}
+var skill_awaken_lv := 0
+var gi_nodes := [0, 0, 0, 0, 0]
+var inner_path: Array = [{}, {}, {}, {}]
+var arena_clears := {"arena_defense": 0, "arena_relic": 0}
+var arena_best := {"arena_defense": 0, "arena_relic": 0}
+var carry_slow := 1.0
+
 var unlocked: Array = []
 var deck: Array = []
 var ult_gauge := 100.0
@@ -319,6 +330,38 @@ func apply_save(save: Dictionary) -> void:
 	guild_weekly_dmg = maxf(0.0, float(save.get("guild_weekly_dmg", 0.0)))
 	guild_week_id = int(save.get("guild_week_id", 0))
 	guild_weekly_claimed = bool(save.get("guild_weekly_claimed", false))
+	# v0.4.0
+	sect_tokens = maxi(0, int(save.get("sect_tokens", 0)))
+	gi_stones = maxi(0, int(save.get("gi_stones", 0)))
+	skill_bt = {}
+	var sbt: Dictionary = save.get("skill_bt", {})
+	if sbt is Dictionary:
+		for sid_k in sbt.keys():
+			if GameData.SKILLS.has(str(sid_k)):
+				var blv: int = clampi(int(sbt[sid_k]), 0, GameData.SKILL_BREAK_MAX)
+				if blv > 0:
+					skill_bt[str(sid_k)] = blv
+	skill_awaken_lv = clampi(int(save.get("skill_awaken_lv", 0)), 0, GameData.SKILL_AWAKEN_MAX)
+	gi_nodes = [0, 0, 0, 0, 0]
+	var gn: Array = save.get("gi_nodes", [0, 0, 0, 0, 0])
+	for i in 5:
+		gi_nodes[i] = clampi(int(gn[i]) if i < gn.size() else 0, 0, GameData.GI_NODE_MAX)
+	inner_path = [{}, {}, {}, {}]
+	var ip: Array = save.get("inner_path", [])
+	if ip is Array:
+		for i in GameData.INNER_SLOTS:
+			if i < ip.size() and ip[i] is Dictionary and not (ip[i] as Dictionary).is_empty():
+				var idict: Dictionary = ip[i]
+				if not GameData.inner_option_def(str(idict.get("option", ""))).is_empty():
+					inner_path[i] = {"option": str(idict["option"]), "rarity": clampi(int(idict.get("rarity", 0)), 0, 4), "value": float(idict.get("value", 0.0)), "locked": 1 if int(idict.get("locked", 0)) == 1 else 0}
+	arena_clears = {"arena_defense": 0, "arena_relic": 0}
+	arena_best = {"arena_defense": 0, "arena_relic": 0}
+	var ac_s: Dictionary = save.get("arena_clears", {})
+	var ab_s: Dictionary = save.get("arena_best", {})
+	for ak in GameData.ARENA_ORDER:
+		arena_clears[ak] = maxi(0, int(ac_s.get(ak, 0)))
+		arena_best[ak] = maxi(0, int(ab_s.get(ak, 0)))
+	carry_slow = 1.0
 	ult_gauge = clampf(float(save.get("ult_gauge", 100.0)), 0.0, 100.0)
 	var eq: Dictionary = save.get("equipped", {})
 	for sl in GameData.GEAR_SLOTS:
@@ -393,6 +436,9 @@ func to_save() -> Dictionary:
 		"codex": codex.duplicate(), "codex_kills": codex_kills.duplicate(), "zone_clear": zone_clear.duplicate(),
 		"guild_contrib": guild_contrib, "guild_lanterns": guild_lanterns.duplicate(), "guild_weekly_dmg": guild_weekly_dmg,
 		"guild_week_id": guild_week_id, "guild_weekly_claimed": guild_weekly_claimed,
+		"sect_tokens": sect_tokens, "gi_stones": gi_stones, "skill_bt": skill_bt.duplicate(true), "skill_awaken_lv": skill_awaken_lv,
+		"gi_nodes": gi_nodes.duplicate(), "inner_path": inner_path.duplicate(true),
+		"arena_clears": arena_clears.duplicate(), "arena_best": arena_best.duplicate(),
 		"hp": hp, "mp": mp,
 	}
 
@@ -552,13 +598,65 @@ func recalc() -> void:
 			def_mult += float(tm.get("def_pct", 0.0))
 			ult_mult += float(tm.get("ult_pct", 0.0))
 			tower_crit += float(tm.get("crit", 0.0))
+	# ---- v0.4.0: 도술 각성 영구 스탯 ----
+	atk_mult += GameData.SKILL_AWAKEN_ATK * float(skill_awaken_lv)
+	skill_mult += GameData.SKILL_AWAKEN_SKILL * float(skill_awaken_lv)
+	# ---- v0.4.0: 기운 발현 노드 (별자리) ----
+	var gi_crit := 0.0
+	var gi_crit_dmg := 0.0
+	var gi_acc := 0.0
+	for bi in GameData.GI_BRANCH_ORDER.size():
+		var bid: String = str(GameData.GI_BRANCH_ORDER[bi])
+		var bd: Dictionary = GameData.GI_BRANCHES[bid]
+		var nlv: int = int(gi_nodes[bi]) if bi < gi_nodes.size() else 0
+		if nlv <= 0:
+			continue
+		var per: float = float(bd["per"])
+		var total: float = per * float(nlv)
+		var full: bool = nlv >= GameData.GI_NODE_MAX
+		match bid:
+			"atk":
+				atk_mult += total + (0.05 if full else 0.0)
+			"def":
+				def_mult += total + (0.05 if full else 0.0)
+			"hp":
+				hp_mult += total + (0.06 if full else 0.0)
+			"crit":
+				gi_crit += total
+				if full:
+					gi_crit_dmg += 0.08
+			"acc":
+				gi_acc += total + (8.0 if full else 0.0)
+				if full:
+					skill_mult += 0.03
+	# ---- v0.4.0: 내면의 길 잠재 옵션 ----
+	var inner_crit := 0.0
+	var inner_crit_dmg := 0.0
+	var inner_acc := 0.0
+	for sl in GameData.INNER_SLOTS:
+		if sl >= inner_path.size():
+			break
+		var opt: Dictionary = inner_path[sl]
+		if opt.is_empty() or not opt.has("option"):
+			continue
+		var v: float = float(opt.get("value", 0.0))
+		match str(opt["option"]):
+			"atk_pct": atk_mult += v / 100.0
+			"def_pct": def_mult += v / 100.0
+			"hp_pct": hp_mult += v / 100.0
+			"crit": inner_crit += v / 100.0
+			"acc": inner_acc += v
+			"skill_pct": skill_mult += v / 100.0
+			"ult_pct": ult_mult += v / 100.0
+			"crit_dmg": inner_crit_dmg += v / 100.0
+	crit_mult += gi_crit_dmg + inner_crit_dmg
 	max_hp = (float(b["max_hp"]) + e_hp + t_hp) * hp_mult
 	max_mp = float(b["max_mp"])
 	atk = (float(b["atk"]) + e_atk + t_atk) * atk_mult
 	defense = (float(b["def"]) + e_def + t_def) * def_mult
 	spd = float(b["spd"]) * move_mult
-	crit = float(b["crit"]) + e_crit + t_crit + codex_crit + zc_crit + tower_crit
-	accuracy = e_acc
+	crit = float(b["crit"]) + e_crit + t_crit + codex_crit + zc_crit + tower_crit + gi_crit + inner_crit
+	accuracy = e_acc + gi_acc + inner_acc
 	range_bonus = e_rng
 	evasion = e_eva
 	regen_flat = e_regen
@@ -568,6 +666,22 @@ func recalc() -> void:
 
 func power() -> float:
 	return atk * 3.0 + defense * 2.2 + max_hp * 0.32 + crit * 420.0
+
+func skill_bt_level(sid: String) -> int:
+	return clampi(int(skill_bt.get(sid, 0)), 0, GameData.SKILL_BREAK_MAX)
+
+func gi_total_nodes() -> int:
+	var n := 0
+	for v in gi_nodes:
+		n += int(v)
+	return n
+
+func inner_locked_count() -> int:
+	var n := 0
+	for opt in inner_path:
+		if not (opt as Dictionary).is_empty() and int(opt.get("locked", 0)) == 1:
+			n += 1
+	return n
 
 func active_ult_family() -> String:
 	return GameData.synergy_family(deck)
@@ -781,9 +895,10 @@ func update(delta: float) -> void:
 
 	var inp := get_inp()
 	var want_move: bool = inp.length() > 0.08
-	# 부드러운 가속·감속(관성)
+	# 부드러운 가속·감속(관성) — 여명 신기 운반 중이면 이속 감소(carry_slow)
+	var eff_spd: float = spd * carry_slow
 	if want_move:
-		var target_vel: Vector2 = inp.limit_length(1.0) * spd
+		var target_vel: Vector2 = inp.limit_length(1.0) * eff_spd
 		vel = vel.lerp(target_vel, clampf(10.0 * delta, 0.0, 1.0))
 		if absf(inp.x) > 0.1:
 			facing = 1 if inp.x > 0.0 else -1
@@ -794,7 +909,7 @@ func update(delta: float) -> void:
 	pos += vel * delta
 	var cur_spd: float = vel.length()
 	moving = cur_spd > 0.25
-	var run_ratio: float = clampf((cur_spd / maxf(spd, 0.01) - 0.62) / 0.38, 0.0, 1.0)
+	var run_ratio: float = clampf((cur_spd / maxf(eff_spd, 0.01) - 0.62) / 0.38, 0.0, 1.0)
 	sprinting = moving and run_ratio > 0.35
 	if moving:
 		var cadence: float = 1.12 if sprinting else 1.0

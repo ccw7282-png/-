@@ -47,6 +47,10 @@ var show_ring := false
 var pos := Vector2.ZERO
 var vel := Vector2.ZERO
 var anim_clock := 0.0
+# v0.4.0 전장용 확장 필드
+var is_ally := false
+var base_tint := Color(1, 1, 1, 1)
+var siege_mode := false
 
 # 상태이상
 var burn_t := 0.0
@@ -330,6 +334,11 @@ func update(delta: float) -> void:
 		return
 	if world == null or world.player == null:
 		return
+	if siege_mode:
+		_update_siege(delta)
+		_update_visual(delta)
+		_apply_pos()
+		return
 	var pl: Player = world.player
 	var pp: Vector2 = pl.pos
 	var to_p: Vector2 = pp - pos
@@ -401,6 +410,39 @@ func _clamp_pos() -> void:
 	var r: Rect2 = GameData.PLAY_RECT
 	pos.x = clampf(pos.x, r.position.x + 0.4, r.end.x - 0.4)
 	pos.y = clampf(pos.y, r.position.y + 0.4, r.end.y - 0.4)
+
+## v0.4.0 결계지 수호전 — 중앙 수호 석등으로 몰려가 공격한다 (플레이어가 아니라 석등이 목표)
+func _update_siege(delta: float) -> void:
+	var lp: Vector2 = world.arena_lantern_pos
+	var to_l: Vector2 = lp - pos
+	var dist: float = to_l.length()
+	if absf(to_l.x) > 0.1:
+		facing = 1 if to_l.x > 0.0 else -1
+	if world.arena_lantern_hp <= 0.0 or world.player.dead:
+		_stop_move(delta)
+		return
+	aggro = true
+	var atk_range: float = float(mdef["atk_range"]) + 1.9
+	if dist > atk_range:
+		var sp: float = speed * (0.55 if slow_t > 0.0 else 1.0)
+		_step_move(to_l.normalized(), sp, delta)
+	else:
+		_stop_move(delta)
+		if windup < 0.0 and atk_cd <= 0.0:
+			windup = 0.34 if not ranged else 0.5
+			atk_cd = float(mdef["atk_cd"])
+			attack_anim = 0.3
+			if not ranged:
+				world.fx.slash(pos, (lp - pos).angle(), 2.3, 100.0, Color(1.0, 0.5, 0.35, 0.55), 0.2, 10.0, 60.0)
+			Sfx.play("swing", -10.0, 0.8)
+		elif windup >= 0.0:
+			windup -= delta
+			if windup <= 0.0:
+				windup = -1.0
+				if world != null and world.arena_lantern_hp > 0.0:
+					if ranged:
+						world.fx.sparks(lp + Vector2(randf_range(-0.5, 0.5), 0.3), Color(0.6, 0.85, 1.0), 6, 3.0, 0.2, true)
+					world.damage_lantern(atk)
 
 func _start_attack(atk_range: float) -> void:
 	windup = 0.26 if not ranged else 0.42
@@ -476,7 +518,7 @@ func _update_visual(delta: float) -> void:
 	sprite.position = Vector3(lunge + _shake_off, bounce, 0.0)
 	sprite.rotation.z = lerpf(sprite.rotation.z, -tilt_t, clampf(10.0 * delta, 0.0, 1.0))
 	sprite.scale = Vector3(1.0 + sq, 1.0 - sq, 1.0)
-	var col := Color(1, 1, 1, 1)
+	var col := base_tint
 	if burn_t > 0.0:
 		col = col.lerp(Color(1.35, 0.72, 0.5, 1.0), 0.55)
 	if shock_t > 0.0:

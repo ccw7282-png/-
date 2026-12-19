@@ -87,7 +87,7 @@ func update(delta: float) -> void:
 			world.fx.sparks(pos, color, 1, 0.8, 0.3, true)
 	var perp := Vector2(-dir.y, dir.x)
 	for m in world.monsters:
-		if not is_instance_valid(m) or not m.alive or hit_list.has(m):
+		if not is_instance_valid(m) or not m.alive or hit_list.has(m) or m.is_ally:
 			continue
 		var hit := false
 		if style == "wave":
@@ -134,7 +134,7 @@ func _explode(p: Vector2) -> void:
 	world.add_shake(0.4)
 	Sfx.play("fire", -3.0)
 	for m in world.monsters:
-		if not is_instance_valid(m) or not m.alive:
+		if not is_instance_valid(m) or not m.alive or m.is_ally:
 			continue
 		if m.pos.distance_to(p) <= aoe_radius + m.radius and not hit_list.has(m):
 			hit_list.append(m)

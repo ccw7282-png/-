@@ -3,9 +3,9 @@ extends RefCounted
 ## 도깨비전: 여명록 — 게임 데이터 / 밸런스 / 정의 (100% 오리지널 한국 설화 세계관)
 
 const GAME_TITLE := "도깨비전: 여명록"
-const VERSION := "0.3.0"
+const VERSION := "0.4.0"
 const IMG := "res://assets/img/"
-const SAVE_VER := 3
+const SAVE_VER := 4
 
 # 재화 3각 순환: 엽전(필드 사냥 → 강화) · 금전(보스·문파·비경·거래소) · 돌파석(비경·분해 → 개방·돌파)
 const CUR_FIELD := "엽전"
@@ -83,6 +83,19 @@ const SKILLS := {
 	"purify": {"name": "정화의 빛", "fam": "guard", "icon": "sk_purify.png", "cd": 12.0, "mp": 30.0, "kind": "purify",
 		"desc": "주위 4.2m를 정화해 피해를 주고 10% 회복 + 공격력 +15%(6초)",
 		"mult": 1.2, "radius": 4.2, "heal_pct": 0.10, "buff": 0.15, "buff_t": 6.0},
+	# ---- v0.4.0 특수 도술 4종 (문파 상점 · 도술 조각 해금) ----
+	"dawn_roar": {"name": "여명의 함성", "fam": "guard", "icon": "sk_dawn_roar.png", "cd": 16.0, "mp": 32.0, "kind": "cry", "special": true,
+		"desc": "주위 5.2m 적을 1.2초 기절시키고 피해. 자신·아군 15% 회복 + 공격력 +20%(6초)",
+		"mult": 1.9, "radius": 5.2, "stun": 1.2, "heal_pct": 0.15, "buff": 0.20, "buff_t": 6.0},
+	"chain_bolt": {"name": "번개 연쇄", "fam": "curse", "icon": "sk_chain_bolt.png", "cd": 9.5, "mp": 36.0, "kind": "chain_strike", "special": true,
+		"desc": "적 7명에게 연쇄 번개. [감전] 부여 · 상태이상 적에게 추가 피해",
+		"mult": 1.7, "count": 7, "range": 13.5, "status": "shock", "status_t": 4.5, "bonus_status": 0.25},
+	"life_spring": {"name": "생명의 샘", "fam": "guard", "icon": "sk_life_spring.png", "cd": 15.0, "mp": 34.0, "kind": "spring", "special": true,
+		"desc": "10초간 생명의 샘을 설치. 0.5초마다 체력 3% 회복 + 주위 적에게 피해",
+		"mult": 0.55, "radius": 3.6, "pulses": 20, "heal_pct": 0.03, "duration": 10.0},
+	"eclipse_advance": {"name": "월식 진격", "fam": "wind", "icon": "sk_eclipse_advance.png", "cd": 8.5, "mp": 30.0, "kind": "eclipse", "special": true,
+		"desc": "전방 8.5m 달빛 돌진(경로 베기). 지나간 자리에 2초 월식 장판 — [저주]",
+		"mult": 2.8, "range": 8.5, "radius": 2.4, "field_mult": 0.7, "field_pulses": 3, "status": "curse", "status_t": 4.0},
 }
 
 ## 각성비기 (같은 계열 3개 장착 시 자동 활성화 → 궁극기 슬롯)
@@ -96,6 +109,90 @@ const ULTIMATES := {
 	"guard": {"name": "금강결계", "icon": "ult_guard.png", "desc": "결계를 펼쳐 35% 회복 + 보호막 + 8초간 공격력 +40%",
 		"mult": 2.6, "radius": 5.0, "heal_pct": 0.35, "shield_pct": 0.40, "buff": 0.40, "buff_t": 8.0, "color": Color(1.0, 0.85, 0.42)},
 }
+
+## v0.4.0 — 도술 돌파(최대 6) · 도술 각성(영구 스탯)
+const SKILL_BREAK_MAX := 6
+const SKILL_BREAK_COST := [1, 2, 2, 3, 3, 4]
+const SKILL_BREAK_DMG := 0.06
+const SKILL_BREAK6_BONUS := 0.15
+const SKILL_BREAK_CD_PER := 0.03
+const SKILL_AWAKEN_MAX := 10
+const SKILL_AWAKEN_COST := [2, 3, 3, 4, 4, 5, 5, 6, 6, 8]
+const SKILL_AWAKEN_ATK := 0.015
+const SKILL_AWAKEN_SKILL := 0.02
+
+static func skill_break_cost(lv: int) -> int:
+	if lv < 0 or lv >= SKILL_BREAK_MAX:
+		return 0
+	return int(SKILL_BREAK_COST[lv])
+
+static func skill_awaken_cost(lv: int) -> int:
+	if lv < 0 or lv >= SKILL_AWAKEN_MAX:
+		return 0
+	return int(SKILL_AWAKEN_COST[lv])
+
+static func skill_bonus_text(id: String) -> String:
+	var d: Dictionary = SKILLS.get(id, {})
+	if d.is_empty():
+		return ""
+	match str(d["kind"]):
+		"proj_aoe": return "폭발 범위 +20%"
+		"aoe_self": return "범위 +15%"
+		"melee_multi": return "타격 횟수 +1"
+		"field": return "폭발 횟수 +1"
+		"dash": return "돌진 거리 +2m"
+		"storm": return "타격 횟수 +2"
+		"chain_strike": return "연쇄 대상 +2명"
+		"bind", "curse_aoe": return "적용 범위 +25%"
+		"shield": return "보호막 +15%"
+		"heal": return "회복량 +20%"
+		"purify": return "버프 +5% · 회복 +5%"
+		"cry": return "기절 +0.4초 · 버프 +5%"
+		"spring": return "지속 +3초"
+		"eclipse": return "거리 +2m · 장판 범위 +25%"
+	return "효과 강화"
+
+## 돌파 수치를 반영한 실효 도술 정의 (cast_skill · UI가 같은 값을 쓴다)
+static func skill_effective(id: String, bt: int, lev: int = -1) -> Dictionary:
+	var s: Dictionary = SKILLS.get(id, {})
+	if s.is_empty():
+		return {}
+	var lv: int = clampi(bt, 0, SKILL_BREAK_MAX) if lev < 0 else clampi(lev, 0, SKILL_BREAK_MAX)
+	var e: Dictionary = s.duplicate(true)
+	var m: float = 1.0 + SKILL_BREAK_DMG * float(lv)
+	if lv >= SKILL_BREAK_MAX:
+		m += SKILL_BREAK6_BONUS
+	if e.has("mult"):
+		e["mult"] = float(e["mult"]) * m
+	e["cd"] = float(s["cd"]) * (1.0 - SKILL_BREAK_CD_PER * float(lv))
+	e["bt"] = lv
+	if lv >= SKILL_BREAK_MAX:
+		match str(s["kind"]):
+			"proj_aoe": e["radius"] = float(s["radius"]) * 1.2
+			"aoe_self": e["radius"] = float(s["radius"]) * 1.15
+			"melee_multi": e["hits"] = int(s["hits"]) + 1
+			"field": e["pulses"] = int(s["pulses"]) + 1
+			"dash": e["range"] = float(s["range"]) + 2.0
+			"eclipse":
+				e["range"] = float(s["range"]) + 2.0
+				e["radius"] = float(s["radius"]) * 1.25
+				e["field_mult"] = float(s["field_mult"]) * 1.25
+			"storm": e["hits"] = int(s["hits"]) + 2
+			"chain_strike": e["count"] = int(s["count"]) + 2
+			"bind", "curse_aoe": e["radius"] = float(s["radius"]) * 1.25
+			"shield": e["shield_pct"] = float(s["shield_pct"]) * 1.15
+			"heal": e["pct"] = float(s["pct"]) * 1.2
+			"purify":
+				e["buff"] = float(s["buff"]) + 0.05
+				e["heal_pct"] = float(s["heal_pct"]) + 0.05
+			"cry":
+				e["stun"] = float(s["stun"]) + 0.4
+				e["buff"] = float(s["buff"]) + 0.05
+				e["heal_pct"] = float(s["heal_pct"]) + 0.05
+			"spring":
+				e["pulses"] = int(s["pulses"]) + 6
+				e["duration"] = float(s["duration"]) + 3.0
+	return e
 
 static func skill_def(id: String) -> Dictionary:
 	if SKILLS.has(id):
@@ -247,24 +344,24 @@ const ZONES := {
 ## 숨겨진 보물상자 보상 (구역별 3개)
 const CHEST_REWARDS := {
 	"village": [
-		{"gold": 150, "skill": "whirl", "stones": 2, "yeongdan": "low"},
-		{"gold": 120, "codex": 1, "hp_pot": 3, "yeongdan": "low"},
-		{"gold": 200, "outfit": "azure", "stones": 3, "yeongdan": "low"},
+		{"gold": 150, "skill": "whirl", "stones": 2, "yeongdan": "low", "gi": 2},
+		{"gold": 120, "codex": 1, "hp_pot": 3, "yeongdan": "low", "gi": 2},
+		{"gold": 200, "outfit": "azure", "stones": 3, "yeongdan": "low", "gi": 3},
 	],
 	"bamboo": [
-		{"gold": 220, "skill": "galedash", "stones": 3, "yeongdan": "low"},
-		{"gold": 180, "talisman": "rabbit", "yeongdan": "low"},
-		{"gold": 260, "mount": "tiger", "stones": 4, "yeongdan": "mid"},
+		{"gold": 220, "skill": "galedash", "stones": 3, "yeongdan": "low", "gi": 3},
+		{"gold": 180, "talisman": "rabbit", "yeongdan": "low", "gi": 3},
+		{"gold": 260, "mount": "tiger", "stones": 4, "yeongdan": "mid", "gi": 4},
 	],
 	"fog": [
-		{"gold": 300, "skill": "curse", "stones": 4, "yeongdan": "mid"},
-		{"gold": 240, "talisman": "lotus", "break": 1, "yeongdan": "mid"},
-		{"gold": 320, "codex": 1, "skill": "skylight", "stones": 5, "yeongdan": "mid"},
+		{"gold": 300, "skill": "curse", "stones": 4, "yeongdan": "mid", "gi": 4},
+		{"gold": 240, "talisman": "lotus", "break": 1, "yeongdan": "mid", "gi": 4},
+		{"gold": 320, "codex": 1, "skill": "skylight", "stones": 5, "yeongdan": "mid", "gi": 5},
 	],
 	"altar": [
-		{"gold": 450, "skill": "meteor", "stones": 6, "yeongdan": "mid"},
-		{"gold": 400, "outfit": "crimson", "break": 1, "yeongdan": "high"},
-		{"gold": 500, "talisman": "phoenix", "mount": "lion", "break": 2, "stones": 6, "yeongdan": "high"},
+		{"gold": 450, "skill": "meteor", "stones": 6, "yeongdan": "mid", "gi": 5},
+		{"gold": 400, "outfit": "crimson", "break": 1, "yeongdan": "high", "gi": 6},
+		{"gold": 500, "talisman": "phoenix", "mount": "lion", "break": 2, "stones": 6, "yeongdan": "high", "gi": 7},
 	],
 }
 
@@ -373,6 +470,103 @@ const GUILD_SHOP := [
 	{"id": "shards", "name": "도술 조각 2개", "desc": "3개 모아 미보유 도술 해금", "cost": 35, "icon": "icon_shard.png"},
 	{"id": "talisman", "name": "고급 부적 봉투", "desc": "고급 확정 + 희귀 확률", "cost": 60, "icon": "tal_dokkaebi.png"},
 ]
+## v0.4.0 문파 상점 2페이지 — 특수 도술 4종 (공헌도 + 무용의 증표로 해금)
+const GUILD_SKILL_SHOP := [
+	{"id": "skill_dawn_roar", "skill": "dawn_roar", "name": "특수 도술 · 여명의 함성", "desc": "주위 기절 + 회복 15% + 공격력 버프", "cost": 80, "tokens": 2, "icon": "sk_dawn_roar.png", "color": Color(1.0, 0.85, 0.45)},
+	{"id": "skill_chain_bolt", "skill": "chain_bolt", "name": "특수 도술 · 번개 연쇄", "desc": "적 7명 연쇄 번개 · [감전]", "cost": 80, "tokens": 2, "icon": "sk_chain_bolt.png", "color": Color(0.72, 0.52, 1.0)},
+	{"id": "skill_life_spring", "skill": "life_spring", "name": "특수 도술 · 생명의 샘", "desc": "10초 회복·피해 장판", "cost": 80, "tokens": 2, "icon": "sk_life_spring.png", "color": Color(0.42, 0.92, 0.6)},
+	{"id": "skill_eclipse_advance", "skill": "eclipse_advance", "name": "특수 도술 · 월식 진격", "desc": "돌진 + 월식 장판 [저주]", "cost": 80, "tokens": 2, "icon": "sk_eclipse_advance.png", "color": Color(0.55, 0.88, 1.0)},
+]
+
+# =====================================================================
+#  v0.4.0 — 기운 발현(별자리 노드) · 내면의 길(잠재 옵션 감정)
+# =====================================================================
+const GI_BRANCH_ORDER := ["atk", "def", "hp", "crit", "acc"]
+const GI_NODE_MAX := 6
+const GI_NODE_COST := [1, 2, 2, 3, 3, 4]
+const GI_BRANCHES := {
+	"atk": {"name": "공격", "desc": "공격력 +2% / 노드", "color": Color(1.0, 0.55, 0.35), "per": 0.02, "full": "공격력 +5% 추가"},
+	"def": {"name": "방어", "desc": "방어력 +2% / 노드", "color": Color(0.55, 0.82, 1.0), "per": 0.02, "full": "방어력 +5% 추가"},
+	"hp": {"name": "생명", "desc": "최대 체력 +2.5% / 노드", "color": Color(0.5, 0.92, 0.6), "per": 0.025, "full": "최대 체력 +6% 추가"},
+	"crit": {"name": "치명", "desc": "치명타 확률 +0.6% / 노드", "color": Color(1.0, 0.82, 0.35), "per": 0.006, "full": "치명타 피해 +8% 추가"},
+	"acc": {"name": "명중", "desc": "명중 +3 / 노드 (방어 관통)", "color": Color(0.82, 0.68, 1.0), "per": 3.0, "full": "명중 +8 · 스킬 피해 +3%"},
+}
+
+static func gi_node_cost(n: int) -> int:
+	if n < 0 or n >= GI_NODE_MAX:
+		return 0
+	return int(GI_NODE_COST[n])
+
+static func gi_full_nodes() -> int:
+	return GI_BRANCH_ORDER.size() * GI_NODE_MAX
+
+# ---- 내면의 길 (잠재 옵션 감정 · 잠금 리롤) ----
+const INNER_SLOTS := 4
+const INNER_APPRAISE_GOLD := 250
+const INNER_REROLL_GOLD := 200
+const INNER_GI_COST := 1
+const INNER_WEIGHTS := [42, 28, 17, 9, 4]
+const INNER_OPTIONS := [
+	{"id": "atk_pct", "name": "공격력", "vals": [1.5, 3.0, 5.0, 8.0, 12.0], "suffix": "%"},
+	{"id": "def_pct", "name": "방어력", "vals": [2.0, 4.0, 6.0, 9.0, 14.0], "suffix": "%"},
+	{"id": "hp_pct", "name": "최대 체력", "vals": [2.0, 4.0, 7.0, 10.0, 15.0], "suffix": "%"},
+	{"id": "crit", "name": "치명타 확률", "vals": [1.0, 2.0, 3.0, 4.5, 6.5], "suffix": "%"},
+	{"id": "acc", "name": "명중", "vals": [4.0, 8.0, 12.0, 18.0, 26.0], "suffix": ""},
+	{"id": "skill_pct", "name": "스킬 피해", "vals": [1.5, 3.0, 5.0, 8.0, 11.0], "suffix": "%"},
+	{"id": "ult_pct", "name": "궁극 피해", "vals": [2.0, 4.0, 7.0, 10.0, 14.0], "suffix": "%"},
+	{"id": "crit_dmg", "name": "치명타 피해", "vals": [3.0, 6.0, 10.0, 15.0, 22.0], "suffix": "%"},
+]
+
+static func inner_option_def(oid: String) -> Dictionary:
+	for od in INNER_OPTIONS:
+		if str(od["id"]) == oid:
+			return od
+	return {}
+
+static func inner_roll(rarity_override: int = -1) -> Dictionary:
+	var r: int = rarity_override
+	if r < 0:
+		var total := 0
+		for w in INNER_WEIGHTS:
+			total += int(w)
+		var roll: int = randi() % maxi(1, total)
+		var acc := 0
+		r = 0
+		for i in INNER_WEIGHTS.size():
+			acc += int(INNER_WEIGHTS[i])
+			if roll < acc:
+				r = i
+				break
+	r = clampi(r, 0, 4)
+	var od: Dictionary = INNER_OPTIONS[randi() % INNER_OPTIONS.size()]
+	var val: float = float(od["vals"][r])
+	var vtxt: String = str(int(round(val))) if absf(val - roundf(val)) < 0.01 else "%.1f" % val
+	return {"option": str(od["id"]), "rarity": r, "value": val, "text": "%s +%s%s" % [str(od["name"]), vtxt, str(od["suffix"])]}
+
+static func inner_stat_text(opt: Dictionary) -> String:
+	if opt.is_empty() or not opt.has("option"):
+		return ""
+	var od: Dictionary = inner_option_def(str(opt["option"]))
+	if od.is_empty():
+		return ""
+	var val: float = float(opt.get("value", 0.0))
+	var vtxt: String = str(int(round(val))) if absf(val - roundf(val)) < 0.01 else "%.1f" % val
+	return "%s +%s%s" % [str(od["name"]), vtxt, str(od["suffix"])]
+
+static func inner_power(opt: Dictionary) -> float:
+	if opt.is_empty() or not opt.has("option"):
+		return 0.0
+	var v: float = float(opt.get("value", 0.0))
+	match str(opt["option"]):
+		"atk_pct": return v * 12.0
+		"def_pct": return v * 6.0
+		"hp_pct": return v * 10.0
+		"crit": return v * 30.0
+		"acc": return v * 2.0
+		"skill_pct": return v * 10.0
+		"ult_pct": return v * 8.0
+		"crit_dmg": return v * 5.0
+	return 0.0
 
 # =====================================================================
 #  v0.3.0 — 제작 도안(대장간) · 비경 3종 · 수련의 탑 · 금전 거래소 · 절전/오프라인
@@ -488,7 +682,69 @@ const DUNGEONS := {
 		"sky": Color(0.12, 0.14, 0.2), "ambient": Color(0.78, 0.84, 0.95), "ambient_e": 0.8, "fog": 0.014, "fog_col": Color(0.5, 0.58, 0.72),
 		"sun_col": Color(0.86, 0.9, 1.0), "sun_e": 1.05, "accent": Color(1.0, 0.84, 0.42),
 	},
+	"arena_defense": {
+		"name": "결계지 수호전", "sub": "90초 디펜스 — 중앙 수호 석등 사수", "kind": "arena_defense", "arena": true,
+		"desc": "3방향에서 몰려오는 요괴 웨이브로부터 수호 석등을 90초간 지켜냅니다. 동료 문파 AI 2명과 함께 싸웁니다",
+		"icon": "icon_arena_defense.png", "record_unit": "회", "record_label": "수호 성공",
+		"time": 90.0,
+		"gnd": "gnd_village.jpg", "backdrop": "backdrop_village.jpg",
+		"sky": Color(0.10, 0.14, 0.22), "ambient": Color(0.74, 0.86, 1.0), "ambient_e": 0.72, "fog": 0.008, "fog_col": Color(0.34, 0.48, 0.7),
+		"sun_col": Color(0.78, 0.9, 1.0), "sun_e": 1.05, "accent": Color(0.55, 0.85, 1.0),
+	},
+	"arena_relic": {
+		"name": "유물 쟁탈전", "sub": "4파전 — 여명 신기 쟁탈", "kind": "arena_relic", "arena": true,
+		"desc": "중앙 점령석의 여명 신기를 탈취해 아군 제단에 반납하면 1점. 운반 중 이속 감소·피격 시 드랍. 먼저 5점",
+		"icon": "icon_arena_relic.png", "record_unit": "점", "record_label": "최고 점수",
+		"time": 120.0,
+		"gnd": "gnd_altar.jpg", "backdrop": "backdrop_altar.jpg",
+		"sky": Color(0.16, 0.10, 0.10), "ambient": Color(1.0, 0.86, 0.72), "ambient_e": 0.86, "fog": 0.008, "fog_col": Color(0.56, 0.34, 0.28),
+		"sun_col": Color(1.0, 0.86, 0.68), "sun_e": 1.1, "accent": Color(1.0, 0.78, 0.38),
+	},
 }
+
+# ---- v0.4.0 실시간 문파 전장 ----
+const ARENA_ORDER := ["arena_defense", "arena_relic"]
+const ARENA_DEFENSE_WAVE_EVERY := 6.5
+const ARENA_DEFENSE_START_DELAY := 2.0
+const ARENA_DEFENSE_LANTERN_BASE := 900.0
+const ARENA_DEFENSE_LANTERN_PER_LV := 70.0
+const ARENA_DEFENSE_POS := Vector2(0.0, -0.6)
+const ARENA_DEFENSE_WAVES := [
+	["kid", "kid", "kid"],
+	["kid", "kid", "bamboo"],
+	["bamboo", "bamboo", "kid", "kid"],
+	["kid", "bamboo", "toad", "kid"],
+	["bamboo", "bamboo", "toad", "wraith"],
+	["toad", "toad", "wraith", "bamboo"],
+	["wraith", "wraith", "bamboo", "toad", "kid"],
+	["bamboo", "toad", "hunter", "wraith"],
+	["toad", "wraith", "wraith", "kid", "bamboo"],
+	["hunter", "bamboo", "toad", "wraith", "wraith"],
+	["toad", "hunter", "wraith", "wraith", "bamboo", "kid"],
+	["hunter", "wraith", "toad", "toad", "bamboo", "bamboo"],
+	["hunter", "hunter", "wraith", "toad", "bamboo"],
+]
+const ARENA_DEFENSE_GATES := [Vector2(-12.4, -0.6), Vector2(12.4, -0.6), Vector2(0.0, -6.6)]
+const ARENA_RELIC_TIME := 120.0
+const ARENA_RELIC_SCORE := 5
+const ARENA_RELIC_SPEED := 0.72
+const ARENA_RELIC_RESPAWN := 3.0
+const ARENA_RELIC_DROP_LOCK := 0.75
+const ARENA_RELIC_RETURN := 14.0
+const ARENA_RELIC_POS := Vector2(0.0, -0.6)
+const ARENA_TEAMS := [
+	{"id": 0, "name": "여명 문파", "short": "여명", "color": Color(1.0, 0.82, 0.42), "tint": Color(1.0, 0.9, 0.62), "altar": Vector2(-9.4, 4.4)},
+	{"id": 1, "name": "청람 문파", "short": "청람", "color": Color(0.42, 0.72, 1.0), "tint": Color(0.58, 0.82, 1.18), "altar": Vector2(9.4, 4.4)},
+	{"id": 2, "name": "적화 문파", "short": "적화", "color": Color(1.0, 0.42, 0.36), "tint": Color(1.18, 0.62, 0.56), "altar": Vector2(-9.4, -4.4)},
+	{"id": 3, "name": "묵야 문파", "short": "묵야", "color": Color(0.72, 0.55, 1.0), "tint": Color(0.8, 0.66, 1.18), "altar": Vector2(9.4, -4.4)},
+]
+const ARENA_REWARD_DEFENSE := {"win_contrib": 24, "win_contrib_pct": 16, "win_coin": 5, "win_coin_pct": 5, "win_token": 3, "win_stones": 2, "lose_contrib": 8, "lose_coin": 2, "lose_token": 1, "lose_stones": 1}
+const ARENA_REWARD_RELIC := [
+	{"contrib": 36, "coin": 10, "token": 4, "stones": 3, "exp": 120},
+	{"contrib": 24, "coin": 6, "token": 3, "stones": 2, "exp": 90},
+	{"contrib": 16, "coin": 4, "token": 2, "stones": 1, "exp": 70},
+	{"contrib": 12, "coin": 3, "token": 1, "stones": 1, "exp": 60},
+]
 
 ## 수련의 탑 영구 보상 (최고층 도달 시 누적 적용)
 const TOWER_MILESTONES := [
@@ -791,6 +1047,9 @@ static func new_save() -> Dictionary:
 	return {
 		"ver": SAVE_VER, "level": 1, "exp": 0, "gold": 150, "gold_coin": 0, "hp_pot": 5, "mp_pot": 3,
 		"stones": 0, "break_stones": 0, "skill_shards": 0,
+		"sect_tokens": 0, "gi_stones": 0, "skill_bt": {}, "skill_awaken_lv": 0,
+		"gi_nodes": [0, 0, 0, 0, 0], "inner_path": [{}, {}, {}, {}],
+		"arena_clears": {"arena_defense": 0, "arena_relic": 0}, "arena_best": {"arena_defense": 0, "arena_relic": 0},
 		"blueprints": {}, "tower_best": 0, "dungeon_best": {"flame": 0, "den": 0, "tower": 0},
 		"yeongdan": {"low": 0, "mid": 0, "high": 0},
 		"hp": -1.0, "mp": -1.0,

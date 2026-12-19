@@ -7,7 +7,7 @@ var world: World
 var game = null
 var tab := 0
 
-const TAB_NAMES := ["스킬 덱", "장비·부적", "도감", "외형", "상점", "문파", "대장간", "거래소", "비경"]
+const TAB_NAMES := ["스킬 덱", "장비·부적", "도감", "외형", "상점", "문파", "대장간", "거래소", "비경", "도술", "기운"]
 const PANEL := Rect2(30, 24, 1220, 672)
 const DRAG_THRESHOLD := 14.0
 const TAP_MAX_MS := 520
@@ -44,6 +44,18 @@ var market_page_prev := Rect2()
 var market_page_next := Rect2()
 var market_refresh_rect := Rect2()
 var dn_btn_rects: Array = []
+var dn_chip_rects: Array = []
+var dn_mode := 0
+var guild_arena_rects: Array = []
+var guild_shop_chip_rects: Array = []
+var guild_skill_rects: Array = []
+var guild_page := 0
+var skill_bt_rects: Array = []
+var skill_aw_rect := Rect2()
+var gi_unlock_rects: Array = []
+var inner_lock_rects: Array = []
+var inner_roll_rects: Array = []
+var inner_all_rect := Rect2()
 var list_rect := Rect2()
 var scroll := 0
 var scroll_max := 0
@@ -72,6 +84,8 @@ func _ready() -> void:
 func open(p_tab: int = 0) -> void:
 	tab = clampi(p_tab, 0, TAB_NAMES.size() - 1)
 	scroll = 0
+	dn_mode = 0
+	guild_page = 0
 	visible = true
 	_reset_pointer()
 	Sfx.play("click", -4.0)
@@ -199,6 +213,13 @@ func _same_target(a: Dictionary, b: Dictionary) -> bool:
 		"market_quick": return str(a.get("id", "")) == str(b.get("id", ""))
 		"market_page": return int(a.get("dir", 0)) == int(b.get("dir", 0))
 		"dungeon_enter": return str(a.get("id", "")) == str(b.get("id", ""))
+		"dn_chip": return int(a.get("mode", -1)) == int(b.get("mode", -1))
+		"arena_enter": return str(a.get("id", "")) == str(b.get("id", ""))
+		"guild_page": return int(a.get("page", -1)) == int(b.get("page", -1))
+		"skill_bt": return str(a.get("id", "")) == str(b.get("id", ""))
+		"gi_unlock": return int(a.get("branch", -1)) == int(b.get("branch", -1))
+		"inner_lock": return int(a.get("slot", -1)) == int(b.get("slot", -1))
+		"inner_roll": return int(a.get("slot", -1)) == int(b.get("slot", -1))
 	return true
 
 func _hit_target(pos: Vector2) -> Dictionary:
@@ -258,9 +279,18 @@ func _hit_target(pos: Vector2) -> Dictionary:
 					return {"kind": "lantern", "idx": int(r["idx"])}
 			if guild_claim_rect.has_point(pos):
 				return {"kind": "weekly_claim"}
+			for r in guild_shop_chip_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "guild_page", "page": int(r["page"])}
 			for r in guild_shop_rects:
 				if (r["rect"] as Rect2).has_point(pos):
 					return {"kind": "guild_buy", "id": str(r["id"])}
+			for r in guild_skill_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "guild_buy", "id": str(r["id"])}
+			for r in guild_arena_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "arena_enter", "id": str(r["id"])}
 		6:
 			for r in forge_chip_rects:
 				if (r["rect"] as Rect2).has_point(pos):
@@ -285,9 +315,32 @@ func _hit_target(pos: Vector2) -> Dictionary:
 			if market_refresh_rect.has_point(pos):
 				return {"kind": "market_refresh"}
 		8:
+			for r in dn_chip_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "dn_chip", "mode": int(r["mode"])}
 			for r in dn_btn_rects:
 				if (r["rect"] as Rect2).has_point(pos):
 					return {"kind": "dungeon_enter", "id": str(r["id"])}
+		9:
+			if list_rect.has_point(pos):
+				for r in skill_bt_rects:
+					if (r["rect"] as Rect2).has_point(pos):
+						return {"kind": "skill_bt", "id": str(r["id"])}
+				return {}
+			if skill_aw_rect.has_point(pos):
+				return {"kind": "skill_aw"}
+		10:
+			for r in gi_unlock_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "gi_unlock", "branch": int(r["branch"])}
+			for r in inner_lock_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "inner_lock", "slot": int(r["slot"])}
+			for r in inner_roll_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "inner_roll", "slot": int(r["slot"])}
+			if inner_all_rect.has_point(pos):
+				return {"kind": "inner_all"}
 	return {}
 
 func _execute(t: Dictionary) -> void:
@@ -403,6 +456,33 @@ func _execute(t: Dictionary) -> void:
 			market_gear_page = maxi(0, market_gear_page + int(t["dir"]))
 		"market_refresh":
 			world.market_refresh()
+		"dn_chip":
+			dn_mode = clampi(int(t["mode"]), 0, 1)
+			scroll = 0
+			Sfx.play("click", -4.0, 1.1)
+		"arena_enter":
+			if world.enter_arena(str(t["id"])):
+				Sfx.play("portal", -2.0)
+				close()
+		"guild_page":
+			guild_page = clampi(int(t["page"]), 0, 1)
+			Sfx.play("click", -4.0, 1.1)
+		"skill_bt":
+			world.skill_breakthrough(str(t["id"]))
+		"skill_aw":
+			world.skill_awaken()
+		"gi_unlock":
+			world.gi_unlock(int(t["branch"]))
+		"inner_lock":
+			world.inner_toggle_lock(int(t["slot"]))
+		"inner_roll":
+			var islot: int = int(t["slot"])
+			if (world.player.inner_path[islot] as Dictionary).is_empty():
+				world.inner_appraise(islot)
+			else:
+				world.inner_reroll(islot)
+		"inner_all":
+			world.inner_reroll_unlocked()
 		"dungeon_enter":
 			if world.enter_dungeon(str(t["id"])):
 				close()
@@ -514,14 +594,14 @@ func _draw() -> void:
 	# 탭
 	tab_rects.clear()
 	for i in TAB_NAMES.size():
-		var tr := Rect2(PANEL.position.x + 96.0 + i * 89.0, PANEL.position.y + 14.0, 86.0, 44.0)
+		var tr := Rect2(PANEL.position.x + 84.0 + i * 70.0, PANEL.position.y + 16.0, 66.0, 42.0)
 		var on: bool = i == tab
 		Ui.panel(self, tr, Color(0.3, 0.2, 0.08, 0.95) if on else Color(0.13, 0.1, 0.08, 0.9), Ui.GOLD if on else Color(0.42, 0.34, 0.22), 10, 2 if on else 1, 0)
-		Ui.ctext(self, tr, TAB_NAMES[i], 15, Ui.GOLD if on else Ui.TEXT_DIM, Ui.serif() if on else Ui.sans(), 2)
+		Ui.ctext(self, tr, TAB_NAMES[i], 13 if TAB_NAMES[i].length() <= 3 else 11, Ui.GOLD if on else Ui.TEXT_DIM, Ui.serif() if on else Ui.sans(), 2)
 		tab_rects.append({"rect": tr, "idx": i})
-	# 재화 표시: 엽전 · 금전 / 강화석 · 돌파석 · 도술 조각
-	Ui.rtext(self, Vector2(PANEL.end.x - 96.0, PANEL.position.y + 5.0), "엽전 %s · 금전 %d" % [Ui.fmt(p.gold), p.gold_coin], 13, Ui.GOLD, Ui.sans(), 2)
-	Ui.rtext(self, Vector2(PANEL.end.x - 96.0, PANEL.position.y + 27.0), "강화 %d · 돌파 %d · 조각 %d" % [p.stones, p.break_stones, p.skill_shards], 12, Color(0.9, 0.82, 0.68), Ui.sans(), 2)
+	# 재화 표시: 엽전 · 금전 · 무용의 증표 / 강화석 · 돌파석 · 도술 조각 · 기운석
+	Ui.rtext(self, Vector2(PANEL.end.x - 92.0, PANEL.position.y + 5.0), "엽전 %s · 금전 %d · 증표 %d" % [Ui.fmt(p.gold), p.gold_coin, p.sect_tokens], 12, Ui.GOLD, Ui.sans(), 2)
+	Ui.rtext(self, Vector2(PANEL.end.x - 92.0, PANEL.position.y + 27.0), "강화 %d · 돌파 %d · 조각 %d · 기운석 %d" % [p.stones, p.break_stones, p.skill_shards, p.gi_stones], 12, Color(0.9, 0.82, 0.68), Ui.sans(), 2)
 	close_rect = Rect2(PANEL.end.x - 86.0, PANEL.position.y + 14.0, 68.0, 44.0)
 	Ui.button(self, close_rect, "닫기", {"size": 17})
 	draw_line(Vector2(PANEL.position.x + 16, PANEL.position.y + 70), Vector2(PANEL.end.x - 16, PANEL.position.y + 70), Color(0.75, 0.6, 0.3, 0.35), 1.5)
@@ -548,6 +628,16 @@ func _draw() -> void:
 	market_page_next = Rect2()
 	market_refresh_rect = Rect2()
 	dn_btn_rects.clear()
+	dn_chip_rects.clear()
+	guild_arena_rects.clear()
+	guild_shop_chip_rects.clear()
+	guild_skill_rects.clear()
+	skill_bt_rects.clear()
+	skill_aw_rect = Rect2()
+	gi_unlock_rects.clear()
+	inner_lock_rects.clear()
+	inner_roll_rects.clear()
+	inner_all_rect = Rect2()
 	list_rect = Rect2()
 	scroll_max = 0
 	btn_optimize = Rect2()
@@ -562,6 +652,8 @@ func _draw() -> void:
 		6: _draw_forge(p)
 		7: _draw_market(p)
 		8: _draw_dungeon_tab(p)
+		9: _draw_skill_tab(p)
+		10: _draw_gi_tab(p)
 
 func _clip_text(pos: Vector2, text: String, max_w: float, sz: int, color: Color) -> void:
 	var f: Font = Ui.sans()
@@ -716,7 +808,7 @@ func _draw_deck(p: Player) -> void:
 			draw_texture_rect(ic3, Rect2(cr.position.x + 8.0, cr.position.y + 8.0, 56.0, 56.0), false)
 		Ui.ltext(self, Vector2(cr.position.x + 72.0, cr.position.y + 5.0), str(sd2["name"]), 19, fc.lightened(0.25), Ui.serif(), 2)
 		Ui.rtext(self, Vector2(cr.end.x - 8.0, cr.position.y + 8.0), "장착 중" if equipped else "%s" % str(GameData.FAMILIES[sd2["fam"]]["name"]), 13, Ui.GOLD if equipped else fc, Ui.sans(), 2)
-		Ui.ltext(self, Vector2(cr.position.x + 72.0, cr.position.y + 29.0), "MP %d · CD %.1f초" % [int(sd2["mp"]), float(sd2["cd"])], 12, Color(0.62, 0.8, 1.0), Ui.sans(), 2)
+		Ui.ltext(self, Vector2(cr.position.x + 72.0, cr.position.y + 29.0), "MP %d · CD %.1f초%s" % [int(sd2["mp"]), float(sd2["cd"]), (" · 돌파 %d" % p.skill_bt_level(sid2)) if p.skill_bt_level(sid2) > 0 else ""], 12, Color(0.62, 0.8, 1.0), Ui.sans(), 2)
 		_clip_text(Vector2(cr.position.x + 72.0, cr.position.y + 46.0), str(sd2["desc"]), card_w - 82.0, 12, Ui.TEXT_DIM)
 		skill_card_rects.append({"rect": cr, "id": sid2})
 	# 스크롤바
@@ -1131,93 +1223,143 @@ func _draw_outfit(p: Player) -> void:
 func _draw_guild(p: Player) -> void:
 	var px := PANEL.position.x + 24.0
 	var py := PANEL.position.y + 80.0
-	Ui.ltext(self, Vector2(px, py), "여명 문파 — 협력 수련 · 분신 토벌령 · 문파 상점", 20, Ui.GOLD, Ui.serif(), 2)
-	Ui.rtext(self, Vector2(PANEL.end.x - 28.0, py + 3.0), "문파 공헌도  %d" % p.guild_contrib, 18, Color(0.95, 0.85, 0.62), Ui.sans(), 2)
+	Ui.ltext(self, Vector2(px, py), "여명 문파 — 협력 수련 · 분신 토벌령 · 문파 전장 · 문파 상점", 20, Ui.GOLD, Ui.serif(), 2)
+	Ui.rtext(self, Vector2(PANEL.end.x - 28.0, py + 2.0), "공헌도 %d  ·  무용의 증표 %d" % [p.guild_contrib, p.sect_tokens], 17, Color(0.95, 0.85, 0.62), Ui.sans(), 2)
 	world._guild_refresh_week()
 	var tnow: float = float(Time.get_ticks_msec()) / 1000.0
 	# ---- 좌측: 협력 수련(석등 3종) ----
 	var lx := px
 	var lw := 500.0
-	var ly := py + 40.0
+	var ly := py + 34.0
 	Ui.ltext(self, Vector2(lx, ly), "협력 수련 — 석등 3종 (문파 공용 스탯 · 최고 Lv.10)", 15, Ui.TEXT_DIM)
 	for i in GameData.GUILD_LANTERNS.size():
 		var gd: Dictionary = GameData.GUILD_LANTERNS[i]
 		var lv: int = int(p.guild_lanterns[i])
 		var max_lv: int = int(gd["max"])
-		var r := Rect2(lx, ly + 26.0 + i * 148.0, lw, 138.0)
+		var r := Rect2(lx, ly + 24.0 + i * 130.0, lw, 120.0)
 		Ui.panel(self, r, Color(0.11, 0.09, 0.075, 0.95), Color(0.5, 0.4, 0.24), 12, 2, 0)
 		var lc: Color = gd["color"]
-		draw_circle(Vector2(r.position.x + 44.0, r.position.y + 56.0), 30.0, Color(lc.r * 0.25, lc.g * 0.25, lc.b * 0.22, 0.95))
-		draw_arc(Vector2(r.position.x + 44.0, r.position.y + 56.0), 30.0, 0.0, TAU, 32, lc, 3.0, true)
+		draw_circle(Vector2(r.position.x + 40.0, r.position.y + 46.0), 27.0, Color(lc.r * 0.25, lc.g * 0.25, lc.b * 0.22, 0.95))
+		draw_arc(Vector2(r.position.x + 40.0, r.position.y + 46.0), 27.0, 0.0, TAU, 32, lc, 3.0, true)
 		var glow_a: float = 0.55 + 0.35 * sin(tnow * 3.0 + float(i))
-		draw_circle(Vector2(r.position.x + 44.0, r.position.y + 50.0), 15.0, Color(lc.r, lc.g, lc.b, glow_a))
-		draw_rect(Rect2(r.position.x + 30.0, r.position.y + 66.0, 28.0, 14.0), Color(0.32, 0.28, 0.24))
-		Ui.ltext(self, Vector2(r.position.x + 84.0, r.position.y + 10.0), "%s   Lv.%d / %d" % [str(gd["name"]), lv, max_lv], 20, lc.lightened(0.15), Ui.serif(), 2)
-		Ui.ltext(self, Vector2(r.position.x + 84.0, r.position.y + 38.0), str(gd["desc"]), 13, Ui.TEXT)
+		draw_circle(Vector2(r.position.x + 40.0, r.position.y + 41.0), 13.0, Color(lc.r, lc.g, lc.b, glow_a))
+		draw_rect(Rect2(r.position.x + 28.0, r.position.y + 56.0, 24.0, 12.0), Color(0.32, 0.28, 0.24))
+		Ui.ltext(self, Vector2(r.position.x + 78.0, r.position.y + 6.0), "%s   Lv.%d / %d" % [str(gd["name"]), lv, max_lv], 19, lc.lightened(0.15), Ui.serif(), 2)
+		Ui.ltext(self, Vector2(r.position.x + 78.0, r.position.y + 32.0), str(gd["desc"]), 13, Ui.TEXT)
 		for k in max_lv:
-			var pr := Rect2(r.position.x + 84.0 + k * 24.0, r.position.y + 60.0, 18.0, 8.0)
+			var pr := Rect2(r.position.x + 78.0 + k * 23.0, r.position.y + 53.0, 17.0, 8.0)
 			draw_rect(pr, lc if k < lv else Color(0.2, 0.17, 0.14))
 		if i == 2:
 			var slot_ok: bool = lv >= int(gd["slot_at"])
-			Ui.ltext(self, Vector2(r.position.x + 84.0, r.position.y + 72.0), "Lv.%d 달성 시 도술 슬롯 +1칸 → 현재 %d칸 %s" % [int(gd["slot_at"]), p.deck_slots(), "해금 완료!" if slot_ok else "수련 필요"], 12, Ui.GREEN if slot_ok else Color(0.9, 0.78, 0.5), Ui.sans(), 1)
+			Ui.ltext(self, Vector2(r.position.x + 78.0, r.position.y + 64.0), "Lv.%d 달성 시 도술 슬롯 +1칸 → 현재 %d칸 %s" % [int(gd["slot_at"]), p.deck_slots(), "해금 완료!" if slot_ok else "수련 필요"], 12, Ui.GREEN if slot_ok else Color(0.9, 0.78, 0.5), Ui.sans(), 1)
 		var cost: int = int(gd["cost_base"]) + lv * int(gd["cost_grow"])
 		var cost_txt: String = "최고 단계 달성" if lv >= max_lv else "필요 공헌도 %d" % cost
-		Ui.ltext(self, Vector2(r.position.x + 84.0, r.position.y + 94.0), cost_txt, 12, Ui.GOLD if lv < max_lv else Ui.GREEN, Ui.sans(), 1)
-		var br := Rect2(r.end.x - 136.0, r.end.y - 52.0, 122.0, 40.0)
+		Ui.ltext(self, Vector2(r.position.x + 78.0, r.position.y + 82.0), cost_txt, 12, Ui.GOLD if lv < max_lv else Ui.GREEN, Ui.sans(), 1)
+		var br := Rect2(r.end.x - 136.0, r.end.y - 46.0, 122.0, 36.0)
 		var can: bool = lv < max_lv and p.guild_contrib >= cost
-		Ui.button(self, br, "수련" if lv < max_lv else "완료", {"size": 17, "primary": can, "disabled": lv >= max_lv})
+		Ui.button(self, br, "수련" if lv < max_lv else "완료", {"size": 16, "primary": can, "disabled": lv >= max_lv})
 		lantern_rects.append({"rect": br, "idx": i})
-	# ---- 우측: 분신 토벌령 + 문파 상점 ----
+	# ---- 좌측 하단: 문파 전장 2종 입장 ----
+	var ar := Rect2(lx, ly + 24.0 + 3 * 130.0, lw, 114.0)
+	Ui.panel(self, ar, Color(0.09, 0.10, 0.13, 0.95), Color(0.42, 0.56, 0.72), 12, 2, 0)
+	Ui.ltext(self, Vector2(ar.position.x + 14.0, ar.position.y + 5.0), "문파 전장 — 실시간 2종", 17, Color(0.75, 0.9, 1.0), Ui.serif(), 2)
+	Ui.rtext(self, Vector2(ar.end.x - 14.0, ar.position.y + 8.0), "보상: 공헌도 · 금전 · 무용의 증표", 11, Ui.TEXT_DIM, Ui.sans(), 1)
+	for i in GameData.ARENA_ORDER.size():
+		var did: String = str(GameData.ARENA_ORDER[i])
+		var dd: Dictionary = GameData.DUNGEONS[did]
+		var ac: Color = dd["accent"]
+		var cr := Rect2(ar.position.x + 12.0 + i * ((lw - 24.0) * 0.5 + 4.0), ar.position.y + 32.0, (lw - 24.0) * 0.5 - 4.0, 74.0)
+		Ui.panel(self, cr, Color(ac.r * 0.14, ac.g * 0.14, ac.b * 0.16, 0.95), Color(ac.r, ac.g, ac.b, 0.6), 9, 1, 0)
+		var ic: Texture2D = _tex("res://assets/img/" + str(dd["icon"]))
+		if ic != null:
+			draw_texture_rect(ic, Rect2(cr.position.x + 6.0, cr.position.y + 13.0, 48.0, 48.0), false)
+		Ui.ltext(self, Vector2(cr.position.x + 58.0, cr.position.y + 4.0), str(dd["name"]), 15, ac.lightened(0.15), Ui.serif(), 2)
+		_clip_text(Vector2(cr.position.x + 58.0, cr.position.y + 25.0), "기록 %d%s · 공헌·금전·증표" % [world.arena_record(did), str(dd["record_unit"])], cr.size.x - 62.0 - 68.0, 10, Ui.GOLD)
+		var br2 := Rect2(cr.end.x - 66.0, cr.position.y + 22.0, 60.0, 32.0)
+		var can2: bool = not p.dead and not world.in_dungeon()
+		Ui.button(self, br2, "입장", {"size": 13, "primary": can2, "disabled": not can2})
+		guild_arena_rects.append({"rect": br2, "id": did})
+	# ---- 우측 상단: 분신 토벌령 ----
 	var rx := lx + lw + 16.0
 	var rw := PANEL.end.x - 26.0 - rx
-	var wy := ly + 26.0
-	var wr := Rect2(rx, wy, rw, 252.0)
+	var wy := ly + 24.0
+	var wr := Rect2(rx, wy, rw, 200.0)
 	Ui.panel(self, wr, Color(0.10, 0.09, 0.075, 0.95), Color(0.55, 0.42, 0.25), 12, 2, 0)
-	Ui.ltext(self, Vector2(wr.position.x + 14.0, wr.position.y + 8.0), "분신 토벌령 — 주간 보스 누적 딜 기록", 18, Ui.GOLD, Ui.serif(), 2)
-	Ui.rtext(self, Vector2(wr.end.x - 14.0, wr.position.y + 12.0), "분신 자동 참여 중", 12, Ui.GREEN, Ui.sans(), 2)
+	Ui.ltext(self, Vector2(wr.position.x + 14.0, wr.position.y + 6.0), "분신 토벌령 — 주간 보스 누적 딜 기록", 17, Ui.GOLD, Ui.serif(), 2)
+	Ui.rtext(self, Vector2(wr.end.x - 14.0, wr.position.y + 9.0), "분신 자동 참여 중", 12, Ui.GREEN, Ui.sans(), 2)
 	var wd: float = p.guild_weekly_dmg
-	Ui.ltext(self, Vector2(wr.position.x + 14.0, wr.position.y + 36.0), "이번 주 누적 딜  %s" % Ui.fmt(int(wd)), 24, Color(1.0, 0.86, 0.52), Ui.serif(), 2)
+	Ui.ltext(self, Vector2(wr.position.x + 14.0, wr.position.y + 29.0), "이번 주 누적 딜  %s" % Ui.fmt(int(wd)), 22, Color(1.0, 0.86, 0.52), Ui.serif(), 2)
 	var top_dmg: float = float(GameData.GUILD_WEEKLY_TIERS[GameData.GUILD_WEEKLY_TIERS.size() - 1]["dmg"])
-	var bar_r := Rect2(wr.position.x + 14.0, wr.position.y + 70.0, wr.size.x - 28.0, 12.0)
+	var bar_r := Rect2(wr.position.x + 14.0, wr.position.y + 62.0, wr.size.x - 28.0, 11.0)
 	Ui.bar(self, bar_r, wd / top_dmg, Color(0.86, 0.62, 0.28), Color(0.04, 0.035, 0.03, 0.9), 5)
 	var cur_tier: int = world.guild_weekly_tier()
 	for ti in GameData.GUILD_WEEKLY_TIERS.size():
 		var td: Dictionary = GameData.GUILD_WEEKLY_TIERS[ti]
-		var ty := wr.position.y + 92.0 + ti * 30.0
+		var ty := wr.position.y + 80.0 + ti * 24.0
 		var reached: bool = wd >= float(td["dmg"])
 		draw_circle(Vector2(wr.position.x + 24.0, ty + 10.0), 5.0, Color(0.55, 0.95, 0.62) if reached else Color(0.4, 0.36, 0.3))
-		Ui.ltext(self, Vector2(wr.position.x + 36.0, ty), "%s — 누적 딜 %s 이상" % [str(td["name"]), Ui.fmt(int(td["dmg"]))], 13, Ui.TEXT if reached else Ui.TEXT_DIM)
+		Ui.ltext(self, Vector2(wr.position.x + 36.0, ty), "%s — 누적 딜 %s 이상" % [str(td["name"]), Ui.fmt(int(td["dmg"]))], 12, Ui.TEXT if reached else Ui.TEXT_DIM)
 		var rw_txt: String = "공헌 %d · 강화석 %d · 돌파석 %d" % [int(td["contrib"]), int(td["stones"]), int(td["break"])]
 		if int(td["yd_high"]) > 0:
 			rw_txt += " · 상급 영단 %d" % int(td["yd_high"])
-		Ui.rtext(self, Vector2(wr.end.x - 14.0, ty), rw_txt, 12, Ui.GOLD if reached else Ui.TEXT_DIM, Ui.sans(), 1)
-	var claim_r := Rect2(wr.position.x + 14.0, wr.end.y - 54.0, wr.size.x - 28.0, 42.0)
+		Ui.rtext(self, Vector2(wr.end.x - 14.0, ty), rw_txt, 11, Ui.GOLD if reached else Ui.TEXT_DIM, Ui.sans(), 1)
+	var claim_r := Rect2(wr.position.x + 14.0, wr.end.y - 44.0, wr.size.x - 28.0, 36.0)
 	guild_claim_rect = claim_r
 	if p.guild_weekly_claimed:
-		Ui.button(self, claim_r, "주간 보상 수령 완료 — 다음 주에 다시 기록하세요", {"size": 15, "disabled": true})
+		Ui.button(self, claim_r, "주간 보상 수령 완료 — 다음 주에 다시 기록하세요", {"size": 14, "disabled": true})
 	elif cur_tier < 0:
-		Ui.button(self, claim_r, "주간 보상: 누적 딜 3,000 이상 달성 시 수령 가능", {"size": 15, "disabled": true})
+		Ui.button(self, claim_r, "주간 보상: 누적 딜 3,000 이상 달성 시 수령 가능", {"size": 14, "disabled": true})
 	else:
 		var tt: Dictionary = GameData.GUILD_WEEKLY_TIERS[cur_tier]
-		Ui.button(self, claim_r, "주간 보상 수령 [%s]  ▶" % str(tt["name"]), {"size": 16, "primary": true})
-	var sr := Rect2(rx, wy + 262.0, rw, 256.0)
+		Ui.button(self, claim_r, "주간 보상 수령 [%s]  ▶" % str(tt["name"]), {"size": 15, "primary": true})
+	# ---- 우측 하단: 문파 상점 (재료 교환 / 특수 도술) ----
+	var sr := Rect2(rx, wy + 210.0, rw, 322.0)
 	Ui.panel(self, sr, Color(0.10, 0.09, 0.075, 0.95), Color(0.55, 0.42, 0.25), 12, 2, 0)
-	Ui.ltext(self, Vector2(sr.position.x + 14.0, sr.position.y + 8.0), "문파 상점 — 공헌도로 희귀 재료·영단·도술 조각 교환", 16, Ui.GOLD, Ui.serif(), 2)
-	for si in GameData.GUILD_SHOP.size():
-		var sd: Dictionary = GameData.GUILD_SHOP[si]
-		var col: int = si % 2
-		var row: int = int(si / 2.0)
-		var cr := Rect2(sr.position.x + 12.0 + col * (rw - 16.0) * 0.5, sr.position.y + 36.0 + row * 71.0, (rw - 24.0 - 8.0) * 0.5, 64.0)
-		Ui.panel(self, cr, Color(0.13, 0.11, 0.09, 0.95), Color(0.42, 0.34, 0.22), 10, 1, 0)
-		var ic: Texture2D = _tex("res://assets/img/" + str(sd["icon"]))
-		if ic != null:
-			draw_texture_rect(ic, Rect2(cr.position.x + 6.0, cr.position.y + 10.0, 44.0, 44.0), false)
-		Ui.ltext(self, Vector2(cr.position.x + 56.0, cr.position.y + 5.0), str(sd["name"]), 15, Ui.GOLD, Ui.serif(), 2)
-		_clip_text(Vector2(cr.position.x + 56.0, cr.position.y + 26.0), str(sd["desc"]), cr.size.x - 136.0, 11, Ui.TEXT_DIM)
-		Ui.ltext(self, Vector2(cr.position.x + 56.0, cr.position.y + 43.0), "공헌도 %d" % int(sd["cost"]), 12, Ui.GOLD if p.guild_contrib >= int(sd["cost"]) else Ui.RED, Ui.sans(), 1)
-		var b_r := Rect2(cr.end.x - 72.0, cr.position.y + 15.0, 66.0, 34.0)
-		Ui.button(self, b_r, "교환", {"size": 14, "primary": p.guild_contrib >= int(sd["cost"])})
-		guild_shop_rects.append({"rect": b_r, "id": str(sd["id"])})
+	Ui.ltext(self, Vector2(sr.position.x + 14.0, sr.position.y + 6.0), "문파 상점 — 공헌도·무용의 증표 교환", 16, Ui.GOLD, Ui.serif(), 2)
+	guild_page = clampi(guild_page, 0, 1)
+	guild_shop_chip_rects.clear()
+	for k in 2:
+		var chip := Rect2(sr.end.x - 12.0 - (2 - k) * 128.0 + 4.0, sr.position.y + 7.0, 122.0, 28.0)
+		var on: bool = guild_page == k
+		Ui.panel(self, chip, Color(0.34, 0.22, 0.08, 0.95) if on else Color(0.13, 0.11, 0.09, 0.9), Ui.GOLD if on else Color(0.42, 0.34, 0.22), 8, 2 if on else 1, 0)
+		Ui.ctext(self, chip, "재료 교환" if k == 0 else "특수 도술", 13, Ui.GOLD if on else Ui.TEXT_DIM, Ui.sans(), 1)
+		guild_shop_chip_rects.append({"rect": chip, "page": k})
+	if guild_page == 0:
+		for si in GameData.GUILD_SHOP.size():
+			var sd: Dictionary = GameData.GUILD_SHOP[si]
+			var col: int = si % 2
+			var row: int = int(si / 2.0)
+			var cr2 := Rect2(sr.position.x + 12.0 + col * ((sr.size.x - 24.0) * 0.5 + 4.0), sr.position.y + 40.0 + row * 84.0, (sr.size.x - 24.0) * 0.5 - 4.0, 78.0)
+			Ui.panel(self, cr2, Color(0.13, 0.11, 0.09, 0.95), Color(0.42, 0.34, 0.22), 10, 1, 0)
+			var ic2: Texture2D = _tex("res://assets/img/" + str(sd["icon"]))
+			if ic2 != null:
+				draw_texture_rect(ic2, Rect2(cr2.position.x + 6.0, cr2.position.y + 15.0, 46.0, 46.0), false)
+			Ui.ltext(self, Vector2(cr2.position.x + 56.0, cr2.position.y + 6.0), str(sd["name"]), 15, Ui.GOLD, Ui.serif(), 2)
+			_clip_text(Vector2(cr2.position.x + 56.0, cr2.position.y + 28.0), str(sd["desc"]), cr2.size.x - 130.0, 11, Ui.TEXT_DIM)
+			Ui.ltext(self, Vector2(cr2.position.x + 56.0, cr2.position.y + 48.0), "공헌도 %d" % int(sd["cost"]), 12, Ui.GOLD if p.guild_contrib >= int(sd["cost"]) else Ui.RED, Ui.sans(), 1)
+			var b_r := Rect2(cr2.end.x - 70.0, cr2.position.y + 21.0, 64.0, 34.0)
+			Ui.button(self, b_r, "교환", {"size": 13, "primary": p.guild_contrib >= int(sd["cost"])})
+			guild_shop_rects.append({"rect": b_r, "id": str(sd["id"])})
+	else:
+		for si2 in GameData.GUILD_SKILL_SHOP.size():
+			var ss: Dictionary = GameData.GUILD_SKILL_SHOP[si2]
+			var col2: int = si2 % 2
+			var row2: int = int(si2 / 2.0)
+			var cr3 := Rect2(sr.position.x + 12.0 + col2 * ((sr.size.x - 24.0) * 0.5 + 4.0), sr.position.y + 40.0 + row2 * 134.0, (sr.size.x - 24.0) * 0.5 - 4.0, 126.0)
+			var owned_skill: bool = p.unlocked.has(str(ss["skill"]))
+			var scol: Color = ss["color"]
+			Ui.panel(self, cr3, Color(0.11, 0.10, 0.12, 0.96) if not owned_skill else Color(0.09, 0.14, 0.10, 0.95), Color(scol.r, scol.g, scol.b, 0.7 if not owned_skill else 0.5), 10, 2 if not owned_skill else 1, 0)
+			var ic3: Texture2D = _tex("res://assets/img/" + str(ss["icon"]))
+			if ic3 != null:
+				draw_texture_rect(ic3, Rect2(cr3.position.x + 8.0, cr3.position.y + 10.0, 54.0, 54.0), false, Color(1, 1, 1, 1) if not owned_skill else Color(0.6, 0.6, 0.6, 0.8))
+			Ui.ltext(self, Vector2(cr3.position.x + 68.0, cr3.position.y + 6.0), str(ss["name"]), 15, scol.lightened(0.2), Ui.serif(), 2)
+			_clip_text(Vector2(cr3.position.x + 68.0, cr3.position.y + 30.0), str(ss["desc"]), cr3.size.x - 74.0, 11, Ui.TEXT)
+			Ui.ltext(self, Vector2(cr3.position.x + 68.0, cr3.position.y + 50.0), "공헌도 %d · 무용의 증표 %d" % [int(ss["cost"]), int(ss["tokens"])], 12, Ui.GOLD if p.guild_contrib >= int(ss["cost"]) and p.sect_tokens >= int(ss["tokens"]) else Color(0.9, 0.6, 0.5), Ui.sans(), 1)
+			var can_s: bool = not owned_skill and p.guild_contrib >= int(ss["cost"]) and p.sect_tokens >= int(ss["tokens"])
+			var b_r2 := Rect2(cr3.position.x + 68.0, cr3.end.y - 40.0, cr3.size.x - 76.0, 32.0)
+			Ui.button(self, b_r2, "보유 중 — [스킬 덱] 장착" if owned_skill else "특수 도술 해금", {"size": 13, "primary": can_s, "disabled": owned_skill})
+			guild_skill_rects.append({"rect": b_r2, "id": str(ss["id"])})
+		Ui.ltext(self, Vector2(sr.position.x + 14.0, sr.end.y - 18.0), "특수 도술은 문파 상점 또는 도술 조각 교환(3개)으로도 해금됩니다", 11, Ui.TEXT_DIM, Ui.sans(), 1)
 
 func _draw_shop(p: Player) -> void:
 	var px := PANEL.position.x + 24.0
@@ -1431,26 +1573,245 @@ func _draw_market(p: Player) -> void:
 func _draw_dungeon_tab(p: Player) -> void:
 	var px := PANEL.position.x + 24.0
 	var py := PANEL.position.y + 80.0
-	Ui.ltext(self, Vector2(px, py), "비경 — 인스턴스 던전 3종 (입장 시 자동사냥 진행 · [나가기]로 귀환)", 20, Ui.GOLD, Ui.serif(), 2)
+	Ui.ltext(self, Vector2(px, py), "비경 · 문파 전장 — 인스턴스 던전 3종과 실시간 전장 2종", 20, Ui.GOLD, Ui.serif(), 2)
 	Ui.rtext(self, Vector2(PANEL.end.x - 28.0, py + 3.0), "최고 기록  ·  화염 %d웨이브 · 소굴 %d처치 · 탑 %d층" % [int(p.dungeon_best.get("flame", 0)), int(p.dungeon_best.get("den", 0)), p.tower_best], 14, Color(1.0, 0.85, 0.55), Ui.sans(), 2)
+	dn_chip_rects.clear()
+	for k in 2:
+		var cr := Rect2(px + k * 186.0, py + 32.0, 178.0, 38.0)
+		var on: bool = dn_mode == k
+		Ui.panel(self, cr, Color(0.30, 0.2, 0.1, 0.95) if on else Color(0.11, 0.095, 0.08, 0.9), Ui.GOLD if on else Color(0.42, 0.36, 0.28), 9, 2 if on else 1, 0)
+		Ui.ctext(self, cr, "비경 3종" if k == 0 else "문파 전장 2종", 15, Ui.GOLD if on else Ui.TEXT_DIM, Ui.serif() if on else Ui.sans(), 1)
+		dn_chip_rects.append({"rect": cr, "mode": k})
 	dn_btn_rects.clear()
-	for i in GameData.DUNGEON_ORDER.size():
-		var did: String = str(GameData.DUNGEON_ORDER[i])
-		var dd: Dictionary = GameData.DUNGEONS[did]
-		var ac: Color = dd["accent"]
-		var cr := Rect2(px, py + 44.0 + i * 174.0, PANEL.size.x - 48.0, 162.0)
-		Ui.panel(self, cr, Color(0.10, 0.09, 0.085, 0.96), Color(ac.r, ac.g, ac.b, 0.7), 14, 2, 0)
-		var ic: Texture2D = _tex("res://assets/img/" + str(dd["icon"]))
+	if dn_mode == 0:
+		for i in GameData.DUNGEON_ORDER.size():
+			var did: String = str(GameData.DUNGEON_ORDER[i])
+			var dd: Dictionary = GameData.DUNGEONS[did]
+			var ac: Color = dd["accent"]
+			var cr2 := Rect2(px, py + 82.0 + i * 170.0, PANEL.size.x - 48.0, 158.0)
+			Ui.panel(self, cr2, Color(0.10, 0.09, 0.085, 0.96), Color(ac.r, ac.g, ac.b, 0.7), 14, 2, 0)
+			var ic: Texture2D = _tex("res://assets/img/" + str(dd["icon"]))
+			if ic != null:
+				draw_texture_rect(ic, Rect2(cr2.position.x + 18.0, cr2.position.y + 34.0, 90.0, 90.0), false)
+			Ui.ltext(self, Vector2(cr2.position.x + 126.0, cr2.position.y + 12.0), str(dd["name"]), 27, ac.lightened(0.15), Ui.serif(), 2)
+			Ui.ltext(self, Vector2(cr2.position.x + 126.0, cr2.position.y + 52.0), str(dd["sub"]), 15, Ui.TEXT)
+			_clip_text(Vector2(cr2.position.x + 126.0, cr2.position.y + 80.0), str(dd["desc"]), cr2.size.x - 126.0 - 260.0, 14, Ui.TEXT_DIM)
+			var rec: int = world.dungeon_record(did)
+			Ui.ltext(self, Vector2(cr2.position.x + 126.0, cr2.position.y + 110.0), "%s  %d %s" % [str(dd["record_label"]), rec, str(dd["record_unit"])], 17, Ui.GOLD, Ui.sans(), 1)
+			var br := Rect2(cr2.end.x - 226.0, cr2.position.y + 46.0, 204.0, 60.0)
+			var can: bool = not p.dead and not world.in_dungeon()
+			Ui.button(self, br, "입장 ▶", {"size": 24, "primary": can, "disabled": not can})
+			dn_btn_rects.append({"rect": br, "id": did})
+		if world.dungeon_last_result != "":
+			_clip_text(Vector2(px, py + 82.0 + 3.0 * 170.0 + 4.0), "최근 결과: %s" % world.dungeon_last_result, PANEL.size.x - 48.0, 14, Ui.TEXT_DIM)
+	else:
+		for i in GameData.ARENA_ORDER.size():
+			var did2: String = str(GameData.ARENA_ORDER[i])
+			var dd2: Dictionary = GameData.DUNGEONS[did2]
+			var ac2: Color = dd2["accent"]
+			var cr3 := Rect2(px, py + 82.0 + i * 222.0, PANEL.size.x - 48.0, 210.0)
+			Ui.panel(self, cr3, Color(0.09, 0.10, 0.11, 0.96), Color(ac2.r, ac2.g, ac2.b, 0.75), 14, 2, 0)
+			var ic2: Texture2D = _tex("res://assets/img/" + str(dd2["icon"]))
+			if ic2 != null:
+				draw_texture_rect(ic2, Rect2(cr3.position.x + 18.0, cr3.position.y + 44.0, 122.0, 122.0), false)
+			Ui.ltext(self, Vector2(cr3.position.x + 158.0, cr3.position.y + 14.0), str(dd2["name"]), 30, ac2.lightened(0.15), Ui.serif(), 2)
+			Ui.ltext(self, Vector2(cr3.position.x + 158.0, cr3.position.y + 58.0), str(dd2["sub"]), 17, Ui.TEXT)
+			_wrap_text(Vector2(cr3.position.x + 158.0, cr3.position.y + 88.0), str(dd2["desc"]), cr3.size.x - 158.0 - 270.0, 14, Ui.TEXT_DIM, 22)
+			Ui.ltext(self, Vector2(cr3.position.x + 158.0, cr3.position.y + 140.0), "%s  %d %s" % [str(dd2["record_label"]), world.arena_record(did2), str(dd2["record_unit"])], 18, Ui.GOLD, Ui.sans(), 1)
+			Ui.ltext(self, Vector2(cr3.position.x + 158.0, cr3.position.y + 170.0), "보상: 문파 공헌도 · 금전 · 무용의 증표 (문파 상점 · 특수 도술 해금)", 13, Color(0.85, 0.82, 0.7), Ui.sans(), 1)
+			var br2 := Rect2(cr3.end.x - 232.0, cr3.position.y + 74.0, 210.0, 62.0)
+			var can2: bool = not p.dead and not world.in_dungeon()
+			Ui.button(self, br2, "입장 ▶", {"size": 25, "primary": can2, "disabled": not can2})
+			dn_btn_rects.append({"rect": br2, "id": did2})
+
+func _draw_skill_tab(p: Player) -> void:
+	var px := PANEL.position.x + 24.0
+	var py := PANEL.position.y + 80.0
+	Ui.ltext(self, Vector2(px, py), "도술 돌파 · 각성 — 도술 조각으로 내 도술을 키웁니다 (최대 6돌파)", 20, Ui.GOLD, Ui.serif(), 2)
+	Ui.rtext(self, Vector2(PANEL.end.x - 28.0, py + 3.0), "보유 도술 조각  %d" % p.skill_shards, 18, Color(0.86, 0.78, 1.0), Ui.sans(), 2)
+	# ---- 좌측: 보유 도술 카드 목록 (2열) ----
+	var list_w := 770.0
+	var list_r := Rect2(px, py + 40.0, list_w, 528.0)
+	list_rect = list_r
+	draw_rect(list_r, Color(0.045, 0.038, 0.032, 0.55))
+	var order: Array = []
+	for fam in GameData.FAMILY_ORDER:
+		for sid in GameData.SKILLS.keys():
+			if str(GameData.SKILLS[sid]["fam"]) == fam and p.unlocked.has(sid):
+				order.append(sid)
+	var cols := 2
+	var card_w := (list_r.size.x - 12.0) * 0.5
+	var card_h := 90.0
+	var pitch := 98.0
+	var visible := 5
+	var rows: int = int(ceil(float(order.size()) / float(cols)))
+	scroll_max = maxi(0, rows - visible)
+	scroll = clampi(scroll, 0, scroll_max)
+	for ci in order.size():
+		var sid2: String = str(order[ci])
+		var row: int = int(ci / 2.0)
+		var col_i: int = ci % 2
+		var vi: int = row - scroll
+		if vi < 0 or vi >= visible:
+			continue
+		var cr := Rect2(list_r.position.x + col_i * (card_w + 10.0) + 2.0, list_r.position.y + 4.0 + vi * pitch, card_w - 4.0, card_h)
+		var sd2: Dictionary = GameData.SKILLS[sid2]
+		var bt_lv: int = p.skill_bt_level(sid2)
+		var maxed: bool = bt_lv >= GameData.SKILL_BREAK_MAX
+		var fc: Color = GameData.family_color(str(sd2["fam"]))
+		Ui.panel(self, cr, Color(0.13, 0.11, 0.09, 0.95) if not maxed else Color(fc.r * 0.2, fc.g * 0.18, fc.b * 0.14, 0.95), Ui.GOLD if maxed else Color(0.42, 0.34, 0.24), 10, 2 if maxed else 1, 0)
+		var ic: Texture2D = _tex("res://assets/img/" + str(sd2["icon"]))
 		if ic != null:
-			draw_texture_rect(ic, Rect2(cr.position.x + 18.0, cr.position.y + 36.0, 92.0, 92.0), false)
-		Ui.ltext(self, Vector2(cr.position.x + 128.0, cr.position.y + 14.0), str(dd["name"]), 28, ac.lightened(0.15), Ui.serif(), 2)
-		Ui.ltext(self, Vector2(cr.position.x + 128.0, cr.position.y + 54.0), str(dd["sub"]), 16, Ui.TEXT)
-		_clip_text(Vector2(cr.position.x + 128.0, cr.position.y + 82.0), str(dd["desc"]), cr.size.x - 128.0 - 260.0, 14, Ui.TEXT_DIM)
-		var rec: int = world.dungeon_record(did)
-		Ui.ltext(self, Vector2(cr.position.x + 128.0, cr.position.y + 112.0), "%s  %d %s" % [str(dd["record_label"]), rec, str(dd["record_unit"])], 17, Ui.GOLD, Ui.sans(), 1)
-		var br := Rect2(cr.end.x - 226.0, cr.position.y + 48.0, 204.0, 60.0)
-		var can: bool = not p.dead and not world.in_dungeon()
-		Ui.button(self, br, "입장 ▶", {"size": 24, "primary": can, "disabled": not can})
-		dn_btn_rects.append({"rect": br, "id": did})
-	if world.dungeon_last_result != "":
-		_clip_text(Vector2(px, py + 44.0 + 3.0 * 174.0 + 4.0), "최근 결과: %s" % world.dungeon_last_result, PANEL.size.x - 48.0, 14, Ui.TEXT_DIM)
+			draw_texture_rect(ic, Rect2(cr.position.x + 8.0, cr.position.y + 12.0, 62.0, 62.0), false)
+		Ui.ltext(self, Vector2(cr.position.x + 78.0, cr.position.y + 4.0), str(sd2["name"]), 18, fc.lightened(0.25), Ui.serif(), 2)
+		Ui.rtext(self, Vector2(cr.end.x - 8.0, cr.position.y + 7.0), "%s%s" % [str(GameData.FAMILIES[sd2["fam"]]["name"]), " · 특수" if bool(sd2.get("special", false)) else ""], 11, fc, Ui.sans(), 1)
+		for k in GameData.SKILL_BREAK_MAX:
+			var pr := Rect2(cr.position.x + 78.0 + k * 21.0, cr.position.y + 31.0, 17.0, 9.0)
+			draw_rect(pr, Color(1.0, 0.82, 0.35) if k < bt_lv else Color(0.2, 0.17, 0.14))
+		Ui.ltext(self, Vector2(cr.position.x + 212.0, cr.position.y + 27.0), "돌파 %d/6" % bt_lv, 12, Ui.GOLD if bt_lv > 0 else Ui.TEXT_DIM, Ui.sans(), 1)
+		var eff: Dictionary = GameData.skill_effective(sid2, bt_lv)
+		var lbl2: String = ("6돌파 완성: " + GameData.skill_bonus_text(sid2)) if maxed else ("피해 +%d%% · 쿨 -%d%% · CD %.1f초" % [int(round(bt_lv * GameData.SKILL_BREAK_DMG * 100.0)), int(round(bt_lv * GameData.SKILL_BREAK_CD_PER * 100.0)), float(eff["cd"])])
+		_clip_text(Vector2(cr.position.x + 78.0, cr.position.y + 46.0), lbl2, cr.size.x - 78.0 - 112.0, 11, Color(1.0, 0.86, 0.5) if maxed else Ui.TEXT_DIM)
+		var cost2: int = GameData.skill_break_cost(bt_lv)
+		var can2: bool = not maxed and p.skill_shards >= cost2
+		var br := Rect2(cr.end.x - 104.0, cr.end.y - 36.0, 96.0, 30.0)
+		if maxed:
+			Ui.button(self, br, "완성", {"size": 13, "disabled": true})
+		else:
+			Ui.button(self, br, "돌파 · 조각 %d" % cost2, {"size": 13, "primary": can2})
+			skill_bt_rects.append({"rect": br, "id": sid2})
+		_clip_text(Vector2(cr.position.x + 78.0, cr.position.y + 64.0), "MP %d · %s" % [int(sd2["mp"]), str(sd2["desc"])], cr.size.x - 78.0 - 112.0, 11, Ui.TEXT_DIM)
+	if scroll_max > 0:
+		var sb := Rect2(list_r.end.x + 4.0, list_r.position.y + 4.0, 6.0, list_r.size.y - 8.0)
+		draw_rect(sb, Color(0.12, 0.1, 0.08, 0.8))
+		var frac: float = float(visible) / float(maxi(rows, 1))
+		var th: float = maxf(30.0, sb.size.y * frac)
+		var ty: float = sb.position.y + (sb.size.y - th) * (float(scroll) / float(maxi(scroll_max, 1)))
+		draw_rect(Rect2(sb.position.x, ty, 6.0, th), Ui.GOLD_DIM)
+	# ---- 우측: 도술 각성 ----
+	var rx := px + list_w + 20.0
+	var rw := PANEL.end.x - 24.0 - rx
+	var ar := Rect2(rx, py + 40.0, rw, 250.0)
+	Ui.panel(self, ar, Color(0.10, 0.09, 0.115, 0.96), Color(0.66, 0.56, 0.95), 12, 2, 0)
+	Ui.ltext(self, Vector2(ar.position.x + 16.0, ar.position.y + 10.0), "도술 각성", 24, Color(0.85, 0.78, 1.0), Ui.serif(), 3)
+	Ui.rtext(self, Vector2(ar.end.x - 16.0, ar.position.y + 16.0), "Lv.%d / %d" % [p.skill_awaken_lv, GameData.SKILL_AWAKEN_MAX], 18, Ui.GOLD, Ui.sans(), 2)
+	for k in GameData.SKILL_AWAKEN_MAX:
+		var pr2 := Rect2(ar.position.x + 16.0 + k * 28.0, ar.position.y + 52.0, 23.0, 12.0)
+		draw_rect(pr2, Color(0.74, 0.62, 1.0) if k < p.skill_awaken_lv else Color(0.2, 0.18, 0.24))
+	Ui.ltext(self, Vector2(ar.position.x + 16.0, ar.position.y + 76.0), "남는 여유 조각으로 영구 스탯을 각성합니다", 13, Ui.TEXT_DIM)
+	Ui.ltext(self, Vector2(ar.position.x + 16.0, ar.position.y + 100.0), "단계당: 공격력 +%d%% · 스킬 피해 +%d%%" % [int(round(GameData.SKILL_AWAKEN_ATK * 100.0)), int(round(GameData.SKILL_AWAKEN_SKILL * 100.0))], 15, Ui.TEXT)
+	Ui.ltext(self, Vector2(ar.position.x + 16.0, ar.position.y + 124.0), "현재 적용: 공격력 +%d%% · 스킬 피해 +%d%%" % [int(round(float(p.skill_awaken_lv) * GameData.SKILL_AWAKEN_ATK * 100.0)), int(round(float(p.skill_awaken_lv) * GameData.SKILL_AWAKEN_SKILL * 100.0))], 15, Color(0.86, 0.8, 1.0))
+	var aw_cost: int = GameData.skill_awaken_cost(p.skill_awaken_lv)
+	var aw_max: bool = p.skill_awaken_lv >= GameData.SKILL_AWAKEN_MAX
+	skill_aw_rect = Rect2(ar.position.x + 16.0, ar.end.y - 62.0, ar.size.x - 32.0, 48.0)
+	if aw_max:
+		Ui.button(self, skill_aw_rect, "도술 각성 최고 단계 달성", {"size": 17, "disabled": true})
+	else:
+		Ui.button(self, skill_aw_rect, "도술 각성 Lv.%d → %d  (조각 %d)" % [p.skill_awaken_lv, p.skill_awaken_lv + 1, aw_cost], {"size": 17, "primary": p.skill_shards >= aw_cost})
+	# 안내 카드
+	var ir := Rect2(rx, ar.end.y + 12.0, rw, 306.0)
+	Ui.panel(self, ir, Color(0.075, 0.068, 0.06, 0.94), Color(0.42, 0.34, 0.24), 12, 1, 0)
+	Ui.ltext(self, Vector2(ir.position.x + 16.0, ir.position.y + 10.0), "돌파 규칙", 17, Ui.GOLD, Ui.serif(), 2)
+	var lines: Array = [
+		"· 돌파 1단계마다: 그 도술 피해 +6%, 쿨타임 -3% (최대 6돌파)",
+		"· 도술 조각 소모: 1 → 2 → 2 → 3 → 3 → 4 (한 도술 누적 15개)",
+		"· 6돌파 완성 시 추가 효과:",
+		"   화염구 범위 +20% · 불꽃폭발 범위 +15% · 화염참 타격 +1",
+		"   연풍연타 타격 +1 · 질풍돌진 거리 +2m · 광풍휘두르기 범위 +15%",
+		"   천풍난무 타격 +2 · 뇌전부/낙뢰/번개 연쇄 대상 +2 · 속박/저주 범위 +25%",
+		"   유성낙하 폭발 +1 · 호신부 보호막 +15% · 회생술 회복 +20%",
+		"   여명의 함성 기절 +0.4초 · 생명의 샘 지속 +3초 · 월식 진격 강화",
+	]
+	for li in lines.size():
+		_clip_text(Vector2(ir.position.x + 16.0, ir.position.y + 40.0 + li * 22.0), str(lines[li]), ir.size.x - 32.0, 12, Ui.TEXT)
+	Ui.ltext(self, Vector2(ir.position.x + 16.0, ir.position.y + 226.0), "도술 조각 획득: 사냥 · 영단 개봉 · 영단의 소굴 · 문파 상점 · 문파 전장 보상", 12, Color(0.85, 0.8, 0.66), Ui.sans(), 1)
+
+func _draw_gi_tab(p: Player) -> void:
+	var px := PANEL.position.x + 24.0
+	var py := PANEL.position.y + 80.0
+	Ui.ltext(self, Vector2(px, py), "기운 발현 · 내면의 길 — 기운석으로 별자리 노드를 열고 잠재 옵션을 감정합니다", 20, Ui.GOLD, Ui.serif(), 2)
+	Ui.rtext(self, Vector2(PANEL.end.x - 28.0, py + 3.0), "기운석 %d  ·  별자리 노드 %d / %d" % [p.gi_stones, p.gi_total_nodes(), GameData.gi_full_nodes()], 17, Color(0.55, 0.94, 0.88), Ui.sans(), 2)
+	# ---- 좌측: 기운 발현 (5계열 × 6노드) ----
+	var lx := px
+	var lw := 512.0
+	var ly := py + 40.0
+	Ui.ltext(self, Vector2(lx, ly), "기운 발현 — 별자리 5계열: 공격 · 방어 · 생명 · 치명 · 명중", 15, Ui.TEXT_DIM)
+	for bi in GameData.GI_BRANCH_ORDER.size():
+		var bid: String = str(GameData.GI_BRANCH_ORDER[bi])
+		var bd: Dictionary = GameData.GI_BRANCHES[bid]
+		var lv: int = int(p.gi_nodes[bi])
+		var bcol: Color = bd["color"]
+		var r := Rect2(lx, ly + 26.0 + bi * 100.0, lw, 92.0)
+		var full: bool = lv >= GameData.GI_NODE_MAX
+		Ui.panel(self, r, Color(0.10, 0.09, 0.085, 0.95) if not full else Color(bcol.r * 0.16, bcol.g * 0.16, bcol.b * 0.16, 0.95), bcol if full else Color(0.46, 0.4, 0.3), 12, 2 if full else 1, 0)
+		Ui.ltext(self, Vector2(r.position.x + 14.0, r.position.y + 6.0), str(bd["name"]), 21, bcol.lightened(0.18), Ui.serif(), 2)
+		Ui.ltext(self, Vector2(r.position.x + 96.0, r.position.y + 12.0), str(bd["desc"]), 12, Ui.TEXT)
+		Ui.rtext(self, Vector2(r.end.x - 122.0, r.position.y + 10.0), "%d / %d" % [lv, GameData.GI_NODE_MAX], 15, Ui.GOLD if lv > 0 else Ui.TEXT_DIM, Ui.sans(), 1)
+		for k in GameData.GI_NODE_MAX:
+			var nc := Vector2(r.position.x + 36.0 + k * 46.0, r.position.y + 50.0)
+			if k < GameData.GI_NODE_MAX - 1:
+				draw_line(nc, nc + Vector2(46.0, 0.0), Color(bcol.r, bcol.g, bcol.b, 0.75) if k < lv else Color(0.24, 0.22, 0.2, 0.9), 3.0, true)
+			if k < lv:
+				draw_circle(nc, 12.0, Color(bcol.r, bcol.g, bcol.b, 0.95))
+				draw_arc(nc, 12.0, 0.0, TAU, 24, bcol.lightened(0.35), 2.5, true)
+				draw_circle(nc, 4.5, Color(1, 0.97, 0.9, 0.95))
+			else:
+				draw_circle(nc, 11.0, Color(0.11, 0.1, 0.09, 0.95))
+				draw_arc(nc, 11.0, 0.0, TAU, 20, Color(0.4, 0.36, 0.3), 2.0, true)
+		if full:
+			Ui.ltext(self, Vector2(r.position.x + 14.0, r.position.y + 68.0), "별자리 완성 — %s" % str(bd["full"]), 12, bcol.lightened(0.25), Ui.sans(), 1)
+		else:
+			Ui.ltext(self, Vector2(r.position.x + 14.0, r.position.y + 68.0), "다음 노드: 기운석 %d  →  %s" % [GameData.gi_node_cost(lv), ("완성 시 " + str(bd["full"])) if lv == GameData.GI_NODE_MAX - 1 else str(bd["desc"])], 12, Ui.GOLD if p.gi_stones >= GameData.gi_node_cost(lv) else Ui.TEXT_DIM, Ui.sans(), 1)
+		var br := Rect2(r.end.x - 104.0, r.end.y - 44.0, 92.0, 34.0)
+		if full:
+			Ui.button(self, br, "완성", {"size": 13, "disabled": true})
+		else:
+			Ui.button(self, br, "해금", {"size": 14, "primary": p.gi_stones >= GameData.gi_node_cost(lv)})
+			gi_unlock_rects.append({"rect": br, "branch": bi})
+	# ---- 우측: 내면의 길 (잠재 옵션 4슬롯) ----
+	var rx := lx + lw + 18.0
+	var rw := PANEL.end.x - 24.0 - rx
+	var ry := py + 40.0
+	Ui.ltext(self, Vector2(rx, ry), "내면의 길 — 잠재 옵션 감정 · 잠금 리롤 (일반→고급→희귀→영웅→전설)", 15, Ui.TEXT_DIM)
+	for i in GameData.INNER_SLOTS:
+		var opt: Dictionary = p.inner_path[i]
+		var cr := Rect2(rx, ry + 26.0 + i * 112.0, rw, 102.0)
+		var has: bool = not opt.is_empty() and opt.has("option")
+		var locked: bool = has and int(opt.get("locked", 0)) == 1
+		var rc: Color = GameData.RARITY_COLORS[int(opt.get("rarity", 0))] if has else Color(0.42, 0.36, 0.28)
+		Ui.panel(self, cr, Color(0.095, 0.085, 0.10, 0.95) if has else Color(0.07, 0.065, 0.06, 0.9), rc if has else Color(0.34, 0.3, 0.24), 12, 2 if has else 1, 0)
+		draw_circle(Vector2(cr.position.x + 30.0, cr.position.y + 30.0), 19.0, Color(rc.r * 0.3, rc.g * 0.3, rc.b * 0.3, 0.95))
+		draw_arc(Vector2(cr.position.x + 30.0, cr.position.y + 30.0), 19.0, 0.0, TAU, 28, rc, 2.5, true)
+		Ui.ctext(self, Rect2(cr.position.x + 11.0, cr.position.y + 16.0, 38.0, 28.0), str(i + 1), 18, rc.lightened(0.2), Ui.serif(), 2)
+		if has:
+			_clip_text(Vector2(cr.position.x + 60.0, cr.position.y + 8.0), "[%s] %s" % [GameData.RARITY_NAMES[int(opt["rarity"])], GameData.inner_stat_text(opt)], 330.0, 19, rc.lightened(0.12))
+			Ui.ltext(self, Vector2(cr.position.x + 60.0, cr.position.y + 40.0), "전투력 기여 +%.0f%s" % [GameData.inner_power(opt), "  ·  잠금 중 (리롤 시 유지)" if locked else ""], 12, Ui.GOLD if locked else Ui.TEXT_DIM, Ui.sans(), 1)
+			Ui.ltext(self, Vector2(cr.position.x + 60.0, cr.position.y + 64.0), "리롤: 엽전 %s · 기운석 %d" % [Ui.fmt(GameData.INNER_REROLL_GOLD), GameData.INNER_GI_COST], 12, Ui.TEXT_DIM, Ui.sans(), 1)
+		else:
+			Ui.ltext(self, Vector2(cr.position.x + 60.0, cr.position.y + 10.0), "미감정 슬롯", 20, Ui.TEXT_DIM, Ui.serif(), 2)
+			Ui.ltext(self, Vector2(cr.position.x + 60.0, cr.position.y + 40.0), "감정하면 일반~전설 등급의 잠재 옵션이 깨어납니다", 12, Ui.TEXT_DIM, Ui.sans(), 1)
+			Ui.ltext(self, Vector2(cr.position.x + 60.0, cr.position.y + 64.0), "감정: 엽전 %s · 기운석 %d" % [Ui.fmt(GameData.INNER_APPRAISE_GOLD), GameData.INNER_GI_COST], 12, Ui.TEXT_DIM, Ui.sans(), 1)
+		var lock_r := Rect2(cr.end.x - 244.0, cr.position.y + 30.0, 96.0, 40.0)
+		var roll_r := Rect2(cr.end.x - 140.0, cr.position.y + 30.0, 128.0, 40.0)
+		if has:
+			Ui.button(self, lock_r, "잠금 해제" if locked else "잠금", {"size": 13, "primary": locked})
+			inner_lock_rects.append({"rect": lock_r, "slot": i})
+			Ui.button(self, roll_r, "리롤", {"size": 14, "primary": p.gold >= GameData.INNER_REROLL_GOLD and p.gi_stones >= GameData.INNER_GI_COST and not locked})
+			inner_roll_rects.append({"rect": roll_r, "slot": i})
+		else:
+			Ui.button(self, roll_r, "감정", {"size": 14, "primary": p.gold >= GameData.INNER_APPRAISE_GOLD and p.gi_stones >= GameData.INNER_GI_COST})
+			inner_roll_rects.append({"rect": roll_r, "slot": i})
+	var n_unlocked := 0
+	for i2 in GameData.INNER_SLOTS:
+		if int((p.inner_path[i2] as Dictionary).get("locked", 0)) != 1:
+			n_unlocked += 1
+	var all_r := Rect2(rx, ry + 26.0 + 4 * 112.0 + 4.0, rw * 0.62, 44.0)
+	inner_all_rect = all_r
+	var all_gold: int = GameData.INNER_REROLL_GOLD * n_unlocked
+	for i3 in GameData.INNER_SLOTS:
+		var d3: Dictionary = p.inner_path[i3]
+		if int(d3.get("locked", 0)) != 1 and d3.is_empty():
+			all_gold += GameData.INNER_APPRAISE_GOLD - GameData.INNER_REROLL_GOLD
+	var can_all: bool = n_unlocked > 0 and p.gold >= all_gold and p.gi_stones >= GameData.INNER_GI_COST * n_unlocked
+	Ui.button(self, all_r, "잠금 제외 전체 리롤 (엽전 %s · 기운석 %d)" % [Ui.fmt(all_gold), GameData.INNER_GI_COST * n_unlocked], {"size": 14, "primary": can_all, "disabled": n_unlocked <= 0})
+	Ui.ltext(self, Vector2(rx + rw * 0.62 + 12.0, all_r.position.y + 13.0), "잠근 슬롯은 그대로 유지됩니다", 12, Ui.TEXT_DIM, Ui.sans(), 1)

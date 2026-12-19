@@ -1,41 +1,70 @@
 # 👹 도깨비전 : 여명록 (Dokkaebi Chronicle: Dawn Record)
 
-**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.3.0 (비경·제작·거래소·절전)**
+**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.4.0 (문파 전장·도술 돌파·기운 발현)**
 
 Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.5D(K-판타지) 액션 RPG입니다.
 3D 한옥 마을·대나무숲·안개 고개·혈월 제단 위에 **2D 빌보드 스프라이트**(`Sprite3D`)로 캐릭터·요괴·보스·상자를 올린
 **2.5D 하이브리드 비주얼**과, 무직업 4계열 도술 덱·각성비기(궁극기)·안개보 회피·후판정 보스전을 구현했습니다.
 세계관·명칭·스토리·아트·사운드는 **100% 오리지널 제작물**이며 특정 상용 게임의 고유 명사·이미지를 사용하지 않습니다.
 
-| 타이틀 (v0.3.0) | 한옥 마을 HUD (엽전·금전 / 비경·절전 버튼) | 비경 선택 모달 (3종) |
+| 타이틀 (v0.4.0) | 한옥 마을 HUD (비경·전장·절전 버튼) | 문파 전장 선택 모달 |
 |---|---|---|
-| ![title](docs/screenshots_v0.3.0/01_title.png) | ![hud](docs/screenshots_v0.3.0/02_hud_village.png) | ![dmodal](docs/screenshots_v0.3.0/03_dungeon_modal.png) |
+| ![title](docs/screenshots_v0.4.0/01_title.png) | ![hud](docs/screenshots_v0.4.0/02_hud_village.png) | ![amodal](docs/screenshots_v0.4.0/04_arena_modal.png) |
 
-| 화염의 비경 (웨이브·제한시간) | 오프라인 자동사냥 정산 | 절전 모드 (분당 처치·시간당 영단) |
+| 결계지 수호전 (90초 디펜스 · 동료 AI 2명) | 수호전 전투 (석등 HP·웨이브) | 수호전 웨이브 2 |
 |---|---|---|
-| ![flame](docs/screenshots_v0.3.0/04_dungeon_flame_start.png) | ![offline](docs/screenshots_v0.3.0/08_offline_modal.png) | ![sleep](docs/screenshots_v0.3.0/19_sleep_overlay.png) |
+| ![def1](docs/screenshots_v0.4.0/05_arena_defense_start.png) | ![def2](docs/screenshots_v0.4.0/06_arena_defense_battle.png) | ![def3](docs/screenshots_v0.4.0/07_arena_defense_wave2.png) |
 
-| 영단의 소굴 (몰이사냥) | 수련의 탑 (층별 정예·보스) | TEST 패널 (4열 20버튼) |
+| 유물 쟁탈전 (4파전 시작) | 여명 신기 획득·운반 | 4문파 난전 (점수판·신기) |
 |---|---|---|
-| ![den](docs/screenshots_v0.3.0/21_dungeon_den.png) | ![tower](docs/screenshots_v0.3.0/23_dungeon_tower.png) | ![test](docs/screenshots_v0.3.0/07_test_modal_v3.png) |
+| ![relic1](docs/screenshots_v0.4.0/08_arena_relic_start.png) | ![relic2](docs/screenshots_v0.4.0/09_arena_relic_carry.png) | ![relic3](docs/screenshots_v0.4.0/10_arena_relic_battle.png) |
 
-| 대장간 (제작 도안) | 거래소 (금전 · 매물/등록) | 거래소 판매 대기 |
+| 도술 탭 (20종 · 돌파 카드) | 도술 돌파 성공 | 도술 각성 (영구 스탯) |
 |---|---|---|
-| ![forge](docs/screenshots_v0.3.0/11_menu_forge.png) | ![market](docs/screenshots_v0.3.0/14_menu_market.png) | ![selling](docs/screenshots_v0.3.0/17_menu_market_selling.png) |
+| ![skill1](docs/screenshots_v0.4.0/11_menu_skill_tab.png) | ![skill2](docs/screenshots_v0.4.0/12_menu_skill_breakthrough.png) | ![skill3](docs/screenshots_v0.4.0/13_menu_skill_awaken.png) |
 
-| 메뉴 비경 탭 | 탈것 질주 모션 (v0.3 폴리싱) | 문파·장비 등 v0.2 화면 |
+| 기운 발현 · 내면의 길 | 노드 해금 + 감정/잠금 | 잠금 제외 전체 리롤 (영웅 등장) |
 |---|---|---|
-| ![dtab](docs/screenshots_v0.3.0/18_menu_dungeon_tab.png) | ![run](docs/screenshots_v0.3.0/25_mounted_run_right_v3.png) | ![gear](docs/screenshots_v0.2.0/15_menu_gear_enhanced.png) |
+| ![gi1](docs/screenshots_v0.4.0/14_menu_gi_tab.png) | ![gi2](docs/screenshots_v0.4.0/15_menu_gi_inner.png) | ![gi3](docs/screenshots_v0.4.0/16_menu_gi_reroll.png) |
 
-> v0.1.0 스크린샷은 `docs/screenshots/`, v0.2.0 스크린샷 21장은 `docs/screenshots_v0.2.0/`, v0.3.0 스크린샷 26장은 `docs/screenshots_v0.3.0/`에 있습니다.
+| 문파 탭 v0.4 (전장 카드·상점 페이저) | 문파 상점 — 특수 도술 | 특수 도술 해금 |
+|---|---|---|
+| ![guild1](docs/screenshots_v0.4.0/17_menu_guild_v4.png) | ![guild2](docs/screenshots_v0.4.0/18_menu_guild_skill_shop.png) | ![guild3](docs/screenshots_v0.4.0/19_menu_guild_skill_unlocked.png) |
+
+| 비경 탭 (비경 3종 / 전장 2종 칩) | 문파 전장 2종 탭 | TEST 패널 (4열 24버튼) |
+|---|---|---|
+| ![dn1](docs/screenshots_v0.4.0/21_menu_dungeon_v4.png) | ![dn2](docs/screenshots_v0.4.0/22_menu_arena_tab.png) | ![test](docs/screenshots_v0.4.0/03_test_modal_v4.png) |
+
+| 스킬 덱 탭 (보유 20종) | 비경 모달 | 필드 전투 (v0.4 HUD) |
+|---|---|---|
+| ![deck](docs/screenshots_v0.4.0/27_menu_deck_v4.png) | ![modal](docs/screenshots_v0.4.0/25_dungeon_modal_v4.png) | ![field](docs/screenshots_v0.4.0/26_field_battle_v4.png) |
+
+> v0.1.0 스크린샷은 `docs/screenshots/`, v0.2.0 21장은 `docs/screenshots_v0.2.0/`, v0.3.0 26장은 `docs/screenshots_v0.3.0/`, v0.4.0 29장은 `docs/screenshots_v0.4.0/`에 있습니다.
 
 ## 📲 설치
 
-- 파일: **`dokkaebi-rpg-v0.3.0.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36, versionCode 3)
+- 파일: **`dokkaebi-rpg-v0.4.0.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36, versionCode 4)
 - 패키지명: `com.siuju.dokkaebirpg` · 앱 이름: **도깨비전: 여명록** · 가로(landscape) 전용
 - 서명: 자체 서명 릴리즈 키 (**APK Signature Scheme v2/v3** `apksigner verify` 통과)
 - 설치: APK를 폰으로 받아 탭 → *출처를 알 수 없는 앱 설치* 허용.
   Play Protect가 "보안 위험" 경고를 띄우면 **"무시하고 설치(계속)"** 를 선택하세요. (자체 서명 APK라 정상)
+
+## 🆕 v0.4.0 추가 고도화
+
+- **실시간 문파 전장 2종** (HUD [전장] · 메뉴 [문파] · 메뉴 [비경 → 문파 전장 2종]):
+  - **결계지 수호전**: 3방향 결계 관문에서 13웨이브로 몰려오는 요괴로부터 중앙 **수호 석등**(HP 900+레벨×70)을 90초간 지켜내는 디펜스. 아군 문파 동료 AI 2명이 함께 싸우고(격파 시 7초 후 재합류), 요괴는 석등을 노립니다. 상단 바에 석등 HP·웨이브·처치·남은 요괴·동료 수.
+  - **유물 쟁탈전**: 중앙 점령석의 **여명 신기**를 아군 제단에 반납해 점수를 얻는 4파전(여명·청람·적화·묵야 × 2명 AI = 8명). 신기 운반 중 **이속 72%**, **피격 시 드랍**(0.75초 픽업 잠금·14초 방치 시 귀환), 3초 후 재생성, 먼저 5점 또는 120초. 플레이어가 쓰러지면 아군 제단에서 부활. 상단 바에 4문파 점수판·신기 상태.
+  - 보상: **문파 공헌도 · 금전 · 무용의 증표 · 강화석**(승리/순위별 차등, 패배도 참여 보상).
+- **도술 6돌파 · 도술 각성 · 특수 도술 4종** (메뉴 [도술] 탭):
+  - 특수 도술 **여명의 함성(수호·외침) · 번개 연쇄(주술·연쇄) · 생명의 샘(수호·장판) · 월식 진격(질풍·돌진)** 추가(총 20종). 문파 상점 **특수 도술 페이지**(공헌도 80 + 무용의 증표 2) 또는 도술 조각으로 해금.
+  - 도술 조각으로 도술별 **최대 6돌파**(단계당 피해 +6%·쿨 -3%, 비용 1→2→2→3→3→4, 누적 15개) → **6돌파 완성 시 도술별 추가 효과**. 남는 조각으로 **도술 각성 Lv.1~10**(단계당 공격력 +1.5%·스킬 피해 +2%).
+  - HUD 스킬 버튼에 돌파 뱃지(+n), 6돌파 금색 표시. 돌파/각성 성공 시 기둥·링·플래시·효과음.
+- **기운 발현(별자리) · 내면의 길** (메뉴 [기운] 탭):
+  - 신규 재화 **기운석** — 사냥(8%/정예 24%, 보스 2~3)·보물상자(2~7)·비경·문파 전장에서 획득.
+  - 기운 발현 **5계열(공격·방어·생명·치명·명중) × 6노드 = 30노드** 해금(비용 1→2→2→3→3→4, 6노드 완성 시 계열 추가 보너스).
+  - **내면의 길 잠재 옵션 4슬롯**: 일반→고급→희귀→영웅→전설(42/28/17/9/4%) 8종 옵션. **감정**(엽전 250·기운석 1) · **리롤**(엽전 200·기운석 1) · **슬롯 잠금** · **잠금 제외 전체 리롤**.
+- **폴리싱**: 치명타 금빛 링·대형 팝업·이중 스파크·화면 진동, 유성낙하 등 장판 틱 구현, 전장 득점·6돌파·각성·영웅/전설 옵션 등장 배너/플래시/효과음, HUD [전장] 버튼, 메뉴 11탭(도술·기운 추가), 헤더에 무용의 증표·기운석 표시, TEST 4열 24버튼(도술 조각·기운석·무용의 증표 지급·전체 도술 6돌파).
+- **저장 v4**: `sect_tokens`, `gi_stones`, `skill_bt`, `skill_awaken_lv`, `gi_nodes`, `inner_path`, `arena_clears`, `arena_best` 저장(구 버전 세이브 자동 호환).
 
 ## 🆕 v0.3.0 추가 고도화
 
@@ -66,7 +95,7 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.
 - **카메라**: 쿼터뷰 `Camera3D` 추적 + **시점 회전 버튼(◀ ▶, 45° 단위)** 으로 360° 회전. 조이스틱 이동은 카메라 기준으로 자동 변환.
 - 렌더러: `gl_compatibility` (GLES3 / WebGL2) — Android 폰과 Playwright Chromium(WebGL2) 모두에서 렌더링 확인.
 
-### 2) 무직업 자유 도술 덱 (4계열 × 16종 + 각성비기 4종)
+### 2) 무직업 자유 도술 덱 (4계열 × 기본 16종 + 특수 4종 = 20종 + 각성비기 4종)
 | 계열 | 색 | 성격 | 도술 |
 |---|---|---|---|
 | **화력** | 주황 | 불 · 폭발 ([화상]) | 화염구 · 불꽃폭발 · 화염참 · 유성낙하 |
@@ -74,6 +103,7 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.
 | **주술** | 보라 | 제어 · 번개 ([감전] [속박] [저주]) | 뇌전부 · 속박부 · 저주부 · 낙뢰 |
 | **수호** | 금색 | 회복 · 방어 | 호신부 · 회생술 · 금강파 · 정화의 빛 |
 
+- **v0.4.0**: 도술별 6돌파·각성, 특수 도술 4종(여명의 함성·번개 연쇄·생명의 샘·월식 진격), 기운 발현·내면의 길 추가.
 - 보유 도술을 **5칸 덱**(문파 통찰 석등 Lv.5 해금 시 6칸)에 자유 조합, **프리셋 A(사냥)/B(보스)** 저장·원터치 전환. **같은 계열 3개 이상 장착 시 해당 계열 각성비기(궁극기: 천화폭렬·천풍난무·뇌제강림·금강결계)가 궁극기 슬롯에 자동 활성화**.
 - 상태이상 연계: [화상]·[감전]·[저주] 적에게 추가 피해, 궁극기 게이지(0~100%) 충전.
 - 시작 덱 = 화력 3 + 질풍 1 + 수호 1 → **첫 화면에서 바로 각성비기 [천화폭렬] 사용 가능(게이지 100%)**.
