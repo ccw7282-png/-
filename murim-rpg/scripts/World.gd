@@ -41,6 +41,10 @@ var poison_tick := 0.0
 var save_t := 0.0
 var npc_shout_t := 12.0
 
+## 수동 공격/스킬 자동 조준 범위 (근거리 / 원거리)
+const AIM_RANGE_MELEE := 220.0
+const AIM_RANGE_RANGED := 550.0
+
 func setup(p_game, class_id: String, save: Dictionary) -> void:
 	game = p_game
 	y_sort_enabled = true
@@ -369,16 +373,34 @@ func _nearest_monsters(from: Vector2, count: int, max_dist: float) -> Array:
 		out.append(arr[i]["m"])
 	return out
 
+## 자동 조준: aim_range 안의 가장 가까운 살아 있는 몬스터 방향. 범위 안에 적이 없으면 ZERO.
+func _auto_aim_dir(aim_range: float) -> Vector2:
+	if aim_range <= 0.0 or player == null:
+		return Vector2.ZERO
+	var near: Array = _nearest_monsters(player.global_position, 1, aim_range)
+	if near.is_empty():
+		return Vector2.ZERO
+	var d: Vector2 = near[0].global_position - player.global_position
+	if d.length() < 1.0:
+		return Vector2.ZERO
+	return d.normalized()
+
 func do_basic_attack(dir: Vector2) -> void:
 	if player.dead or player.atk_cd > 0.0 or dash_t > 0.0:
 		return
 	var c: Dictionary = player.cdef
+	# 수동 발동 시 사거리 안에 적이 있으면 가장 가까운 적을 자동 조준한다. 없으면 기존 방향 유지.
+	if not auto_hunt:
+		var aim_range: float = AIM_RANGE_MELEE
+		if c["atk_kind"] == "ranged":
+			aim_range = maxf(AIM_RANGE_RANGED, float(c["atk_range"]))
+		var auto_dir: Vector2 = _auto_aim_dir(aim_range)
+		if auto_dir != Vector2.ZERO:
+			dir = auto_dir
 	if dir.length() < 0.01:
 		dir = Vector2(player.facing, 0)
 	dir = dir.normalized()
-	player.aim = dir
-	if absf(dir.x) > 0.15:
-		player.facing = 1 if dir.x > 0.0 else -1
+	player.face_toward(dir)
 	player.atk_cd = c["atk_cd"]
 	player.attack_anim = 0.2
 	var origin: Vector2 = player.global_position + Vector2(0, -55)
@@ -427,14 +449,26 @@ func cast_skill(idx: int, dir: Vector2) -> bool:
 		return false
 	player.mp -= float(s["mp"])
 	player.skill_cd[idx] = float(s["cd"])
+	var kind: String = s["kind"]
+	# 수동 발동 시 스킬 성격에 맞는 범위 안의 가장 가까운 적을 자동 조준 (없으면 기존 방향)
+	if not auto_hunt:
+		var aim_range := 0.0
+		match kind:
+			"melee_multi":
+				aim_range = AIM_RANGE_MELEE
+			"dash":
+				aim_range = maxf(AIM_RANGE_MELEE, float(s.get("range", 0.0)))
+			"proj_aoe", "multi_proj", "wave", "chain_strike":
+				aim_range = AIM_RANGE_RANGED
+		if aim_range > 0.0:
+			var auto_dir: Vector2 = _auto_aim_dir(aim_range)
+			if auto_dir != Vector2.ZERO:
+				dir = auto_dir
 	if dir.length() < 0.01:
 		dir = Vector2(player.facing, 0)
 	dir = dir.normalized()
-	player.aim = dir
-	if absf(dir.x) > 0.15:
-		player.facing = 1 if dir.x > 0.0 else -1
+	player.face_toward(dir)
 	var origin: Vector2 = player.global_position
-	var kind: String = s["kind"]
 	match kind:
 		"heal":
 			var amt: float = player.max_hp * float(s["pct"])
@@ -837,6 +871,49 @@ func _item_is_upgrade(item: Dictionary) -> bool:
 	var cur = player.equipped.get(slot, null)
 	var cur_power: float = GameData.item_power(cur) if cur != null else 0.0
 	return GameData.item_power(item) > cur_power
+
+## 슬롯별로 현재 장착보다 전투력이 높은 보유 장비가 있는 슬롯 수 (0이면 최적 장착 불필요)
+func count_optimizable_slots() -> int:
+	var n := 0
+	for slot in ["weapon", "armor", "ring"]:
+		var cur = player.equipped.get(slot, null)
+		var cur_p: float = GameData.item_power(cur) if cur != null else 0.0
+		for it in player.inventory:
+			if it["slot"] == slot and GameData.item_power(it) > cur_p + 0.5:
+				n += 1
+				break
+	return n
+
+## 슬롯(무기/갑옷/반지)별로 보유 장비 중 전투력이 가장 높은 아이템을 찾아 한 번에 장착한다.
+## 장착한 개수를 반환 (0이면 이미 최고 장비 장착 중).
+func optimize_equip() -> int:
+	var equipped_n := 0
+	for _pass in 4:
+		var any := false
+		for slot in ["weapon", "armor", "ring"]:
+			var cur = player.equipped.get(slot, null)
+			var best_p: float = GameData.item_power(cur) if cur != null else 0.0
+			var best_idx := -1
+			for i in player.inventory.size():
+				var it: Dictionary = player.inventory[i]
+				if it["slot"] != slot:
+					continue
+				var pw: float = GameData.item_power(it)
+				if pw > best_p + 0.5:
+					best_p = pw
+					best_idx = i
+			if best_idx >= 0:
+				equip_from_inventory(best_idx)
+				equipped_n += 1
+				any = true
+		if not any:
+			break
+	if hud != null:
+		if equipped_n > 0:
+			hud.toast("최적 장착 완료 — %d개 슬롯을 더 강한 장비로 교체했습니다" % equipped_n, Ui.GOLD)
+		else:
+			hud.toast("이미 최고 전투력 장비를 장착 중입니다")
+	return equipped_n
 
 func on_level_up(_ups: int) -> void:
 	var pos: Vector2 = player.global_position

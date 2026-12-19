@@ -1,6 +1,6 @@
 # ⚔️ 무림전기 : 혈풍 (Murim Chronicle: Bloodwind)
 
-**2D 쿼터뷰 무협 액션 RPG — 1단계 체험판 (v0.1.0)**
+**2D 쿼터뷰 무협 액션 RPG — 1단계 체험판 (v0.1.1)**
 
 Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드용 2D 무협 RPG 첫 번째 APK입니다.
 서비스 종료된 고전 모바일 무협 RPG의 감성(전사·술사·도사 3직업, 자동사냥, 파밍, 필드 보스, 장비 강화)을
@@ -16,7 +16,7 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드용 2D 무�
 
 ## 📲 설치
 
-- 파일: **`murim-rpg-v0.1.0.apk`** (약 39 MB, arm64-v8a, Android 7.0+ / targetSdk 36)
+- 파일: **`murim-rpg-v0.1.1.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36)
 - 패키지명: `com.siuju.murimrpg` · 앱 이름: **무림전기: 혈풍** · 가로(landscape) 전용
 - 서명: 자체 서명 릴리즈 키 (**APK Signature Scheme v2/v3** 검증 통과)
 - 설치: APK를 폰으로 받아 탭 → *출처를 알 수 없는 앱 설치* 허용.
@@ -39,7 +39,10 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드용 2D 무�
 - **우측 하단**: 기본 공격 + 스킬 3개(쿨타임 숫자·원형 게이지·MP 표시) + 체력/마나 물약
 - **AUTO 자동사냥**: 주변 몬스터 자동 탐색 → 추적 → 기본공격, 쿨타임 도는 스킬 자동 시전,
   HP 40% 이하 물약 자동 복용. 조이스틱을 움직이면 즉시 수동 전환.
-- **가방 버튼**: 장착 장비 / 보유 장비의 전투력 증감(▲▼) 비교, 탭하여 장착, 장착 슬롯 탭으로 해제, 일괄 판매.
+- **수동 자동 조준**: 수동 조작 중 기본 공격·방향성 스킬을 쓰면 사거리 안(원거리 550px, 근거리 220px)의
+  가장 가까운 적을 자동으로 바라보고 조준해 발사합니다. 범위 안에 적이 없을 때만 보던/입력한 방향으로 나갑니다.
+- **가방 버튼**: 장착 장비 / 보유 장비의 전투력 증감(▲▼) 비교, 짧게 탭하면 장착·해제, 드래그하면 스크롤(드래그 중에는
+  장착되지 않음), **최적 장착** 버튼으로 슬롯별 최고 전투력 장비를 한 번에 교체, 일괄 판매.
 - 데스크톱 테스트용 키보드: `WASD` 이동, `Space` 공격, `1·2·3` 스킬, `Q·E` 물약, `T` 자동사냥, `B` 가방, `Esc` 저장 후 타이틀.
 
 ### 전투 연출
@@ -72,8 +75,8 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드용 2D 무�
 export MURIM_KEYSTORE=/path/to/murim-release.keystore
 export MURIM_KEYSTORE_USER=murim
 export MURIM_KEYSTORE_PASS=****
-tools/build_apk.sh build/murim-rpg-v0.1.0.apk
-apksigner verify --verbose build/murim-rpg-v0.1.0.apk
+tools/build_apk.sh build/murim-rpg-v0.1.1.apk
+apksigner verify --verbose build/murim-rpg-v0.1.1.apk
 ```
 - 키스토어가 없으면 Godot 에디터 설정의 디버그 키로 `--export-debug` 를 사용할 수 있습니다.
 - 첫 빌드 전 `godot --headless --path . --import` 로 리소스 임포트가 필요합니다.

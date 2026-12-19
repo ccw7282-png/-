@@ -10,16 +10,29 @@ var row_rects: Array = []
 var equip_slot_rects: Array = []
 var btn_close := Rect2()
 var btn_sell_all := Rect2()
+var btn_optimize := Rect2()
 var btn_up := Rect2()
 var btn_down := Rect2()
 var drag_active := false
 var drag_start_y := 0.0
 var drag_start_scroll := 0.0
+var drag_dist := 0.0
+var drag_last_pos := Vector2.ZERO
+var is_scrolling := false
+var press_pos := Vector2.ZERO
+var press_time_ms := 0
+var press_touch_index := -1
+var press_target: Dictionary = {}
+var list_rect := Rect2()
 var hint_t := 0.0
 var tex_slot := {}
 const VISIBLE_ROWS := 5
 const ROW_H := 78.0
 const ROW_GAP := 6.0
+## 손가락/포인터가 이 거리(px) 이상 움직이면 드래그(스크롤)로 판정해 탭 동작을 취소한다.
+const DRAG_THRESHOLD := 14.0
+## 탭으로 인정할 최대 누름 시간(ms). 길게 누른 뒤 떼는 것은 장착시키지 않는다.
+const TAP_MAX_MS := 500
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -32,11 +45,19 @@ func open() -> void:
 	visible = true
 	scroll = 0
 	hint_t = 4.0
+	_reset_pointer()
 	Sfx.play("click", -4.0)
 
 func close() -> void:
 	visible = false
+	_reset_pointer()
+
+func _reset_pointer() -> void:
 	drag_active = false
+	is_scrolling = false
+	press_target = {}
+	press_touch_index = -1
+	drag_dist = 0.0
 
 func _process(delta: float) -> void:
 	if visible:
@@ -46,74 +67,141 @@ func _process(delta: float) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if world == null or world.player == null:
 		return
-	var p: Player = world.player
-	var inv: Array = p.inventory
-	if event is InputEventMouseButton and event.pressed:
-		var pos: Vector2 = event.position
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				_pointer_down(event.position, -1)
+			else:
+				_pointer_up(event.position)
+			accept_event()
+		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			scroll = maxi(0, scroll - 1)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			scroll = mini(maxi(0, inv.size() - VISIBLE_ROWS), scroll + 1)
-		elif event.button_index == MOUSE_BUTTON_LEFT:
-			if btn_close.has_point(pos):
-				game.close_inventory()
-				Sfx.play("click", -4.0)
-				accept_event()
-				return
-			if btn_sell_all.has_point(pos):
-				world.sell_all()
-				scroll = 0
-				accept_event()
-				return
-			if btn_up.has_point(pos):
-				scroll = maxi(0, scroll - 1)
-				accept_event()
-				return
-			if btn_down.has_point(pos):
-				scroll = mini(maxi(0, inv.size() - VISIBLE_ROWS), scroll + 1)
-				accept_event()
-				return
-			for es in equip_slot_rects:
-				if (es["rect"] as Rect2).has_point(pos):
-					world.unequip_slot(es["slot"])
-					accept_event()
-					return
-			for r in row_rects:
-				var rr: Rect2 = r["rect"]
-				if rr.has_point(pos):
-					world.equip_from_inventory(int(r["idx"]))
-					scroll = mini(scroll, maxi(0, world.player.inventory.size() - VISIBLE_ROWS))
-					accept_event()
-					return
-			if not panel_rect.has_point(pos):
-				game.close_inventory()
-				Sfx.play("click", -6.0)
-				accept_event()
-				return
-			# 드래그 스크롤 시작
-			drag_active = true
-			drag_start_y = pos.y
-			drag_start_scroll = float(scroll)
-	elif event is InputEventMouseButton and not event.pressed:
-		drag_active = false
-	elif event is InputEventMouseMotion and drag_active:
-		var dy: float = event.position.y - drag_start_y
-		var ns: int = int(round(drag_start_scroll - dy / (ROW_H + ROW_GAP)))
-		scroll = clampi(ns, 0, maxi(0, inv.size() - VISIBLE_ROWS))
+			accept_event()
+		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			scroll = mini(maxi(0, world.player.inventory.size() - VISIBLE_ROWS), scroll + 1)
+			accept_event()
+	elif event is InputEventMouseMotion:
+		if drag_active and press_touch_index == -1:
+			_pointer_move(event.position)
 	elif event is InputEventScreenTouch:
 		if event.pressed:
-			var mb := InputEventMouseButton.new()
-			mb.button_index = MOUSE_BUTTON_LEFT
-			mb.pressed = true
-			mb.position = event.position
-			_gui_input(mb)
-		else:
-			drag_active = false
+			# 멀티터치: 첫 손가락만 추적한다.
+			if not drag_active:
+				_pointer_down(event.position, event.index)
+		elif drag_active and press_touch_index == event.index:
+			_pointer_up(event.position)
 		accept_event()
 	elif event is InputEventScreenDrag:
-		if drag_active:
-			var dy2: float = event.position.y - drag_start_y
-			scroll = clampi(int(round(drag_start_scroll - dy2 / (ROW_H + ROW_GAP))), 0, maxi(0, inv.size() - VISIBLE_ROWS))
+		if drag_active and press_touch_index == event.index:
+			_pointer_move(event.position)
+		accept_event()
+
+# ---- 포인터(터치/마우스) 공통 처리: 누를 때는 후보만 기억하고, 짧은 탭으로 끝났을 때만 실행 ----
+
+func _pointer_down(pos: Vector2, touch_index: int) -> void:
+	drag_active = true
+	is_scrolling = false
+	press_touch_index = touch_index
+	press_pos = pos
+	press_time_ms = Time.get_ticks_msec()
+	drag_dist = 0.0
+	drag_last_pos = pos
+	drag_start_y = pos.y
+	drag_start_scroll = float(scroll)
+	press_target = _hit_target(pos)
+
+func _pointer_move(pos: Vector2) -> void:
+	if not drag_active:
+		return
+	drag_dist += pos.distance_to(drag_last_pos)
+	drag_last_pos = pos
+	if not is_scrolling and drag_dist > DRAG_THRESHOLD:
+		is_scrolling = true
+		press_target = {}
+	if is_scrolling and list_rect.has_point(press_pos):
+		var inv_n: int = world.player.inventory.size()
+		var dy: float = pos.y - drag_start_y
+		var ns: int = int(round(drag_start_scroll - dy / (ROW_H + ROW_GAP)))
+		scroll = clampi(ns, 0, maxi(0, inv_n - VISIBLE_ROWS))
+
+func _pointer_up(pos: Vector2) -> void:
+	if not drag_active:
+		return
+	drag_active = false
+	press_touch_index = -1
+	drag_dist += pos.distance_to(drag_last_pos)
+	var held_ms: int = Time.get_ticks_msec() - press_time_ms
+	var was_scrolling: bool = is_scrolling
+	var target: Dictionary = press_target
+	is_scrolling = false
+	press_target = {}
+	# 드래그(스크롤)였거나, 손가락이 임계치 이상 움직였거나, 너무 길게 눌렀으면 탭이 아니다.
+	if was_scrolling or drag_dist > DRAG_THRESHOLD or held_ms > TAP_MAX_MS:
+		return
+	if target.is_empty():
+		return
+	# 누를 때와 뗄 때 같은 대상이어야 실행한다.
+	if not _same_target(target, _hit_target(pos)):
+		return
+	_execute_target(target)
+
+func _hit_target(pos: Vector2) -> Dictionary:
+	if btn_close.has_point(pos):
+		return {"kind": "close"}
+	if btn_sell_all.has_point(pos):
+		return {"kind": "sell_all"}
+	if btn_optimize.has_point(pos):
+		return {"kind": "optimize"}
+	if btn_up.has_point(pos):
+		return {"kind": "scroll_up"}
+	if btn_down.has_point(pos):
+		return {"kind": "scroll_down"}
+	for es in equip_slot_rects:
+		if (es["rect"] as Rect2).has_point(pos):
+			return {"kind": "unequip", "slot": es["slot"]}
+	for r in row_rects:
+		if (r["rect"] as Rect2).has_point(pos):
+			return {"kind": "equip", "idx": int(r["idx"])}
+	if not panel_rect.has_point(pos):
+		return {"kind": "close_outside"}
+	return {}
+
+func _same_target(a: Dictionary, b: Dictionary) -> bool:
+	if a.is_empty() or b.is_empty():
+		return false
+	var ka: String = str(a.get("kind", ""))
+	if ka != str(b.get("kind", "")):
+		return false
+	if ka == "equip":
+		return int(a.get("idx", -1)) == int(b.get("idx", -1))
+	if ka == "unequip":
+		return str(a.get("slot", "")) == str(b.get("slot", ""))
+	return true
+
+func _execute_target(t: Dictionary) -> void:
+	var kind: String = str(t.get("kind", ""))
+	match kind:
+		"close":
+			game.close_inventory()
+			Sfx.play("click", -4.0)
+		"close_outside":
+			game.close_inventory()
+			Sfx.play("click", -6.0)
+		"sell_all":
+			world.sell_all()
+			scroll = 0
+		"optimize":
+			world.optimize_equip()
+			scroll = mini(scroll, maxi(0, world.player.inventory.size() - VISIBLE_ROWS))
+		"scroll_up":
+			scroll = maxi(0, scroll - 1)
+		"scroll_down":
+			scroll = mini(maxi(0, world.player.inventory.size() - VISIBLE_ROWS), scroll + 1)
+		"unequip":
+			world.unequip_slot(str(t.get("slot", "")))
+		"equip":
+			world.equip_from_inventory(int(t.get("idx", -1)))
+			scroll = mini(scroll, maxi(0, world.player.inventory.size() - VISIBLE_ROWS))
 
 func _draw() -> void:
 	if world == null or world.player == null:
@@ -129,7 +217,7 @@ func _draw() -> void:
 	Ui.panel(self, panel_rect, Color(0.065, 0.05, 0.043, 0.98), Ui.GOLD, 16, 2, 8)
 	# 헤더
 	Ui.ltext(self, Vector2(px + 26, py + 14), "가 방", 32, Ui.GOLD, Ui.serif(), 4)
-	Ui.ltext(self, Vector2(px + 118, py + 24), "장비를 눌러 장착하고, 불필요한 장비는 판매하세요", 15, Ui.TEXT_DIM)
+	Ui.ltext(self, Vector2(px + 118, py + 24), "장비를 탭해 장착 · 최적 장착으로 상위 장비를 한 번에 교체", 15, Ui.TEXT_DIM)
 	Ui.rtext(self, Vector2(px + w - 26, py + 20), "보유 금화  %s G" % Ui.fmt(p.gold), 22, Ui.GOLD, Ui.sans(), 3)
 	var sep_y := py + 62.0
 	draw_line(Vector2(px + 20, sep_y), Vector2(px + w - 20, sep_y), Color(0.75, 0.6, 0.3, 0.35), 1.5)
@@ -168,7 +256,7 @@ func _draw() -> void:
 	Ui.panel(self, Rect2(lx, cp_y, 300.0, 70.0), Color(0.14, 0.09, 0.07, 0.95), Ui.GOLD_DIM, 10, 2)
 	Ui.ltext(self, Vector2(lx + 14, cp_y + 6), "전투력", 17, Ui.TEXT_DIM)
 	Ui.rtext(self, Vector2(lx + 286, cp_y + 2), Ui.fmt(int(p.power())), 36, Ui.GOLD, Ui.serif(), 3)
-	Ui.ltext(self, Vector2(lx + 14, cp_y + 50), "장착 슬롯 누르면 해제  ·  휠/드래그 스크롤", 12, Ui.TEXT_DIM)
+	Ui.ltext(self, Vector2(lx + 14, cp_y + 50), "장착 슬롯 탭: 해제  ·  목록 드래그/휠: 스크롤", 12, Ui.TEXT_DIM)
 
 	# ---- 우측: 보유 장비 ----
 	var rx := px + 356.0
@@ -179,6 +267,8 @@ func _draw() -> void:
 	row_rects.clear()
 	var list_y := ly + 36.0
 	var row_w := rw
+	# 드래그 스크롤을 허용할 영역(보유 장비 목록 + 스크롤 버튼/트랙)
+	list_rect = Rect2(rx, list_y, row_w + 42.0, VISIBLE_ROWS * (ROW_H + ROW_GAP))
 	if inv.is_empty():
 		var er := Rect2(rx, list_y, row_w, 96)
 		Ui.panel(self, er, Color(0.09, 0.075, 0.06, 0.9), Color(0.4, 0.34, 0.24, 0.6), 10, 1)
@@ -222,6 +312,11 @@ func _draw() -> void:
 	Ui.button(self, btn_sell_all, "일괄 판매  (+%s G)" % Ui.fmt(sell_total), {"disabled": inv.is_empty(), "size": 19, "primary": inv.size() > 0})
 	btn_close = Rect2(px + w - 24.0 - 286.0 - 12.0 - 110.0, py + h - 62.0, 110.0, 46.0)
 	Ui.button(self, btn_close, "닫기", {"size": 20})
+	# 최적 장착: 슬롯별로 현재 장착보다 전투력이 높은 보유 장비가 있을 때만 활성화 (닫기 버튼 왼쪽)
+	var opt_slots: int = world.count_optimizable_slots()
+	btn_optimize = Rect2(btn_close.position.x - 12.0 - 196.0, py + h - 62.0, 196.0, 46.0)
+	var opt_label: String = "최적 장착  (%d)" % opt_slots if opt_slots > 0 else "최적 장착"
+	Ui.button(self, btn_optimize, opt_label, {"disabled": opt_slots == 0, "size": 19, "primary": opt_slots > 0})
 
 func _draw_item_row(rr: Rect2, idx: int, it: Dictionary, p: Player) -> void:
 	var rarity: int = int(it["rarity"])

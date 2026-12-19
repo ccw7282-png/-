@@ -205,6 +205,14 @@ func get_inp() -> Vector2:
 		return move_input.limit_length(1.0)
 	return auto_move.limit_length(1.0)
 
+## 주어진 방향을 바라보게 한다 (조준 백터 갱신 + 좌우 반전)
+func face_toward(dir: Vector2) -> void:
+	if dir.length() < 0.01:
+		return
+	aim = dir.normalized()
+	if absf(aim.x) > 0.15:
+		facing = 1 if aim.x > 0.0 else -1
+
 func update(delta: float) -> void:
 	time_alive += delta
 	if dead:
