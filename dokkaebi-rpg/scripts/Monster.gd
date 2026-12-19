@@ -51,6 +51,8 @@ var anim_clock := 0.0
 var is_ally := false
 var base_tint := Color(1, 1, 1, 1)
 var siege_mode := false
+# v0.5.0 스팟 몰이사냥: 어느 사냥 스팟 무리에서 나온 몬스터인지 (-1 = 스팟 아님)
+var spot_index := -1
 
 # 상태이상
 var burn_t := 0.0
@@ -78,12 +80,13 @@ func setup(p_world, p_kind: String, p_level: int, p_pos: Vector2, hp_bonus: floa
 	is_elite = bool(mdef.get("elite", false))
 	ranged = bool(mdef.get("ranged", false))
 	var lv := float(level - 1)
-	max_hp = float(mdef["hp"]) * (1.0 + 0.16 * lv) * hp_bonus
+	# v0.5.0 — Lv.1~99 스탯 스케일 (hp·atk·def)
+	max_hp = float(mdef["hp"]) * GameData.monster_hp_mult(level) * hp_bonus
 	if is_boss:
-		max_hp = max_hp * (1.0 + 0.12 * lv) * 1.4
+		max_hp = max_hp * 1.4
 	hp = max_hp
-	atk = float(mdef["atk"]) * (1.0 + 0.10 * lv) * (1.15 if is_elite else 1.0)
-	defense = float(mdef["def"]) * (1.0 + 0.08 * lv)
+	atk = float(mdef["atk"]) * GameData.monster_atk_mult(level) * (1.15 if is_elite else 1.0)
+	defense = float(mdef["def"]) * GameData.monster_def_mult(level)
 	speed = float(mdef["spd"])
 	exp_val = float(mdef["exp"]) * (1.0 + 0.06 * lv)
 	gold_min = int(float(mdef["gold"][0]) * (1.0 + 0.1 * lv))
@@ -109,7 +112,7 @@ func setup(p_world, p_kind: String, p_level: int, p_pos: Vector2, hp_bonus: floa
 	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	sprite.alpha_scissor_threshold = 0.4
 	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	if tex.get_width() >= tex.get_height() * 4:
+	if tex != null and (ResourceLoader.exists("res://assets/img/" + sheet_file) or tex.get_width() >= tex.get_height() * 4):
 		sprite.hframes = 8
 		sprite.frame = 6
 	var th: float = maxf(1.0, float(tex.get_height()))
@@ -345,6 +348,9 @@ func update(delta: float) -> void:
 	var dist: float = to_p.length()
 	var atk_range: float = float(mdef["atk_range"])
 	var aggro_range: float = float(mdef["aggro"])
+	# v0.5.0 — 한옥 마을은 안전지대: 마을 도깨비 새끼는 먼저 덤비지 않는다 (먼저 공격 당했을 때만 반격)
+	if bool(mdef.get("passive", false)) and world.zone_id == "village" and not world.in_dungeon() and hurt_flash <= 0.0 and not aggro:
+		aggro_range = 1.0
 	if pl.dead:
 		aggro = false
 
@@ -407,7 +413,7 @@ func update(delta: float) -> void:
 	_apply_pos()
 
 func _clamp_pos() -> void:
-	var r: Rect2 = GameData.PLAY_RECT
+	var r: Rect2 = world.play_rect() if world != null else GameData.PLAY_RECT
 	pos.x = clampf(pos.x, r.position.x + 0.4, r.end.x - 0.4)
 	pos.y = clampf(pos.y, r.position.y + 0.4, r.end.y - 0.4)
 
@@ -476,7 +482,7 @@ func _wander(delta: float) -> void:
 		var a := randf_range(0.0, TAU)
 		var r := randf_range(0.6, 2.8)
 		wander_target = home + Vector2(cos(a), sin(a) * 0.7) * r
-		var pr: Rect2 = GameData.PLAY_RECT
+		var pr: Rect2 = world.play_rect() if world != null else GameData.PLAY_RECT
 		wander_target.x = clampf(wander_target.x, pr.position.x + 0.6, pr.end.x - 0.6)
 		wander_target.y = clampf(wander_target.y, pr.position.y + 0.6, pr.end.y - 0.6)
 	var d: Vector2 = wander_target - pos

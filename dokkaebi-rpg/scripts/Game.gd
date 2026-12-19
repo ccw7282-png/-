@@ -91,8 +91,10 @@ func open_menu(tab: int = 0) -> void:
 	if state == "game" and menu != null:
 		menu.open(tab)
 
-func open_shop() -> void:
+func open_shop(mode: int = 0) -> void:
 	open_menu(4)
+	if menu != null:
+		menu.set_shop_mode(mode)
 
 func close_menu() -> void:
 	if menu != null:

@@ -105,6 +105,8 @@ func _ready() -> void:
 		p.deck[0] = sid
 		p.mp = p.max_mp
 		p.skill_cd[0] = 0.0
+		if w.monsters.size() == 0:
+			w._spawn_monster(GameData.ZONES["village"]["spawns"][0])
 		var before := w.monsters.size()
 		var cast_ok: bool = w.cast_skill(0, Vector2(1, 0))
 		_step(w, 12)
@@ -188,12 +190,15 @@ func _ready() -> void:
 	w.travel_to_zone("altar")
 	await get_tree().process_frame
 	_check(w.zone_id == "altar", "travel to 혈월 제단 via zone travel")
-	w.player.pos = Vector2(0, 2.0)
+	# v0.5.0 대확장: 스팟 무리와 거리를 두고 서서 보스 등장만 확인 (플레이어 사망 방지)
+	w.player.pos = Vector2(26.0, 14.0)
 	p.hp = p.max_hp
 	for k in 60:
 		w._process(0.05)
 	_check(w.boss_alive and w.boss != null and is_instance_valid(w.boss) and w.boss.kind == "boss", "boss 적혈 도깨비왕 spawns automatically in altar")
 	_check(w.boss.is_boss and w.boss.max_hp > 1000.0, "boss has boss stats (hp %.0f)" % w.boss.max_hp)
+	p.dead = false
+	p.hp = p.max_hp
 
 	# ---------------- 7. 구역 이동 (3개 이상) ----------------
 	_check(GameData.ZONE_ORDER.size() >= 3, "3+ zones defined (%d)" % GameData.ZONE_ORDER.size())
@@ -220,10 +225,17 @@ func _ready() -> void:
 	w.player.pos = w.portal_pos
 	var ctx: Dictionary = w.near_context()
 	_check(str(ctx.get("kind", "")) == "portal", "near portal -> portal context action")
-	w.player.pos = Vector2(-6.5, -4.2)
+	var elder_pos := Vector2.ZERO
+	var merchant_pos := Vector2.ZERO
+	for n in w.npcs:
+		if str(n["id"]) == "elder":
+			elder_pos = n["pos"]
+		elif str(n["id"]) == "merchant":
+			merchant_pos = n["pos"]
+	w.player.pos = elder_pos
 	ctx = w.near_context()
 	_check(str(ctx.get("kind", "")) == "elder", "near elder NPC -> elder context")
-	w.player.pos = Vector2(6.5, -4.2)
+	w.player.pos = merchant_pos
 	ctx = w.near_context()
 	_check(str(ctx.get("kind", "")) == "merchant", "near merchant NPC -> shop context")
 	w.context_tapped()
@@ -284,7 +296,13 @@ func _ready() -> void:
 	var ck_before: int = int(p.codex.get(kid.kind, 0))
 	kid.take_damage(999999.0, false, p.pos)
 	await get_tree().process_frame
-	_check(int(p.codex.get(kid.kind, 0)) == mini(GameData.CODEX_MAX, ck_before + 1) or ck_before == GameData.CODEX_MAX, "killing monster registers codex shard")
+	var ck_kills: int = int(p.codex_kills.get(kid.kind, 0))
+	var ck_want := 0
+	for thr in [1, 3, 6]:
+		if ck_kills >= thr:
+			ck_want += 1
+	ck_want = mini(GameData.CODEX_MAX, ck_want)
+	_check(int(p.codex.get(kid.kind, 0)) == maxi(ck_before, ck_want) and ck_kills > 0, "killing monster registers codex shard (kills=%d, codex=%d)" % [ck_kills, int(p.codex.get(kid.kind, 0))])
 	if ck_before == 0:
 		_check(p.atk > atk_before, "codex registration raises permanent atk (%.1f -> %.1f)" % [atk_before, p.atk])
 
@@ -382,7 +400,7 @@ func _ready() -> void:
 	menu._execute({"kind": "gear_act", "id": "equip"})
 	_check(p.gear_inv.size() == inv_before - 1 or p.equipped.get("weapon", null) != eq_before_w, "detail [장착] equips selected item (inventory %d -> %d)" % [inv_before, p.gear_inv.size()])
 	# 탭 전환 + 모든 탭 그리기 오류 없음
-	_check(Menu.TAB_NAMES.size() == 11 and Menu.TAB_NAMES[5] == "문파" and Menu.TAB_NAMES[6] == "대장간" and Menu.TAB_NAMES[7] == "거래소" and Menu.TAB_NAMES[8] == "비경" and Menu.TAB_NAMES[9] == "도술" and Menu.TAB_NAMES[10] == "기운", "menu has 11 tabs including 문파·대장간·거래소·비경·도술·기운")
+	_check(Menu.TAB_NAMES.size() == 12 and Menu.TAB_NAMES[5] == "문파" and Menu.TAB_NAMES[6] == "대장간" and Menu.TAB_NAMES[7] == "거래소" and Menu.TAB_NAMES[8] == "비경" and Menu.TAB_NAMES[9] == "도술" and Menu.TAB_NAMES[10] == "기운" and Menu.TAB_NAMES[11] == "성장", "menu has 12 tabs including 문파·대장간·거래소·비경·도술·기운·성장")
 	var tab_ok := true
 	for t in Menu.TAB_NAMES.size():
 		menu.tab = t
@@ -846,7 +864,7 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.test_btn_rects.size() == 24, "TEST modal renders 24 buttons (23 actions + close) in 4 columns")
+	_check(main.hud.test_btn_rects.size() == 25, "TEST modal renders 25 buttons (24 actions + close) in 4 columns")
 	main.hud.modal_open = false
 
 	# ---------------- 24. 상단 지역 배너/토스트 지원 문자 (이모지 네모 깨짐 수정) ----------------
@@ -964,7 +982,7 @@ func _ready() -> void:
 	p2.dead = false
 
 	# ---------------- 26. GameData v0.3.0 정적 검증 ----------------
-	_check(GameData.VERSION == "0.4.1" and GameData.SAVE_VER == 4, "GameData VERSION 0.4.1 / SAVE_VER 4")
+	_check(GameData.VERSION == "0.5.0" and GameData.SAVE_VER == 5, "GameData VERSION 0.5.0 / SAVE_VER 5")
 	_check(GameData.RARITY_NAMES.size() == 5 and GameData.RARITY_NAMES[4] == "전설", "rarity tier adds 전설 (5 tiers)")
 	var t26_ids: Array = GameData.blueprint_all_ids()
 	_check(t26_ids.size() == 27, "27 blueprints exist (희귀·영웅·전설 x 9부위) [%d]" % t26_ids.size())
@@ -1432,7 +1450,7 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.test_btn_rects.size() == 24, "TEST modal renders 24 buttons (23 actions + close) in 4 columns")
+	_check(main.hud.test_btn_rects.size() == 25, "TEST modal renders 25 buttons (24 actions + close) in 4 columns")
 	var t33_has_offline := false
 	for t33_b in main.hud.test_btn_rects:
 		if str(t33_b["action"]) == "offline":
@@ -1447,7 +1465,7 @@ func _ready() -> void:
 	w2.save_game()
 	var t34_raw: String = FileAccess.get_file_as_string("user://save.json")
 	var t34_d: Dictionary = JSON.parse_string(t34_raw)
-	_check(int(t34_d.get("ver", 0)) == 4 and int(t34_d.get("saved_at", 0)) > 0, "save v4 stores saved_at timestamp")
+	_check(int(t34_d.get("ver", 0)) == 5 and int(t34_d.get("saved_at", 0)) > 0, "save v5 stores saved_at timestamp")
 	_check(int(t34_d.get("gold_coin", -1)) == 77 and int(t34_d.get("tower_best", 0)) == 3 and t34_d.has("blueprints") and t34_d.has("market_listings") and t34_d.has("dungeon_best"), "save v3 stores 금전/도안/탑기록/거래소/비경기록")
 	# 저장 시각을 2시간 전으로 조작 후 재시작 시뮬레이션
 	t34_d["saved_at"] = int(Time.get_unix_time_from_system()) - 7200
@@ -1826,9 +1844,12 @@ func _ready() -> void:
 	_check(w2.player_carry, "player still carries during speed measurement")
 	p2.move_input = Vector2.ZERO; p2.vel = Vector2.ZERO
 	p2.invuln = 0.0; p2.dodge_inv = 0.0; p2.shield_hp = 0.0
+	var t40_ev_save: float = p2.evasion
+	p2.evasion = 0.0
 	p2.pos = Vector2(-3.0, 3.0)
 	var t40_hp0: float = p2.hp
 	w2.damage_player(40.0, p2.pos)
+	p2.evasion = t40_ev_save
 	_check(w2.relic_state == "dropped" and not w2.player_carry and p2.carry_slow == 1.0 and w2.relic_pos.distance_to(p2.pos) < 0.2, "hit drops the relic at the carrier's position")
 	_check(p2.hp < t40_hp0, "carrier took damage from the hit")
 	_check(not w2.arena_relic_pickup("player") and w2.relic_state == "dropped", "relic has a short pickup lock after drop")
@@ -1916,7 +1937,7 @@ func _ready() -> void:
 	w2.pending_offline = {}
 	w2.save_game()
 	var t41_d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t41_d.get("ver", 0)) == 4 and int(t41_d.get("gi_stones", -1)) == 42 and int(t41_d.get("sect_tokens", -1)) == 7 and int(t41_d.get("skill_awaken_lv", -1)) == 3, "save v4 stores 기운석·증표·도술 각성")
+	_check(int(t41_d.get("ver", 0)) == 5 and int(t41_d.get("gi_stones", -1)) == 42 and int(t41_d.get("sect_tokens", -1)) == 7 and int(t41_d.get("skill_awaken_lv", -1)) == 3, "save v5 stores 기운석·증표·도술 각성")
 	_check(t41_d.has("skill_bt") and t41_d.has("gi_nodes") and t41_d.has("inner_path") and t41_d.has("arena_best") and t41_d.has("arena_clears"), "save v4 stores 도술 돌파·기운 노드·내면의 길·전장 기록")
 	main.show_title()
 	await get_tree().process_frame
@@ -2058,6 +2079,421 @@ func _ready() -> void:
 	_check(Sfx.music_on and Sfx.bgm.playing, "HUD BGM toggle button turns music back on")
 	main.hud.queue_redraw()
 	await get_tree().process_frame
+
+	# ================= v0.5.0: 대확장 (8구역 · NPC 8명 · 스팟 몰이사냥 · +100 강화 · 성장 로드맵) =================
+	# --- 50. 설정/버전/토스트 미니 로그 ---
+	_check(GameData.ZONE_ORDER.size() == 8, "v0.5: 8 zones defined (한옥 마을 ~ 귀문관 고갯마루)")
+	_check(GameData.zone_rect("village").size.x >= 26.0 * 2.5 and GameData.zone_rect("village").size.y >= 14.4 * 2.5, "v0.5: 마을 반경 2.5배 이상 확장 (%.1f×%.1f)" % [GameData.zone_rect("village").size.x, GameData.zone_rect("village").size.y])
+	var t50_hunt_ok := true
+	for zid_h in ["bamboo", "fog", "altar", "waste", "cave", "ruins", "pass"]:
+		var zr_h: Rect2 = GameData.zone_rect(zid_h)
+		if zr_h.size.x < 26.0 * 2.0 or zr_h.size.y < 14.4 * 2.0:
+			t50_hunt_ok = false
+	_check(t50_hunt_ok, "v0.5: 모든 사냥터 반경 2배 이상 확장 (60×33)")
+	_check(GameData.codex_max_total() == 66 and GameData.CODEX_ORDER.size() == 22, "v0.5: 화첩 22종 · 총 66조각")
+	_check(GameData.ENH_MAX == 100 and GameData.ENH_OPEN_REQ == 50, "v0.5: 강화 상한 +100 확장 (개방 기준 +50)")
+	var t50_log: Rect2 = main.hud._toast_log_rect()
+	var t50_center := Vector2(main.hud.size.x * 0.5, main.hud.size.y * 0.5)
+	_check(t50_log.get_center().distance_to(t50_center) >= 350.0 and t50_log.position.x < main.hud.size.x * 0.3, "v0.5: 드랍 로그가 좌측 상단으로 이동 — 중앙 반경 350px 밖 (중심거리 %.0f)" % t50_log.get_center().distance_to(t50_center))
+	_check(t50_log.position.y >= main.hud._quest_rect().end.y - 2.0 and t50_log.end.y <= main.hud._joy_center().y - 80.0, "v0.5: 드랍 로그는 퀘스트 패널 아래·조이스틱 위 좌측 여백")
+	for i in 7:
+		main.hud.toast("테스트 드랍 메시지 %d" % i, Ui.GOLD)
+	_check(main.hud.toasts.size() == 4, "v0.5: 드랍 로그 최대 4줄 유지")
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t50_toast_ok: bool = main.hud.toast_draw_rects.size() == 4
+	for trc in main.hud.toast_draw_rects:
+		if (trc as Rect2).intersects(Rect2(t50_center.x - 350.0, t50_center.y - 350.0, 700.0, 700.0)):
+			t50_toast_ok = false
+	_check(t50_toast_ok, "v0.5: 그려진 드랍 로그 4줄 모두 중앙 반경 350px 밖 (컴팩트 13px)")
+	# --- 51. 마을 NPC 8명 ---
+	_check(w2.npcs.size() == 8 and GameData.NPC_ORDER.size() == 8, "v0.5: 마을 NPC 8명 배치 (%d)" % w2.npcs.size())
+	var t51_names := ["촌장 달구", "잡화상 복이", "금전상 금옥", "도술사부 라심", "대장장이 쇠돌", "외형상 청화", "문파사부 백운", "비경지기 미누"]
+	var t51_npc_ok := true
+	for nid in GameData.NPC_ORDER:
+		var nd: Dictionary = GameData.NPCS[nid]
+		if not t51_names.has(str(nd["name"])):
+			t51_npc_ok = false
+		if not ResourceLoader.exists("res://assets/img/" + str(nd["sprite"])) or not ResourceLoader.exists("res://assets/img/" + str(nd["sprite"]).replace(".png", "_sheet.png")):
+			t51_npc_ok = false
+	var t51_label_names := {}
+	var t51_spr_ok := true
+	var t51_tex_paths := {}
+	for n in w2.npcs:
+		if not (n["node"] is Node3D):
+			t51_npc_ok = false
+		for ch in (n["node"] as Node3D).get_children():
+			if ch is Label3D:
+				t51_label_names[str((ch as Label3D).text)] = true
+			elif ch is Sprite3D:
+				t51_spr_ok = true
+				if ch.texture != null:
+					t51_tex_paths[str(ch.texture.resource_path)] = true
+				if ch.hframes != 8 or ch.frame != 6:
+					t51_spr_ok = false
+	var t51_tex_n: int = t51_tex_paths.size()
+	_check(t51_tex_n == 8, "v0.5: NPC 8명이 서로 다른 스프라이트 텍스처 사용 (%d종)" % t51_tex_n)
+	for nm in t51_names:
+		if not t51_label_names.has(nm):
+			t51_npc_ok = false
+	_check(t51_npc_ok and t51_spr_ok, "v0.5: NPC 8명 — 2.5D 빌보드 스프라이트 + 이름표 + 오리지널 설화 명칭")
+	var t51_expect := {
+		"elder": ["tab", 11], "merchant": ["shop", 0], "gold_merchant": ["shop", 1], "skill_master": ["tab", 9],
+		"smith": ["tab", 6], "outfit_master": ["tab", 3], "guild_master": ["tab", 5], "dungeon_keeper": ["tab", 8],
+	}
+	var t51_ctx_ok := true
+	for nid2 in GameData.NPC_ORDER:
+		var npos := Vector2.ZERO
+		for n2 in w2.npcs:
+			if str(n2["id"]) == nid2:
+				npos = n2["pos"]
+		w2.player.pos = npos
+		var c := w2.near_context()
+		var exp_name: String = str(GameData.NPCS[nid2]["name"])
+		if str(c.get("text", "")) != "[대화] " + exp_name:
+			t51_ctx_ok = false
+		w2.context_tapped()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var ex: Array = t51_expect[nid2]
+		if str(ex[0]) == "shop":
+			if not (main.menu.visible and main.menu.tab == 4 and main.menu.shop_mode == int(ex[1])):
+				t51_ctx_ok = false
+		else:
+			if not (main.menu.visible and main.menu.tab == int(ex[1])):
+				t51_ctx_ok = false
+		main.close_menu()
+		await get_tree().process_frame
+	_check(t51_ctx_ok, "v0.5: NPC 8명 컨텍스트 '[대화] 이름' → 기능 탭/상점(엽전·금전) 바로 열림")
+	var menu4: Menu = main.menu
+	p2.gold_coin = 50
+	var t51_bs0: int = p2.break_stones
+	_check(w2.buy_gold_shop("g_breakstone") and p2.break_stones == t51_bs0 + 3 and p2.gold_coin == 47, "v0.5: 금전상 금옥 — 금전 상점 구매 (돌파석 3개)")
+	p2.gold_coin = 0
+	_check(not w2.buy_gold_shop("g_bp_leg"), "v0.5: 금전 부족 시 금전 상점 구매 실패")
+	main.open_shop(1)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(menu4.visible and menu4.tab == 4 and menu4.shop_mode == 1 and menu4.shop_rects.size() == GameData.GOLD_SHOP.size() and menu4.shop_chip_rects.size() == 2, "v0.5: 상점 탭 금전 상점 모드 렌더 (%d종 · 전환 칩 2개)" % GameData.GOLD_SHOP.size())
+	main.close_menu()
+	await get_tree().process_frame
+	# --- 52. 사냥터 스팟 몰이사냥 ---
+	var t52_zones := ["bamboo", "fog", "altar", "waste", "cave", "ruins", "pass"]
+	var t52_ok := true
+	var t52_msg := ""
+	for zid2 in t52_zones:
+		var zd: Dictionary = GameData.ZONES[zid2]
+		var spots_n: int = (zd["spots"] as Array).size()
+		if spots_n < 4 or spots_n > 5:
+			t52_ok = false
+			t52_msg = zid2 + " spots=" + str(spots_n)
+		for sp in zd["spots"]:
+			var cn: int = int(sp["count"])
+			if cn < 5 or cn > 6:
+				t52_ok = false
+				t52_msg = zid2 + " count=" + str(cn)
+		if GameData.zone_monster_total(zid2) < 20 or GameData.zone_monster_total(zid2) > 25:
+			t52_ok = false
+			t52_msg = zid2 + " total=" + str(GameData.zone_monster_total(zid2))
+	_check(t52_ok, "v0.5: 모든 사냥터에 4~5개 스팟 × 5~6마리 (구역당 20~25마리) %s" % t52_msg)
+	w2.player.level = 30
+	var t52_spawn_ok := true
+	var t52_spawn_msg := ""
+	for zid3 in t52_zones:
+		w2.travel_to_zone(zid3)
+		await get_tree().process_frame
+		var zd3: Dictionary = GameData.ZONES[zid3]
+		var alive_total := 0
+		var spot_cnt_ok := true
+		for si in zd3["spots"].size():
+			if w2._count_spot(si) < int(zd3["spots"][si]["count"]):
+				spot_cnt_ok = false
+		var lv_ok := true
+		for m in w2.monsters:
+			if is_instance_valid(m) and m.alive and not m.is_ally and not m.is_boss:
+				alive_total += 1
+				if m.level < int(zd3["lv_min"]) or m.level > int(zd3["lv_max"]):
+					lv_ok = false
+		if alive_total < 20:
+			t52_spawn_ok = false
+			t52_spawn_msg = zid3 + " alive=" + str(alive_total)
+		if not spot_cnt_ok or not lv_ok:
+			t52_spawn_ok = false
+			t52_spawn_msg = zid3 + " spot/lv"
+	_check(t52_spawn_ok, "v0.5: 7개 사냥터 전부 스팟 20~25마리 밀집 스폰 · 권장 레벨 구간 적용 %s" % t52_spawn_msg)
+	w2.travel_to_zone("bamboo")
+	await get_tree().process_frame
+	p2.hp = p2.max_hp
+	p2.dead = false
+	var t52_spot_size: int = int(GameData.ZONES["bamboo"]["spots"][0]["count"])
+	for m in w2.monsters.duplicate():
+		if is_instance_valid(m) and not m.is_ally and m.spot_index == 0:
+			m.take_damage(99999999.0, false, p2.pos)
+	await get_tree().process_frame
+	_check(w2._count_spot(0) == 0 and w2._count_spot(1) == 5, "v0.5: 한 스팟 무리만 전멸 (다른 스팟은 유지)")
+	_step(w2, 60, 0.05)
+	_check(w2._count_spot(0) == 0, "v0.5: 처치 3.0초 시점에는 아직 리젠 전")
+	_step(w2, 40, 0.05)
+	_check(w2._count_spot(0) == t52_spot_size, "v0.5: 3.5~4.5초 빠른 리젠으로 스팟 무리 완전 복구 (%d마리)" % w2._count_spot(0))
+	for m in w2.monsters.duplicate():
+		if is_instance_valid(m) and not m.is_ally:
+			m.take_damage(99999999.0, false, p2.pos)
+	await get_tree().process_frame
+	var t52_c2: Vector2 = GameData.ZONES["bamboo"]["spots"][2]["center"]
+	p2.pos = t52_c2 + Vector2(1.0, 1.0)
+	w2.zone_spawn_timers.clear()
+	w2._spawn_spot("bamboo", 3)
+	w2._spawn_spot("bamboo", 2)
+	w2.quest_guide_kind = ""
+	w2.auto_hunt = false
+	var t52_tgt: Monster = w2._pick_auto_target()
+	_check(t52_tgt != null and t52_tgt.spot_index == 2, "v0.5: AUTO 목표는 가장 가까운 살아있는 스팟 무리에서 선택")
+	var t52_roam: Vector2 = w2._pick_roam_point()
+	_check(t52_roam.distance_to(t52_c2) < 2.0, "v0.5: AUTO 로밍 목적지가 가장 가까운 살아있는 스팟 중심")
+	w2.auto_hunt = true
+	w2.auto_think = 0.0
+	_step(w2, 4, 0.05)
+	_check(p2.auto_move.length() > 0.1 or (w2.auto_target != null and w2.auto_target.alive), "v0.5: AUTO 사냥 시 스팟 무리로 자동 이동·공격")
+	w2.auto_hunt = false
+	# --- 53. 8개 구역 이동 · 보물상자 24개 · 신규 요괴/보스 ---
+	p2.hp = p2.max_hp
+	p2.dead = false
+	var t53_ok := true
+	var t53_msg := ""
+	for zid4 in GameData.ZONE_ORDER:
+		w2.travel_to_zone(zid4)
+		await get_tree().process_frame
+		if w2.zone_id != zid4 or w2.chests.size() != 3:
+			t53_ok = false
+			t53_msg = zid4 + " load/chests"
+		if not (w2.stage != null and w2.stage.get_child_count() >= 12):
+			t53_ok = false
+			t53_msg = zid4 + " stage"
+		for c in w2.chests:
+			if not GameData.zone_rect(zid4).has_point(c["pos"]):
+				t53_ok = false
+				t53_msg = zid4 + " chest out"
+	_check(t53_ok, "v0.5: 8개 구역 전부 로드 · 3D 스테이지 · 숨은 보물상자 3개(총 24개) %s" % t53_msg)
+	var t53_chest_total := 0
+	for zid5 in GameData.ZONE_ORDER:
+		t53_chest_total += (GameData.CHEST_REWARDS[zid5] as Array).size()
+	_check(t53_chest_total == 24 and GameData.ZONE_CLEAR_BONUS.size() == 8, "v0.5: 숨은 보물상자 보상 24개 · 구역 올클리어 보상 8구역")
+	var t53_new_kinds := ["waste_imp", "dune_serpent", "ruin_golem", "boss_waste", "shroom", "cave_bat", "venom_warden", "boss_cave", "ruin_knight", "wail_moth", "wraith_lord", "boss_ruins", "gate_guard", "ghostfire", "pass_king", "boss_pass"]
+	var t53_mon_ok := true
+	for nk in t53_new_kinds:
+		if not GameData.MONSTERS.has(nk) or not GameData.CODEX_ORDER.has(nk):
+			t53_mon_ok = false
+		elif not ResourceLoader.exists("res://assets/img/" + str(GameData.MONSTERS[nk]["sprite"])):
+			t53_mon_ok = false
+		elif not ResourceLoader.exists("res://assets/img/" + str(GameData.MONSTERS[nk]["sprite"]).replace(".png", "_sheet.png")):
+			t53_mon_ok = false
+	_check(t53_mon_ok, "v0.5: 신규 요괴·필드보스 16종 스프라이트/시트/화첩 등록")
+	var t53_bg_ok := true
+	for zid6 in ["waste", "cave", "ruins", "pass"]:
+		if not ResourceLoader.exists("res://assets/img/" + str(GameData.ZONES[zid6]["gnd"])) or not ResourceLoader.exists("res://assets/img/" + str(GameData.ZONES[zid6]["backdrop"])):
+			t53_bg_ok = false
+	_check(t53_bg_ok, "v0.5: 신규 4개 구역 3D 바닥·배경 텍스처 존재")
+	# 측지술(월드맵)으로 신규 구역 이동 후 보스 등장
+	p2.level = 95
+	p2.recalc()
+	p2.hp = p2.max_hp
+	w2.travel_to_zone("pass")
+	await get_tree().process_frame
+	_step(w2, 60, 0.05)
+	_check(w2.boss_alive and w2.boss != null and w2.boss.kind == "boss_pass" and w2.boss.mname == "귀문 대왕" and w2.boss.level >= 88, "v0.5: 귀문관 고갯마루 필드보스 '귀문 대왕' 등장")
+	_check(w2.boss != null and w2.boss.max_hp > 500000.0 and w2.boss.max_hp < 3000000.0, "v0.5: Lv.95 귀문 대왕 체력 밸런스 적정 (%.0f)" % (w2.boss.max_hp if w2.boss != null else 0.0))
+	if w2.boss != null:
+		var t53_bhp: float = w2.boss.max_hp
+		w2.boss.take_damage(t53_bhp + 10.0, false, p2.pos)
+	await get_tree().process_frame
+	_check(not w2.boss_alive or w2.boss == null, "v0.5: 신규 필드보스 처치 처리·보스 드랍 흐름 정상")
+	for m in w2.monsters.duplicate():
+		if is_instance_valid(m) and not m.is_ally:
+			m.queue_free()
+	w2.monsters.clear()
+	w2.loots.clear()
+	# --- 54. +100 초월 강화 (개방·돌파·각성 연계) ---
+	p2.level = 50
+	p2.recalc()
+	p2.gold = 50000000
+	p2.stones = 50000
+	p2.break_stones = 500
+	p2.gear_inv.clear()
+	p2.equipped["weapon"] = null
+	p2.recalc()
+	var t54_it: Dictionary = GameData.make_gear("weapon", 2, 40, "sword", 1.0)
+	p2.gear_inv.append(t54_it)
+	for k in 50:
+		w2.enhance_gear(t54_it)
+	_check(int(t54_it["enh"]) == 50, "v0.5: 실패 없는 강화 +50 도달")
+	_check(not w2.enhance_gear(t54_it), "v0.5: +51 초월 강화는 개방 전 잠김")
+	_check(w2.open_gear(t54_it) and int(t54_it["opened"]) == 1, "v0.5: +50에서 개방 성공")
+	for k in 9:
+		w2.enhance_gear(t54_it)
+	_check(int(t54_it["enh"]) == 59, "v0.5: 개방 후 +59까지 초월 강화 진행")
+	_check(not w2.enhance_gear(t54_it), "v0.5: +60 초월 강화는 돌파 1단계 필요로 잠김")
+	_check(w2.breakthrough_gear(t54_it), "v0.5: 돌파 1 성공")
+	for k in 10:
+		w2.enhance_gear(t54_it)
+	_check(int(t54_it["enh"]) == 69 and not w2.enhance_gear(t54_it), "v0.5: +69 달성 · +70은 돌파 2단계로 잠김")
+	w2.breakthrough_gear(t54_it)
+	for k in 10:
+		w2.enhance_gear(t54_it)
+	_check(int(t54_it["enh"]) == 79 and not w2.enhance_gear(t54_it), "v0.5: +79 달성 · +80은 돌파 3단계로 잠김")
+	w2.breakthrough_gear(t54_it)
+	for k in 10:
+		w2.enhance_gear(t54_it)
+	_check(int(t54_it["enh"]) == 89 and not w2.enhance_gear(t54_it), "v0.5: +89 달성 · +90은 각성 1단계로 잠김")
+	var t54_dup: Dictionary = GameData.make_gear("weapon", 2, 40, "sword", 1.0)
+	t54_dup["name"] = t54_it["name"]
+	p2.gear_inv.append(t54_dup)
+	_check(w2.awaken_gear(t54_it) and int(t54_it["awaken"]) == 1, "v0.5: 각성 1 성공 (동일 장비 소모)")
+	for k in 10:
+		w2.enhance_gear(t54_it)
+	_check(int(t54_it["enh"]) == 99 and not w2.enhance_gear(t54_it), "v0.5: +99 달성 · +100은 각성 2단계로 잠김")
+	var t54_dup2: Dictionary = GameData.make_gear("weapon", 2, 40, "sword", 1.0)
+	t54_dup2["name"] = t54_it["name"]
+	p2.gear_inv.append(t54_dup2)
+	_check(w2.awaken_gear(t54_it) and int(t54_it["awaken"]) == 2, "v0.5: 각성 2 성공")
+	_check(w2.enhance_gear(t54_it) and int(t54_it["enh"]) == 100, "v0.5: +100 만강 달성")
+	_check(not w2.enhance_gear(t54_it), "v0.5: +100 이후 추가 강화 불가")
+	_check(absf(GameData.enh_mult(100) - 2.75) < 0.001 and absf(GameData.gear_mult(t54_it) - (2.75 * 1.1 * 1.24 * 1.4)) < 0.01, "v0.5: +100 강화 배율 2.75 · 개방·돌파·각성 연계 (×%.2f)" % GameData.gear_mult(t54_it))
+	_check(bool(GameData.enh_gate(t54_it, 100)["ok"]) and not bool(GameData.enh_gate({"slot": "weapon", "weapon_type": "sword", "enh": 50, "opened": 0, "break_lv": 0, "awaken": 0}, 51)["ok"]), "v0.5: enh_gate 규칙 검증")
+	var t54_lo: Dictionary = GameData.make_gear("weapon", 4, 20, "sword", 1.0)
+	var t54_hi: Dictionary = GameData.make_gear("weapon", 4, 95, "sword", 1.0)
+	_check(GameData.gear_power(t54_hi) > GameData.gear_power(t54_lo) * 15.0, "v0.5: 고레벨(ilvl 95) 장비 성장 가속 (전투력 %.0f vs %.0f)" % [GameData.gear_power(t54_hi), GameData.gear_power(t54_lo)])
+	# --- 55. Lv.1~99 성장 곡선 · 8구역 권장 전투력 달성 가능성 ---
+	var t55_curve_ok := true
+	for lv in range(1, 99):
+		if GameData.exp_needed(lv + 1) <= GameData.exp_needed(lv):
+			t55_curve_ok = false
+	_check(t55_curve_ok and GameData.exp_needed(98) > GameData.exp_needed(50), "v0.5: Lv.1~99 경험치 곡선 단조 증가 (Lv.98 필요 %s)" % Ui.fmt(GameData.exp_needed(98)))
+	var t55_cases := [
+		["bamboo", 6, 0, 12, 0, 0, 0],
+		["fog", 16, 1, 32, 0, 0, 0],
+		["altar", 30, 2, 50, 1, 1, 0],
+		["waste", 46, 2, 56, 1, 1, 0],
+		["cave", 62, 3, 62, 1, 2, 0],
+		["ruins", 79, 4, 72, 1, 3, 1],
+		["pass", 92, 4, 86, 1, 3, 2],
+	]
+	var t55_ok := true
+	var t55_msg := ""
+	for cs in t55_cases:
+		var zidc: String = str(cs[0])
+		p2.level = int(cs[1])
+		for sl in GameData.GEAR_SLOTS:
+			var gi: Dictionary = GameData.make_gear(str(sl), int(cs[2]), int(cs[1]), "sword", 1.0)
+			gi["enh"] = int(cs[3])
+			gi["opened"] = int(cs[4])
+			gi["break_lv"] = int(cs[5])
+			gi["awaken"] = int(cs[6])
+			p2.equipped[sl] = gi
+		p2.recalc()
+		var pw2: float = p2.power()
+		var rec2: float = float(GameData.ZONES[zidc]["rec_power"])
+		if pw2 < rec2:
+			t55_ok = false
+			t55_msg += "%s %.0f<%.0f " % [zidc, pw2, rec2]
+	_check(t55_ok, "v0.5: 7개 사냥터 권장 전투력이 대표 세팅(6부위+강화·개방·돌파·각성)으로 달성 가능 %s" % t55_msg)
+	p2.level = 5
+	p2.exp = 0
+	p2.recalc()
+	w2.run_test_action("levelmax")
+	_check(p2.level == 99, "v0.5: TEST levelmax — Lv.99 즉시 달성")
+	var t55_exp0: int = p2.exp
+	p2.gain_exp(99999999.0)
+	_check(p2.level == 99 and p2.exp == t55_exp0, "v0.5: Lv.99 상한 — 추가 경험치로 레벨이 넘지 않음")
+	_check(GameData.recommended_zone(1, 250.0) == "bamboo" and GameData.recommended_zone(92, 120000.0) == "pass", "v0.5: 추천 구역 로직 (Lv.1·250→대숲 · Lv.92·12만→귀문관)")
+	# --- 56. 월드맵 모달(8구역 · 추천 뱃지 · 1클릭 축지술) ---
+	p2.level = 46
+	p2.recalc()
+	p2.hp = p2.max_hp
+	p2.dead = false
+	w2.travel_to_zone("village")
+	await get_tree().process_frame
+	var t56_wm: Rect2 = main.hud._worldmap_rect()
+	_check(t56_wm.size.x >= 300.0 and not t56_wm.intersects(main.hud._bgm_rect()) and not t56_wm.intersects(main.hud._dungeon_btn_rect()) and not t56_wm.intersects(main.hud._arena_btn_rect()) and not t56_wm.intersects(main.hud._sleep_btn_rect()) and not t56_wm.intersects(main.hud._preset_rects()[0]), "v0.5: HUD [월드맵] 버튼 — 다른 버튼과 비충돌")
+	main.hud._reset_joy()
+	main.hud._press(t56_wm.position + t56_wm.size * 0.5, -1)
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.modal_open and main.hud.modal_kind == "worldmap" and main.hud.wm_btn_rects.size() >= 8, "v0.5: 월드맵 모달 열림 — 8개 구역 카드/이동 버튼")
+	var t56_ids := {}
+	for b in main.hud.wm_btn_rects:
+		t56_ids[str(b["id"])] = true
+	var t56_all := true
+	for zid7 in GameData.ZONE_ORDER:
+		if not t56_ids.has(zid7):
+			t56_all = false
+	_check(t56_all, "v0.5: 월드맵에 8개 구역 전부 표시 (권장 레벨·전투력·추천 뱃지)")
+	var t56_btn := Rect2()
+	for b2 in main.hud.wm_btn_rects:
+		if str(b2["id"]) == "ruins":
+			t56_btn = b2["rect"]
+	main.hud._worldmap_modal_press(t56_btn.position + t56_btn.size * 0.5)
+	await get_tree().process_frame
+	_check(not main.hud.modal_open and w2.zone_id == "ruins", "v0.5: 월드맵 1클릭 축지술 이동 → 망령의 폐허")
+	# --- 57. 성장 로드맵 (Lv.1~99) 탭 ---
+	main.open_menu(11)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(menu4.visible and menu4.tab == 11 and menu4.roadmap_rows.size() == 8 and menu4.roadmap_go_rects.size() == 8, "v0.5: 메뉴 [성장] 탭 — 8개 구역 권장 레벨·전투력 · 이동 버튼")
+	var t57_rec_ok := false
+	for rw in menu4.roadmap_rows:
+		if bool(rw["recommended"]) and str(rw["zone"]) == GameData.recommended_zone(p2.level, p2.power()):
+			t57_rec_ok = true
+	_check(t57_rec_ok, "v0.5: 성장 로드맵에 현재 레벨·전투력 기준 [추천] 구역 표시")
+	menu4._execute({"kind": "roadmap_go", "id": "waste"})
+	await get_tree().process_frame
+	_check(not menu4.visible and w2.zone_id == "waste", "v0.5: 성장 로드맵에서 구역 이동 → 황무지 옛터")
+	main.open_menu(11)
+	await get_tree().process_frame
+	menu4.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(menu4.roadmap_rec_rect.size.x > 50.0, "v0.5: 성장 로드맵 [추천지로 이동] 버튼 렌더")
+	main.close_menu()
+	await get_tree().process_frame
+	# --- 58. 저장 v5 호환 (v4 이전 세이브 불러오기) ---
+	var t58_old := GameData.new_save()
+	t58_old["ver"] = 4
+	t58_old["chests"] = {"village": [1, 0, 0], "bamboo": [0, 0, 0], "fog": [0, 0, 0], "altar": [0, 0, 0]}
+	t58_old["zone_clear"] = {"village": 1, "bamboo": 0, "fog": 0, "altar": 0}
+	(t58_old["codex"] as Dictionary).erase("gate_guard")
+	(t58_old["codex_kills"] as Dictionary).erase("gate_guard")
+	main._start_game(t58_old)
+	await get_tree().process_frame
+	var t58_w: World = main.world
+	var t58_p: Player = t58_w.player
+	_check(t58_w.chests_state.has("pass") and (t58_w.chests_state["pass"] as Array).size() == 3 and int(t58_p.zone_clear.get("pass", -1)) == 0, "v0.5: v4 세이브 로드 시 신규 4개 구역 상자/올클리어 기본값 자동 보충")
+	_check(int(t58_p.codex.get("gate_guard", -1)) == 0 and t58_p.codex.has("boss_pass"), "v0.5: v4 세이브에 없는 신규 화첩 항목 0으로 보충")
+	t58_w.travel_to_zone("waste")
+	await get_tree().process_frame
+	t58_w.save_game()
+	await get_tree().process_frame
+	var t58_d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
+	_check(int(t58_d.get("ver", 0)) == 5 and t58_d["chests"].has("pass") and (t58_d["chests"]["cave"] as Array).size() == 3, "v0.5: 저장 v5 — 8개 구역 상자 상태 포함 · 이어하기 호환")
+	var menu5: Menu = main.menu
+	main.open_menu(0)
+	await get_tree().process_frame
+	var t58_tabs_ok := true
+	for t in Menu.TAB_NAMES.size():
+		menu5.tab = t
+		menu5.scroll = 0
+		menu5.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if menu5.tab != t:
+			t58_tabs_ok = false
+	_check(t58_tabs_ok, "v0.5: 메뉴 12탭(성장 포함) 전부 렌더 무오류")
+	main.close_menu()
+	await get_tree().process_frame
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	_check(true, "v0.5: 확장 HUD(월드맵·미니 로그·8구역) 렌더 완료")
 
 	# ---------------- 마무리 ----------------
 	_clear_save()

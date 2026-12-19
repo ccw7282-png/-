@@ -3,9 +3,9 @@ extends RefCounted
 ## 도깨비전: 여명록 — 게임 데이터 / 밸런스 / 정의 (100% 오리지널 한국 설화 세계관)
 
 const GAME_TITLE := "도깨비전: 여명록"
-const VERSION := "0.4.1"
+const VERSION := "0.5.0"
 const IMG := "res://assets/img/"
-const SAVE_VER := 4
+const SAVE_VER := 5
 
 # 재화 3각 순환: 엽전(필드 사냥 → 강화) · 금전(보스·문파·비경·거래소) · 돌파석(비경·분해 → 개방·돌파)
 const CUR_FIELD := "엽전"
@@ -254,7 +254,7 @@ const PLAY_RECT := Rect2(-13.0, -7.2, 26.0, 14.4)
 ## 몬스터 (모두 오리지널 요괴)
 const MONSTERS := {
 	"kid": {"name": "도깨비 새끼", "sprite": "mon_dokkaebi_kid.png", "h": 2.0, "hp": 46.0, "atk": 8.0, "def": 1.0, "spd": 2.7,
-		"exp": 12.0, "gold": [4, 9], "aggro": 5.0, "atk_range": 1.6, "atk_cd": 1.4, "radius": 0.55, "shadow": 0.55, "ranged": false},
+		"exp": 12.0, "gold": [4, 9], "aggro": 5.0, "atk_range": 1.6, "atk_cd": 1.4, "radius": 0.55, "shadow": 0.55, "ranged": false, "passive": true},
 	"bamboo": {"name": "대나무 도깨비", "sprite": "mon_bamboo.png", "h": 2.7, "hp": 96.0, "atk": 15.0, "def": 4.0, "spd": 3.3,
 		"exp": 24.0, "gold": [8, 16], "aggro": 6.0, "atk_range": 1.9, "atk_cd": 1.2, "radius": 0.7, "shadow": 0.62, "ranged": false},
 	"toad": {"name": "이끼 두꺼비", "sprite": "mon_toad.png", "h": 2.2, "hp": 135.0, "atk": 18.0, "def": 6.0, "spd": 2.1,
@@ -265,10 +265,59 @@ const MONSTERS := {
 		"exp": 62.0, "gold": [20, 40], "aggro": 8.5, "atk_range": 8.0, "atk_cd": 1.9, "radius": 0.75, "shadow": 0.7, "ranged": true, "elite": true},
 	"boss": {"name": "적혈 도깨비왕", "sprite": "mon_boss.png", "h": 5.6, "hp": 1500.0, "atk": 42.0, "def": 12.0, "spd": 2.7,
 		"exp": 420.0, "gold": [150, 260], "aggro": 16.0, "atk_range": 3.4, "atk_cd": 1.7, "radius": 2.0, "shadow": 2.2, "ranged": false, "boss": true},
+	# ---- v0.5.0 황무지 옛터 (Lv.40~55) ----
+	"waste_imp": {"name": "황무지 도깨비", "sprite": "mon_waste_imp.png", "h": 2.9, "hp": 420.0, "atk": 62.0, "def": 18.0, "spd": 3.2,
+		"exp": 95.0, "gold": [40, 80], "aggro": 6.5, "atk_range": 1.9, "atk_cd": 1.2, "radius": 0.75, "shadow": 0.7, "ranged": false},
+	"dune_serpent": {"name": "모래 이무기", "sprite": "mon_dune_serpent.png", "h": 2.8, "hp": 520.0, "atk": 74.0, "def": 20.0, "spd": 2.8,
+		"exp": 120.0, "gold": [50, 95], "aggro": 6.0, "atk_range": 2.1, "atk_cd": 1.4, "radius": 0.85, "shadow": 0.8, "ranged": false},
+	"ruin_golem": {"name": "옛터 수호석", "sprite": "mon_ruin_golem.png", "h": 3.4, "hp": 900.0, "atk": 88.0, "def": 28.0, "spd": 2.3,
+		"exp": 185.0, "gold": [80, 150], "aggro": 7.0, "atk_range": 2.3, "atk_cd": 1.6, "radius": 1.0, "shadow": 1.0, "ranged": false, "elite": true},
+	"boss_waste": {"name": "모래 폭군 도깨비왕", "sprite": "mon_boss_waste.png", "h": 5.4, "hp": 4200.0, "atk": 130.0, "def": 34.0, "spd": 2.7,
+		"exp": 1400.0, "gold": [500, 900], "aggro": 16.0, "atk_range": 3.4, "atk_cd": 1.7, "radius": 2.0, "shadow": 2.2, "ranged": false, "boss": true},
+	# ---- v0.5.0 독기 동굴 (Lv.55~72) ----
+	"shroom": {"name": "독버섯귀", "sprite": "mon_shroom.png", "h": 3.0, "hp": 560.0, "atk": 82.0, "def": 22.0, "spd": 2.9,
+		"exp": 150.0, "gold": [60, 110], "aggro": 6.5, "atk_range": 1.9, "atk_cd": 1.3, "radius": 0.8, "shadow": 0.78, "ranged": false},
+	"cave_bat": {"name": "동굴 박쥐요괴", "sprite": "mon_cave_bat.png", "h": 2.5, "hp": 480.0, "atk": 88.0, "def": 16.0, "spd": 3.8,
+		"exp": 150.0, "gold": [60, 110], "aggro": 7.5, "atk_range": 7.5, "atk_cd": 2.0, "radius": 0.65, "shadow": 0.6, "ranged": true},
+	"venom_warden": {"name": "독룡 아귀", "sprite": "mon_venom_warden.png", "h": 3.5, "hp": 1150.0, "atk": 105.0, "def": 30.0, "spd": 2.7,
+		"exp": 260.0, "gold": [110, 200], "aggro": 8.0, "atk_range": 8.0, "atk_cd": 1.9, "radius": 0.9, "shadow": 0.9, "ranged": true, "elite": true},
+	"boss_cave": {"name": "독룡 대왕", "sprite": "mon_boss_cave.png", "h": 5.6, "hp": 5200.0, "atk": 150.0, "def": 38.0, "spd": 2.6,
+		"exp": 1800.0, "gold": [650, 1150], "aggro": 16.0, "atk_range": 3.6, "atk_cd": 1.8, "radius": 2.1, "shadow": 2.3, "ranged": false, "boss": true},
+	# ---- v0.5.0 망령의 폐허 (Lv.72~88) ----
+	"ruin_knight": {"name": "폐허 기사 망령", "sprite": "mon_ruin_knight.png", "h": 3.3, "hp": 760.0, "atk": 108.0, "def": 28.0, "spd": 3.2,
+		"exp": 230.0, "gold": [90, 170], "aggro": 7.5, "atk_range": 2.0, "atk_cd": 1.2, "radius": 0.8, "shadow": 0.75, "ranged": false},
+	"wail_moth": {"name": "비명 나방", "sprite": "mon_wail_moth.png", "h": 2.7, "hp": 660.0, "atk": 116.0, "def": 22.0, "spd": 3.0,
+		"exp": 235.0, "gold": [90, 170], "aggro": 8.0, "atk_range": 8.0, "atk_cd": 2.0, "radius": 0.7, "shadow": 0.7, "ranged": true},
+	"wraith_lord": {"name": "망령 대공", "sprite": "mon_wraith_lord.png", "h": 3.6, "hp": 1500.0, "atk": 138.0, "def": 36.0, "spd": 3.0,
+		"exp": 390.0, "gold": [170, 300], "aggro": 9.0, "atk_range": 8.5, "atk_cd": 1.9, "radius": 0.9, "shadow": 0.85, "ranged": true, "elite": true},
+	"boss_ruins": {"name": "폐허의 망령왕", "sprite": "mon_boss_ruins.png", "h": 5.8, "hp": 6500.0, "atk": 190.0, "def": 44.0, "spd": 2.8,
+		"exp": 2400.0, "gold": [900, 1600], "aggro": 16.0, "atk_range": 3.6, "atk_cd": 1.8, "radius": 2.1, "shadow": 2.3, "ranged": false, "boss": true},
+	# ---- v0.5.0 귀문관 고갯마루 (Lv.88~99+) ----
+	"gate_guard": {"name": "귀문 수문장", "sprite": "mon_gate_guard.png", "h": 3.5, "hp": 980.0, "atk": 135.0, "def": 34.0, "spd": 3.5,
+		"exp": 330.0, "gold": [140, 260], "aggro": 8.0, "atk_range": 2.0, "atk_cd": 1.15, "radius": 0.85, "shadow": 0.8, "ranged": false},
+	"ghostfire": {"name": "귀화 도깨비", "sprite": "mon_ghostfire.png", "h": 3.0, "hp": 860.0, "atk": 148.0, "def": 28.0, "spd": 3.2,
+		"exp": 340.0, "gold": [140, 260], "aggro": 8.5, "atk_range": 8.5, "atk_cd": 1.9, "radius": 0.7, "shadow": 0.7, "ranged": true},
+	"pass_king": {"name": "고갯마루 귀왕", "sprite": "mon_pass_king.png", "h": 3.8, "hp": 1900.0, "atk": 170.0, "def": 42.0, "spd": 3.2,
+		"exp": 540.0, "gold": [260, 460], "aggro": 9.5, "atk_range": 8.5, "atk_cd": 1.8, "radius": 0.95, "shadow": 0.9, "ranged": true, "elite": true},
+	"boss_pass": {"name": "귀문 대왕", "sprite": "mon_boss_pass.png", "h": 6.0, "hp": 8000.0, "atk": 235.0, "def": 52.0, "spd": 2.9,
+		"exp": 3200.0, "gold": [1300, 2300], "aggro": 16.0, "atk_range": 3.6, "atk_cd": 1.8, "radius": 2.2, "shadow": 2.4, "ranged": false, "boss": true},
 }
 
+## v0.5.0 — Lv.1~99 몬스터 스탯 스케일 (hp·atk·def 각각 레벨 다항 곡선)
+static func monster_hp_mult(level: int) -> float:
+	var s := float(maxi(0, level - 1))
+	return 1.0 + 0.16 * s + 0.012 * s * s
+
+static func monster_atk_mult(level: int) -> float:
+	var s := float(maxi(0, level - 1))
+	return 1.0 + 0.10 * s + 0.05 * s * s
+
+static func monster_def_mult(level: int) -> float:
+	var s := float(maxi(0, level - 1))
+	return 1.0 + 0.08 * s + 0.006 * s * s
+
 # ---------------- 요괴 도감 (화첩) ----------------
-const CODEX_ORDER := ["kid", "bamboo", "toad", "wraith", "hunter", "boss"]
+const CODEX_ORDER := ["kid", "bamboo", "toad", "wraith", "hunter", "boss", "waste_imp", "dune_serpent", "ruin_golem", "boss_waste", "shroom", "cave_bat", "venom_warden", "boss_cave", "ruin_knight", "wail_moth", "wraith_lord", "boss_ruins", "gate_guard", "ghostfire", "pass_king", "boss_pass"]
 const CODEX_MAX := 3
 const CODEX_BONUS_PER := {"atk_pct": 0.02, "hp_pct": 0.02, "crit": 0.01}
 const CODEX_DESC := {
@@ -278,7 +327,26 @@ const CODEX_DESC := {
 	"wraith": "안개 속에서 등불을 흔드는 망령. 멀리서 푸른 불을 쏘아 보낸다.",
 	"hunter": "혈월에 물든 도깨비 사냥꾼. 뼈로 만든 활로 급소를 노린다.",
 	"boss": "혈월 제단을 지키는 도깨비들의 왕. 불타는 철퇴로 대지를 내리친다.",
+	"waste_imp": "황무지 옛터를 떠도는 먼지 도깨비. 갈라진 흙 가면 뒤로 눈이 번뜩인다.",
+	"dune_serpent": "모래 속을 헤엄치는 사막 이무기. 부채처럼 펼친 목덜미로 먹이를 노린다.",
+	"ruin_golem": "옛 성터를 지키는 돌장승 수호석. 금이 간 틈으로 주황빛 기운이 샌다.",
+	"boss_waste": "황무지 옛터를 다스리는 모래 폭군. 흑요석 철퇴로 성벽을 부순다.",
+	"shroom": "독기가 서린 버섯 도깨비. 초록빛 갓에서 독액을 흘린다.",
+	"cave_bat": "독기 동굴의 박쥐 요괴. 어둠 속에서 초록 눈을 번뜩이며 독니를 드러낸다.",
+	"venom_warden": "동굴 깊은 곳을 지키는 독룡 아귀. 입에서 맹독 안개를 뿜어낸다.",
+	"boss_cave": "독기 동굴의 주인 독룡 대왕. 검은 비늘 사이로 맹독이 흐른다.",
+	"ruin_knight": "폐허를 떠도는 은빛 기사 망령. 녹슨 갑옷을 끌고 푸른 검을 휘두른다.",
+	"wail_moth": "비명을 나르는 거대한 나방 망령. 날개에 해골 무늬가 떠오른다.",
+	"wraith_lord": "폐허의 밤을 지배하는 망령 대공. 쇠사슬과 유령 왕관을 끌고 다닌다.",
+	"boss_ruins": "무너진 궁궐의 주인 폐허의 망령왕. 보랏빛 손으로 영혼을 부른다.",
+	"gate_guard": "귀문관 고갯마루를 지키는 수문장. 붉은 얼굴과 사슬 갑옷으로 길을 막는다.",
+	"ghostfire": "푸르고 붉은 귀화로 타오르는 도깨비. 여우 가면 뒤로 불꽃 꼬리가 흔들린다.",
+	"pass_king": "고갯마루의 귀왕. 뿔투구와 귀화 창으로 산길을 지배한다.",
+	"boss_pass": "귀문관의 끝을 지키는 귀문 대왕. 뿔과 푸른 화염 검으로 여명을 가로막는다.",
 }
+
+static func codex_max_total() -> int:
+	return CODEX_ORDER.size() * CODEX_MAX
 
 static func codex_total_shards(codex: Dictionary) -> int:
 	var n := 0
@@ -286,62 +354,175 @@ static func codex_total_shards(codex: Dictionary) -> int:
 		n += int(codex.get(k, 0))
 	return n
 
-# ---------------- 구역 (3D 월드) ----------------
-const ZONE_ORDER := ["village", "bamboo", "fog", "altar"]
+# ---------------- 구역 (3D 월드) — v0.5.0 8개 구역 대확장 ----------------
+# 맵 반경: 마을 68×38 (기존 26×14.4의 2.6배) · 사냥터 60×33 (기존의 2.3배)
+const VILLAGE_RECT := Rect2(-34.0, -19.0, 68.0, 38.0)
+const HUNT_RECT := Rect2(-30.0, -16.5, 60.0, 33.0)
+const ZONE_ORDER := ["village", "bamboo", "fog", "altar", "waste", "cave", "ruins", "pass"]
 const ZONES := {
 	"village": {
-		"name": "한옥 마을", "sub": "여명 수련장", "gnd": "gnd_village.jpg", "backdrop": "backdrop_village.jpg",
+		"name": "한옥 마을", "short": "마을", "sub": "여명 수련장 · NPC 8명", "gnd": "gnd_village.jpg", "backdrop": "backdrop_village.jpg",
 		"sky": Color(0.60, 0.50, 0.42), "ambient": Color(0.95, 0.84, 0.72), "ambient_e": 0.72, "fog": 0.0, "fog_col": Color(0.85, 0.72, 0.58),
 		"sun_col": Color(1.0, 0.86, 0.66), "sun_e": 1.05, "accent": Color(1.0, 0.72, 0.35),
+		"play_rect": VILLAGE_RECT, "safe": true, "lv_min": 1, "lv_max": 5, "rec_power": 0,
 		"spawns": [
-			{"kind": "kid", "center": Vector2(-10.4, -1.4), "radius": 2.0, "max": 2},
-			{"kind": "kid", "center": Vector2(10.6, -1.2), "radius": 2.0, "max": 2},
+			{"kind": "kid", "center": Vector2(-12.0, -1.5), "radius": 3.0, "max": 2},
+			{"kind": "kid", "center": Vector2(12.5, -1.0), "radius": 3.0, "max": 2},
 		],
-		"chests": [Vector2(-11.3, 5.0), Vector2(11.2, -5.4), Vector2(5.0, 6.2)],
-		"portal": Vector2(0.0, -6.3), "portal_to": "bamboo",
+		"chests": [Vector2(-31.2, -15.6), Vector2(31.0, 15.4), Vector2(-29.4, 16.2)],
+		"portal": Vector2(0.0, 16.6), "portal_to": "bamboo", "spawn_point": Vector2(0.0, 13.4),
 	},
 	"bamboo": {
-		"name": "도깨비 대나무숲", "sub": "수상한 웃음소리", "gnd": "gnd_bamboo.jpg", "backdrop": "backdrop_bamboo.jpg",
+		"name": "푸른 대숲", "short": "대숲", "sub": "제1 사냥터 · Lv.1~12", "gnd": "gnd_bamboo.jpg", "backdrop": "backdrop_bamboo.jpg",
 		"sky": Color(0.16, 0.30, 0.20), "ambient": Color(0.66, 0.86, 0.68), "ambient_e": 0.8, "fog": 0.008, "fog_col": Color(0.42, 0.66, 0.50),
 		"sun_col": Color(0.85, 1.0, 0.78), "sun_e": 1.15, "accent": Color(0.35, 0.95, 0.75),
-		"spawns": [
-			{"kind": "bamboo", "center": Vector2(-8.0, -2.0), "radius": 3.0, "max": 3},
-			{"kind": "bamboo", "center": Vector2(8.2, 0.5), "radius": 3.0, "max": 3},
-			{"kind": "toad", "center": Vector2(0.0, -4.6), "radius": 2.4, "max": 2},
-			{"kind": "toad", "center": Vector2(-3.0, 4.8), "radius": 2.2, "max": 1},
+		"play_rect": HUNT_RECT, "lv_min": 1, "lv_max": 12, "rec_power": 200,
+		"spots": [
+			{"name": "제1무리 · 대숲 입구", "kind": "bamboo", "center": Vector2(-16.0, -8.0), "count": 6, "radius": 2.6},
+			{"name": "제2무리 · 이끼 못", "kind": "toad", "center": Vector2(16.0, -8.0), "count": 5, "radius": 2.4},
+			{"name": "제3무리 · 깊은 대숲", "kind": "bamboo", "center": Vector2(-15.0, 8.0), "count": 6, "radius": 2.6},
+			{"name": "제4무리 · 사당 언덕", "kind": "toad", "center": Vector2(15.0, 8.0), "count": 5, "radius": 2.4},
 		],
-		"chests": [Vector2(-11.4, -5.6), Vector2(11.5, 5.6), Vector2(-11.0, 5.8)],
-		"portal": Vector2(0.0, 6.2), "portal_to": "village",
+		"chests": [Vector2(-28.4, -14.6), Vector2(28.2, 14.4), Vector2(-27.2, 14.0)],
+		"portal": Vector2(0.0, 16.4), "portal_to": "fog", "spawn_point": Vector2(0.0, 13.4),
 	},
 	"fog": {
-		"name": "안개 고개", "sub": "혼령이 우는 길", "gnd": "gnd_fog.jpg", "backdrop": "backdrop_fog.jpg",
+		"name": "안개 기슭", "short": "안개", "sub": "제2 사냥터 · Lv.12~25", "gnd": "gnd_fog.jpg", "backdrop": "backdrop_fog.jpg",
 		"sky": Color(0.20, 0.26, 0.32), "ambient": Color(0.72, 0.82, 0.92), "ambient_e": 0.78, "fog": 0.016, "fog_col": Color(0.62, 0.72, 0.82),
 		"sun_col": Color(0.78, 0.88, 1.0), "sun_e": 1.0, "accent": Color(0.55, 0.85, 1.0),
-		"spawns": [
-			{"kind": "wraith", "center": Vector2(-7.0, -2.5), "radius": 3.0, "max": 3},
-			{"kind": "wraith", "center": Vector2(7.2, -2.0), "radius": 3.0, "max": 3},
-			{"kind": "hunter", "center": Vector2(0.0, -4.8), "radius": 2.4, "max": 1},
-			{"kind": "bamboo", "center": Vector2(0.0, 4.5), "radius": 2.6, "max": 2},
+		"play_rect": HUNT_RECT, "lv_min": 12, "lv_max": 25, "rec_power": 1200,
+		"spots": [
+			{"name": "제1무리 · 안개 입구", "kind": "wraith", "center": Vector2(-18.0, -8.0), "count": 5, "radius": 2.4},
+			{"name": "제2무리 · 핀숲 고개", "kind": "toad", "center": Vector2(0.0, -4.6), "count": 5, "radius": 2.2},
+			{"name": "제3무리 · 이끼 바위", "kind": "bamboo", "center": Vector2(18.0, -8.0), "count": 5, "radius": 2.4},
+			{"name": "제4무리 · 망령 길", "kind": "wraith", "center": Vector2(-15.0, 8.0), "count": 5, "radius": 2.4},
+			{"name": "제5무리 · 사냥꾼 둔덕", "kind": "hunter", "center": Vector2(15.0, 8.0), "count": 5, "radius": 2.4},
 		],
-		"chests": [Vector2(-11.4, 5.6), Vector2(11.4, -5.4), Vector2(7.5, 5.9)],
-		"portal": Vector2(0.0, 6.2), "portal_to": "bamboo",
+		"chests": [Vector2(-28.2, -14.2), Vector2(28.4, 14.2), Vector2(22.0, -14.8)],
+		"portal": Vector2(0.0, 16.4), "portal_to": "altar", "spawn_point": Vector2(0.0, 13.4),
 	},
 	"altar": {
-		"name": "혈월 제단", "sub": "적혈 도깨비왕의 제단", "gnd": "gnd_altar.jpg", "backdrop": "backdrop_altar.jpg",
+		"name": "구름 제단", "short": "제단", "sub": "제3 사냥터 · Lv.25~40", "gnd": "gnd_altar.jpg", "backdrop": "backdrop_altar.jpg",
 		"sky": Color(0.14, 0.06, 0.08), "ambient": Color(0.82, 0.66, 0.66), "ambient_e": 0.68, "fog": 0.010, "fog_col": Color(0.5, 0.2, 0.22),
 		"sun_col": Color(1.0, 0.72, 0.66), "sun_e": 0.95, "accent": Color(1.0, 0.28, 0.22),
-		"spawns": [
-			{"kind": "hunter", "center": Vector2(-8.4, -2.6), "radius": 2.4, "max": 1},
-			{"kind": "hunter", "center": Vector2(8.4, -2.6), "radius": 2.4, "max": 1},
-			{"kind": "wraith", "center": Vector2(-6.5, 3.6), "radius": 2.4, "max": 1},
-			{"kind": "wraith", "center": Vector2(6.5, 3.6), "radius": 2.4, "max": 1},
+		"play_rect": HUNT_RECT, "lv_min": 25, "lv_max": 40, "rec_power": 4000,
+		"spots": [
+			{"name": "제1무리 · 제단 앞뜰", "kind": "wraith", "center": Vector2(-17.0, -8.0), "count": 5, "radius": 2.4},
+			{"name": "제2무리 · 토템 회랑", "kind": "toad", "center": Vector2(0.0, -4.6), "count": 5, "radius": 2.2},
+			{"name": "제3무리 · 붉은 화로", "kind": "hunter", "center": Vector2(17.0, -8.0), "count": 5, "radius": 2.4},
+			{"name": "제4무리 · 혈월 언덕", "kind": "hunter", "center": Vector2(-15.0, 8.0), "count": 5, "radius": 2.4},
+			{"name": "제5무리 · 제단 뒤편", "kind": "wraith", "center": Vector2(15.0, 8.0), "count": 5, "radius": 2.4},
 		],
-		"chests": [Vector2(-11.4, -5.6), Vector2(11.4, 5.6), Vector2(-10.8, 5.8)],
-		"portal": Vector2(0.0, 6.2), "portal_to": "fog", "boss_pos": Vector2(0.0, -4.0),
+		"chests": [Vector2(-28.4, -14.4), Vector2(28.4, 14.4), Vector2(-27.8, 13.8)],
+		"portal": Vector2(0.0, 16.4), "portal_to": "waste", "spawn_point": Vector2(0.0, 13.4), "boss_pos": Vector2(0.0, -12.6), "boss_kind": "boss",
+	},
+	"waste": {
+		"name": "황무지 옛터", "short": "황무지", "sub": "제4 사냥터 · Lv.40~55", "gnd": "gnd_waste.jpg", "backdrop": "backdrop_waste.jpg",
+		"sky": Color(0.55, 0.38, 0.22), "ambient": Color(1.0, 0.86, 0.68), "ambient_e": 0.82, "fog": 0.006, "fog_col": Color(0.86, 0.68, 0.46),
+		"sun_col": Color(1.0, 0.82, 0.55), "sun_e": 1.15, "accent": Color(1.0, 0.72, 0.35),
+		"play_rect": HUNT_RECT, "lv_min": 40, "lv_max": 55, "rec_power": 10000,
+		"spots": [
+			{"name": "제1무리 · 무너진 성문", "kind": "waste_imp", "center": Vector2(-18.0, -8.0), "count": 5, "radius": 2.6},
+			{"name": "제2무리 · 모래 구덩이", "kind": "dune_serpent", "center": Vector2(0.0, -4.6), "count": 5, "radius": 2.4},
+			{"name": "제3무리 · 석탑 터", "kind": "ruin_golem", "center": Vector2(18.0, -8.0), "count": 5, "radius": 2.4},
+			{"name": "제4무리 · 마른 해자", "kind": "waste_imp", "center": Vector2(-15.0, 8.0), "count": 5, "radius": 2.6},
+			{"name": "제5무리 · 성벽 그늘", "kind": "dune_serpent", "center": Vector2(15.0, 8.0), "count": 5, "radius": 2.4},
+		],
+		"chests": [Vector2(-28.4, -14.4), Vector2(28.4, 14.4), Vector2(22.0, -14.8)],
+		"portal": Vector2(0.0, 16.4), "portal_to": "cave", "spawn_point": Vector2(0.0, 13.4), "boss_pos": Vector2(0.0, -12.6), "boss_kind": "boss_waste",
+	},
+	"cave": {
+		"name": "독기 동굴", "short": "동굴", "sub": "제5 사냥터 · Lv.55~72", "gnd": "gnd_cave.jpg", "backdrop": "backdrop_cave.jpg",
+		"sky": Color(0.05, 0.10, 0.08), "ambient": Color(0.55, 0.82, 0.66), "ambient_e": 0.72, "fog": 0.014, "fog_col": Color(0.18, 0.42, 0.30),
+		"sun_col": Color(0.70, 1.0, 0.82), "sun_e": 0.85, "accent": Color(0.45, 0.95, 0.55),
+		"play_rect": HUNT_RECT, "lv_min": 55, "lv_max": 72, "rec_power": 25000,
+		"spots": [
+			{"name": "제1무리 · 버섯 굴", "kind": "shroom", "center": Vector2(-18.0, -8.0), "count": 5, "radius": 2.6},
+			{"name": "제2무리 · 박쥐 지붕", "kind": "cave_bat", "center": Vector2(0.0, -4.6), "count": 5, "radius": 2.4},
+			{"name": "제3무리 · 독룡 둥지", "kind": "venom_warden", "center": Vector2(18.0, -8.0), "count": 5, "radius": 2.4},
+			{"name": "제4무리 · 지하 호수", "kind": "shroom", "center": Vector2(-15.0, 8.0), "count": 5, "radius": 2.6},
+			{"name": "제5무리 · 종유석 회랑", "kind": "cave_bat", "center": Vector2(15.0, 8.0), "count": 5, "radius": 2.4},
+		],
+		"chests": [Vector2(-28.2, -14.4), Vector2(28.4, 14.4), Vector2(-22.0, -14.8)],
+		"portal": Vector2(0.0, 16.4), "portal_to": "ruins", "spawn_point": Vector2(0.0, 13.4), "boss_pos": Vector2(0.0, -12.6), "boss_kind": "boss_cave",
+	},
+	"ruins": {
+		"name": "망령의 폐허", "short": "폐허", "sub": "제6 사냥터 · Lv.72~88", "gnd": "gnd_ruins.jpg", "backdrop": "backdrop_ruins.jpg",
+		"sky": Color(0.12, 0.10, 0.20), "ambient": Color(0.72, 0.68, 0.95), "ambient_e": 0.76, "fog": 0.012, "fog_col": Color(0.42, 0.38, 0.62),
+		"sun_col": Color(0.82, 0.80, 1.0), "sun_e": 0.95, "accent": Color(0.72, 0.58, 1.0),
+		"play_rect": HUNT_RECT, "lv_min": 72, "lv_max": 88, "rec_power": 55000,
+		"spots": [
+			{"name": "제1무리 · 무너진 궁문", "kind": "ruin_knight", "center": Vector2(-18.0, -8.0), "count": 5, "radius": 2.6},
+			{"name": "제2무리 · 비명 정원", "kind": "wail_moth", "center": Vector2(0.0, -4.6), "count": 5, "radius": 2.4},
+			{"name": "제3무리 · 망령 대궐", "kind": "wraith_lord", "center": Vector2(18.0, -8.0), "count": 5, "radius": 2.4},
+			{"name": "제4무리 · 부서진 회랑", "kind": "ruin_knight", "center": Vector2(-15.0, 8.0), "count": 5, "radius": 2.6},
+			{"name": "제5무리 · 유령 등불길", "kind": "wail_moth", "center": Vector2(15.0, 8.0), "count": 5, "radius": 2.4},
+		],
+		"chests": [Vector2(-28.4, -14.4), Vector2(28.2, 14.4), Vector2(22.0, -14.8)],
+		"portal": Vector2(0.0, 16.4), "portal_to": "pass", "spawn_point": Vector2(0.0, 13.4), "boss_pos": Vector2(0.0, -12.6), "boss_kind": "boss_ruins",
+	},
+	"pass": {
+		"name": "귀문관 고갯마루", "short": "귀문관", "sub": "제7 사냥터 · Lv.88~99+", "gnd": "gnd_pass.jpg", "backdrop": "backdrop_pass.jpg",
+		"sky": Color(0.10, 0.06, 0.14), "ambient": Color(0.86, 0.68, 0.74), "ambient_e": 0.72, "fog": 0.012, "fog_col": Color(0.46, 0.24, 0.32),
+		"sun_col": Color(1.0, 0.74, 0.74), "sun_e": 0.95, "accent": Color(0.55, 0.72, 1.0),
+		"play_rect": HUNT_RECT, "lv_min": 88, "lv_max": 99, "rec_power": 110000,
+		"spots": [
+			{"name": "제1무리 · 귀문 앞길", "kind": "gate_guard", "center": Vector2(-18.0, -8.0), "count": 5, "radius": 2.6},
+			{"name": "제2무리 · 귀화 벌판", "kind": "ghostfire", "center": Vector2(0.0, -4.6), "count": 5, "radius": 2.4},
+			{"name": "제3무리 · 귀왕의 자리", "kind": "pass_king", "center": Vector2(18.0, -8.0), "count": 5, "radius": 2.4},
+			{"name": "제4무리 · 사슬 다리", "kind": "gate_guard", "center": Vector2(-15.0, 8.0), "count": 5, "radius": 2.6},
+			{"name": "제5무리 · 바람 고개", "kind": "ghostfire", "center": Vector2(15.0, 8.0), "count": 5, "radius": 2.4},
+		],
+		"chests": [Vector2(-28.4, -14.4), Vector2(28.4, 14.4), Vector2(-22.0, -14.8)],
+		"portal": Vector2(0.0, 16.4), "portal_to": "village", "spawn_point": Vector2(0.0, 13.4), "boss_pos": Vector2(0.0, -12.6), "boss_kind": "boss_pass",
 	},
 }
 
-## 숨겨진 보물상자 보상 (구역별 3개)
+## 현재 구역의 플레이 영역 (마을/사냥터 대확장 반영)
+static func zone_rect(zone_id: String) -> Rect2:
+	if ZONES.has(zone_id) and ZONES[zone_id].has("play_rect"):
+		return ZONES[zone_id]["play_rect"]
+	return PLAY_RECT
+
+## v0.5.0 스팟 몰이사냥 — 처치 후 빠른 리젠 (3.5~4.5초)
+const SPOT_RESPAWN_MIN := 3.5
+const SPOT_RESPAWN_MAX := 4.5
+
+static func zone_spot_count(zone_id: String) -> int:
+	if ZONES.has(zone_id):
+		var zd: Dictionary = ZONES[zone_id]
+		if zd.has("spots"):
+			return (zd["spots"] as Array).size()
+		return (zd.get("spawns", []) as Array).size()
+	return 0
+
+static func zone_monster_total(zone_id: String) -> int:
+	if not ZONES.has(zone_id):
+		return 0
+	var zd: Dictionary = ZONES[zone_id]
+	var n := 0
+	if zd.has("spots"):
+		for s in zd["spots"]:
+			n += int(s["count"])
+	else:
+		for s2 in zd.get("spawns", []):
+			n += int(s2["max"])
+	return n
+
+## 현재 레벨·전투력 기준 추천 구역 (성장 로드맵 · 월드맵 [추천] 뱃지용)
+static func recommended_zone(level: int, power: float) -> String:
+	var best := "bamboo"
+	for z in ZONE_ORDER:
+		var zd: Dictionary = ZONES[z]
+		if bool(zd.get("safe", false)):
+			continue
+		var lv_min: int = int(zd.get("lv_min", 1))
+		var rec: float = float(zd.get("rec_power", 0))
+		if level >= lv_min or power >= rec:
+			best = str(z)
+	return best
+
+## 숨겨진 보물상자 보상 (구역별 3개 · 총 24개)
 const CHEST_REWARDS := {
 	"village": [
 		{"gold": 150, "skill": "whirl", "stones": 2, "yeongdan": "low", "gi": 2},
@@ -363,15 +544,85 @@ const CHEST_REWARDS := {
 		{"gold": 400, "outfit": "crimson", "break": 1, "yeongdan": "high", "gi": 6},
 		{"gold": 500, "talisman": "phoenix", "mount": "lion", "break": 2, "stones": 6, "yeongdan": "high", "gi": 7},
 	],
+	"waste": [
+		{"gold": 3200, "stones": 14, "break": 2, "yeongdan": "mid", "gi": 8},
+		{"gold": 3600, "talisman": "dokkaebi", "break": 3, "yeongdan": "mid", "gi": 9},
+		{"gold": 4200, "codex": 1, "stones": 18, "break": 3, "yeongdan": "high", "gi": 10},
+	],
+	"cave": [
+		{"gold": 6500, "stones": 24, "break": 4, "yeongdan": "high", "gi": 12},
+		{"gold": 7200, "talisman": "butterfly", "break": 5, "yeongdan": "high", "gi": 13},
+		{"gold": 8200, "codex": 1, "stones": 32, "break": 5, "yeongdan": "high", "gi": 15},
+	],
+	"ruins": [
+		{"gold": 11500, "stones": 36, "break": 6, "yeongdan": "high", "gi": 16},
+		{"gold": 12800, "outfit": "gold", "break": 7, "yeongdan": "high", "gi": 18},
+		{"gold": 14200, "talisman": "phoenix", "stones": 46, "break": 8, "yeongdan": "high", "gi": 20},
+	],
+	"pass": [
+		{"gold": 19000, "stones": 54, "break": 9, "yeongdan": "high", "gi": 22},
+		{"gold": 21500, "outfit": "shadow", "codex": 1, "break": 10, "yeongdan": "high", "gi": 24},
+		{"gold": 25000, "stones": 68, "break": 12, "yeongdan": "high", "gi": 28},
+	],
 }
 
-## 구역 올클리어(숨은 상자 3/3) 영구 보상
+## 구역 올클리어(숨은 상자 3/3) 영구 보상 (8구역)
 const ZONE_CLEAR_BONUS := {
 	"village": {"name": "마을 수호", "desc": "최대 체력 +5% · 방어력 +5%", "hp_pct": 0.05, "def_pct": 0.05},
 	"bamboo": {"name": "대숲의 가호", "desc": "공격력 +5%", "atk_pct": 0.05},
 	"fog": {"name": "안개의 통찰", "desc": "치명타 확률 +3% · 스킬 피해 +5%", "crit": 0.03, "skill_pct": 0.05},
-	"altar": {"name": "혈월 정벌", "desc": "공격력 +6% · 궁극기 피해 +10%", "atk_pct": 0.06, "ult_pct": 0.10},
+	"altar": {"name": "구름 제단 정벌", "desc": "공격력 +6% · 궁극기 피해 +10%", "atk_pct": 0.06, "ult_pct": 0.10},
+	"waste": {"name": "황무지의 유산", "desc": "공격력 +8% · 최대 체력 +5%", "atk_pct": 0.08, "hp_pct": 0.05},
+	"cave": {"name": "독기 정화", "desc": "공격력 +8% · 치명타 확률 +4%", "atk_pct": 0.08, "crit": 0.04},
+	"ruins": {"name": "망령의 안식", "desc": "공격력 +10% · 스킬 피해 +10%", "atk_pct": 0.10, "skill_pct": 0.10},
+	"pass": {"name": "귀문 봉인", "desc": "공격력 +12% · 궁극기 피해 +15% · 최대 체력 +10%", "atk_pct": 0.12, "ult_pct": 0.15, "hp_pct": 0.10},
 }
+
+# ---------------- v0.5.0 기능별 NPC 8명 (한옥 마을 대광장) ----------------
+const NPC_ORDER := ["elder", "merchant", "gold_merchant", "skill_master", "smith", "outfit_master", "guild_master", "dungeon_keeper"]
+const NPCS := {
+	"elder": {"name": "촌장 달구", "sprite": "npc_elder.png", "h": 3.0, "pos": Vector2(-8.0, -12.2), "color": Color(1.0, 0.9, 0.62),
+		"action": "roadmap", "tab": 11, "role": "이야기·가이드 · 성장 로드맵"},
+	"merchant": {"name": "잡화상 복이", "sprite": "npc_merchant.png", "h": 2.8, "pos": Vector2(8.0, -12.2), "color": Color(0.95, 0.78, 1.0),
+		"action": "shop", "tab": 4, "shop_mode": 0, "role": "물약·강화 재료 엽전 상점"},
+	"gold_merchant": {"name": "금전상 금옥", "sprite": "npc_gold.png", "h": 2.9, "pos": Vector2(21.0, -7.0), "color": Color(1.0, 0.82, 0.35),
+		"action": "shop", "tab": 4, "shop_mode": 1, "role": "금전 전용 재화·보조 상점"},
+	"skill_master": {"name": "도술사부 라심", "sprite": "npc_skill.png", "h": 3.1, "pos": Vector2(-21.0, -6.0), "color": Color(0.78, 0.65, 1.0),
+		"action": "tab", "tab": 9, "role": "도술 돌파·각성·특수 도술"},
+	"smith": {"name": "대장장이 쇠돌", "sprite": "npc_smith.png", "h": 3.2, "pos": Vector2(-24.0, 7.0), "color": Color(1.0, 0.6, 0.4),
+		"action": "tab", "tab": 6, "role": "장비 강화·개방·돌파 & 대장간 도안"},
+	"outfit_master": {"name": "외형상 청화", "sprite": "npc_outfit.png", "h": 2.9, "pos": Vector2(24.0, 7.0), "color": Color(0.55, 0.95, 0.85),
+		"action": "tab", "tab": 3, "role": "의복·탈것·외형 꾸미기"},
+	"guild_master": {"name": "문파사부 백운", "sprite": "npc_guild.png", "h": 3.1, "pos": Vector2(0.0, -15.6), "color": Color(0.72, 0.88, 1.0),
+		"action": "tab", "tab": 5, "role": "여명 문파·협력수련·분신 토벌령·문파 전장"},
+	"dungeon_keeper": {"name": "비경지기 미누", "sprite": "npc_dungeon.png", "h": 2.7, "pos": Vector2(0.0, 11.6), "color": Color(0.55, 0.9, 1.0),
+		"action": "tab", "tab": 8, "role": "비경 3종 & 수련의 탑 입장"},
+}
+
+## 금전상 금옥 — 금전 전용 보조 상점 (v0.5.0)
+const GOLD_SHOP := [
+	{"id": "g_breakstone", "name": "돌파석 3개", "desc": "개방·돌파 재료", "price": 3, "icon": "icon_breakstone.png", "kind": "break", "n": 3},
+	{"id": "g_stones", "name": "강화석 20개", "desc": "+100 강화 재료", "price": 2, "icon": "icon_stone.png", "kind": "stones", "n": 20},
+	{"id": "g_yeongdan", "name": "상급 영단 2개", "desc": "고급 장비·돌파석 확률", "price": 5, "icon": "icon_yeongdan_high.png", "kind": "yeongdan_high", "n": 2},
+	{"id": "g_shards", "name": "도술 조각 3개", "desc": "도술 돌파·각성·해금", "price": 6, "icon": "icon_shard.png", "kind": "shards", "n": 3},
+	{"id": "g_gistone", "name": "기운석 10개", "desc": "기운 발현·내면의 길", "price": 4, "icon": "icon_gi.png", "kind": "gi", "n": 10},
+	{"id": "g_tokens", "name": "무용의 증표 2개", "desc": "문파 특수 도술 재료", "price": 8, "icon": "icon_token.png", "kind": "tokens", "n": 2},
+	{"id": "g_bp_hero", "name": "영웅 제작 도안", "desc": "무작위 영웅 도안 1장", "price": 10, "icon": "icon_blueprint.png", "kind": "blueprint3", "n": 1},
+	{"id": "g_bp_leg", "name": "전설 제작 도안", "desc": "무작위 전설 도안 1장", "price": 24, "icon": "icon_blueprint.png", "kind": "blueprint4", "n": 1},
+]
+
+## v0.5.0 성장 로드맵 (Lv.1~99) 마일스톤
+const ROADMAP := [
+	{"lv": 1, "title": "1장 · 여명의 시작", "desc": "푸른 대숲 (Lv.1~12 · 전투력 200+) — 기본 도술 덱과 각성비기", "zone": "bamboo"},
+	{"lv": 12, "title": "2장 · 안개 기슭", "desc": "안개 기슭 (Lv.12~25 · 전투력 1,200+) — 정예 사냥꾼·화첩·부적 세트", "zone": "fog"},
+	{"lv": 25, "title": "3장 · 구름 제단", "desc": "구름 제단 (Lv.25~40 · 전투력 4,000+) — 필드 보스 적혈 도깨비왕", "zone": "altar"},
+	{"lv": 40, "title": "4장 · 황무지 옛터", "desc": "황무지 옛터 (Lv.40~55 · 전투력 10,000+) — 신규 요괴·모래 폭군", "zone": "waste"},
+	{"lv": 50, "title": "Lv.50 · 초월 강화 해금", "desc": "+50 개방 이후 +51~+100 초월 강화 (돌파·각성 연계) · 비경·문파 전장", "zone": "waste"},
+	{"lv": 55, "title": "5장 · 독기 동굴", "desc": "독기 동굴 (Lv.55~72 · 전투력 25,000+) — 독버섯귀·독룡 대왕", "zone": "cave"},
+	{"lv": 72, "title": "6장 · 망령의 폐허", "desc": "망령의 폐허 (Lv.72~88 · 전투력 55,000+) — 폐허 기사·망령 대공", "zone": "ruins"},
+	{"lv": 88, "title": "7장 · 귀문관 고갯마루", "desc": "귀문관 고갯마루 (Lv.88~99+ · 전투력 110,000+) — 귀문 대왕", "zone": "pass"},
+	{"lv": 99, "title": "Lv.99 · 여명의 정점", "desc": "8구역 24개 보물상자 올클리어 · +100 만강 · 도술 6돌파·각성 완성", "zone": "pass"},
+]
 
 # ---------------- 외형 / 탈것 (능력치 없는 순수 꾸미기) ----------------
 const OUTFIT_ORDER := ["default", "azure", "crimson", "gold", "shadow"]
@@ -433,14 +684,50 @@ const WEAPON_TYPES := {
 	"bow": {"name": "활", "desc": "체력 + 명중 + 긴 사거리", "atk_m": 0.95, "icon": "icon_weapon.png"},
 }
 const WEAPON_RARITY_WORD := ["무명", "벼림", "영험", "신령", "여명"]
-# ---- v0.2.0 장비 성장(실패 없는 +50 강화 → 개방 → 돌파 → 각성) ----
-const ENH_MAX := 50
+# ---- v0.2.0 장비 성장(실패 없는 강화) — v0.5.0 상한 +100 확장 (+50 이후 초월 강화 · 돌파/각성 연계) ----
+const ENH_MAX := 100
+const ENH_OPEN_REQ := 50
 const BREAK_MAX := 3
 const AWAKEN_MAX := 2
 const ENH_PCT_PER := 0.015
+const ENH_HIGH_PCT_PER := 0.02
 const OPEN_BONUS := 0.10
 const BREAK_PCT_PER := 0.08
 const AWAKEN_PCT_PER := 0.20
+
+## v0.5.0 — +51~+100 초월 강화 구간별 개방·돌파·각성 요구치 (단계별 잠금)
+## 반환: {"need": 설명, "ok": 통과 여부}
+static func enh_gate(it, next_lv: int) -> Dictionary:
+	if next_lv <= ENH_OPEN_REQ:
+		return {"ok": true, "need": ""}
+	GameData.normalize_gear(it)
+	if int(it.get("opened", 0)) != 1:
+		return {"ok": false, "need": "개방"}
+	var brk: int = int(it.get("break_lv", 0))
+	var awk: int = int(it.get("awaken", 0))
+	if next_lv >= 60 and brk < 1:
+		return {"ok": false, "need": "돌파 1단계"}
+	if next_lv >= 70 and brk < 2:
+		return {"ok": false, "need": "돌파 2단계"}
+	if next_lv >= 80 and brk < 3:
+		return {"ok": false, "need": "돌파 3단계"}
+	if next_lv >= 90 and awk < 1:
+		return {"ok": false, "need": "각성 1단계"}
+	if next_lv >= 100 and awk < 2:
+		return {"ok": false, "need": "각성 2단계"}
+	return {"ok": true, "need": ""}
+
+## 강화 배율: +1~+50 1.5%/pt + +51~+100 2.0%/pt
+static func enh_mult(enh: int) -> float:
+	var lv: int = clampi(enh, 0, ENH_MAX)
+	var m: float = 1.0 + ENH_PCT_PER * float(mini(lv, ENH_OPEN_REQ))
+	if lv > ENH_OPEN_REQ:
+		m += ENH_HIGH_PCT_PER * float(lv - ENH_OPEN_REQ)
+	return m
+
+## v0.5.0 — Lv.15 이후 장비 아이템 레벨 성장 가속 계수 (Lv.40~99 구간 수치 급증)
+static func ilvl_growth(ilvl: int) -> float:
+	return 1.0 + maxf(0.0, float(ilvl) - 15.0) * 0.075
 
 # ---------------- 영단(요괴 구슬) 개봉 ----------------
 const YEONGDAN_ORDER := ["low", "mid", "high"]
@@ -760,7 +1047,7 @@ const TOWER_MILESTONES := [
 const OFFLINE_MAX_SEC := 28800.0
 const OFFLINE_MIN_SEC := 60.0
 const OFFLINE_EFF := 0.6
-const OFFLINE_KPM := {"village": 10.0, "bamboo": 16.0, "fog": 16.0, "altar": 12.0}
+const OFFLINE_KPM := {"village": 10.0, "bamboo": 16.0, "fog": 16.0, "altar": 12.0, "waste": 14.0, "cave": 14.0, "ruins": 13.0, "pass": 12.0}
 
 # ---- 금전 거래소 (시뮬레이션 매물) ----
 const MARKET_SIZE := 6
@@ -827,6 +1114,7 @@ static func make_gear(slot: String, rarity: int, ilvl: int, weapon_type: String 
 		"atk": 0, "def": 0, "hp": 0, "crit": 0.0, "acc": 0.0, "rng": 0.0, "eva": 0.0, "regen": 0.0,
 		"enh": 0, "opened": 0, "break_lv": 0, "awaken": 0, "inv_gold": 0, "inv_stone": 0, "inv_break": 0,
 		"bound": 1 if bound else 0}
+	var gf: float = ilvl_growth(ilvl)
 	match slot:
 		"weapon":
 			if weapon_type == "" or not WEAPON_TYPES.has(weapon_type):
@@ -834,37 +1122,37 @@ static func make_gear(slot: String, rarity: int, ilvl: int, weapon_type: String 
 				weapon_type = str(wk[randi() % wk.size()])
 			it["weapon_type"] = weapon_type
 			it["name"] = "%s %s" % [WEAPON_RARITY_WORD[rarity], WEAPON_TYPES[weapon_type]["name"]]
-			it["atk"] = int(round(([6.0, 12.0, 20.0, 32.0, 48.0][rarity] + ilvl * [1.3, 1.9, 2.6, 3.4, 4.4][rarity]) * rv * float(WEAPON_TYPES[weapon_type]["atk_m"])))
+			it["atk"] = int(round(([6.0, 12.0, 20.0, 32.0, 48.0][rarity] + ilvl * gf * [1.3, 1.9, 2.6, 3.4, 4.4][rarity]) * rv * float(WEAPON_TYPES[weapon_type]["atk_m"])))
 			match weapon_type:
 				"sword":
-					it["def"] = int(round(([3.0, 5.0, 8.0, 12.0, 16.0][rarity] + ilvl * [0.5, 0.8, 1.1, 1.5, 1.9][rarity]) * rv))
+					it["def"] = int(round(([3.0, 5.0, 8.0, 12.0, 16.0][rarity] + ilvl * gf * [0.5, 0.8, 1.1, 1.5, 1.9][rarity]) * rv))
 					it["crit"] = [0.02, 0.035, 0.05, 0.07, 0.095][rarity] + ilvl * 0.0012
 				"staff":
-					it["hp"] = int(round(([36.0, 70.0, 115.0, 175.0, 255.0][rarity] + ilvl * [6.0, 10.0, 14.0, 19.0, 25.0][rarity]) * rv))
+					it["hp"] = int(round(([36.0, 70.0, 115.0, 175.0, 255.0][rarity] + ilvl * gf * [6.0, 10.0, 14.0, 19.0, 25.0][rarity]) * rv))
 					it["crit"] = [0.015, 0.028, 0.042, 0.06, 0.08][rarity] + ilvl * 0.001
 					it["rng"] = 0.9 + rarity * 0.35
 				"fan":
-					it["def"] = int(round(([3.0, 5.0, 8.0, 12.0, 16.0][rarity] + ilvl * [0.5, 0.8, 1.1, 1.5, 1.9][rarity]) * rv))
-					it["acc"] = [6.0, 10.0, 14.0, 18.0, 24.0][rarity] + ilvl * [0.6, 0.9, 1.2, 1.6, 2.0][rarity]
+					it["def"] = int(round(([3.0, 5.0, 8.0, 12.0, 16.0][rarity] + ilvl * gf * [0.5, 0.8, 1.1, 1.5, 1.9][rarity]) * rv))
+					it["acc"] = [6.0, 10.0, 14.0, 18.0, 24.0][rarity] + ilvl * gf * [0.6, 0.9, 1.2, 1.6, 2.0][rarity]
 				"bow":
-					it["hp"] = int(round(([24.0, 46.0, 76.0, 116.0, 170.0][rarity] + ilvl * [4.0, 7.0, 10.0, 13.0, 17.0][rarity]) * rv))
-					it["acc"] = [8.0, 12.0, 16.0, 20.0, 26.0][rarity] + ilvl * [0.8, 1.1, 1.4, 1.8, 2.2][rarity]
+					it["hp"] = int(round(([24.0, 46.0, 76.0, 116.0, 170.0][rarity] + ilvl * gf * [4.0, 7.0, 10.0, 13.0, 17.0][rarity]) * rv))
+					it["acc"] = [8.0, 12.0, 16.0, 20.0, 26.0][rarity] + ilvl * gf * [0.8, 1.1, 1.4, 1.8, 2.2][rarity]
 					it["rng"] = 1.1 + rarity * 0.4
 		"armor":
-			it["def"] = int(round(([5.0, 9.0, 14.0, 21.0, 30.0][rarity] + ilvl * [0.9, 1.3, 1.9, 2.6, 3.4][rarity]) * rv))
-			it["hp"] = int(round(([26.0, 48.0, 80.0, 130.0, 195.0][rarity] + ilvl * [5.0, 8.0, 13.0, 19.0, 25.0][rarity]) * rv))
+			it["def"] = int(round(([5.0, 9.0, 14.0, 21.0, 30.0][rarity] + ilvl * gf * [0.9, 1.3, 1.9, 2.6, 3.4][rarity]) * rv))
+			it["hp"] = int(round(([26.0, 48.0, 80.0, 130.0, 195.0][rarity] + ilvl * gf * [5.0, 8.0, 13.0, 19.0, 25.0][rarity]) * rv))
 		"helm":
-			it["def"] = int(round(([2.0, 3.5, 5.5, 8.0, 11.5][rarity] + ilvl * [0.3, 0.5, 0.7, 1.0, 1.35][rarity]) * rv))
+			it["def"] = int(round(([2.0, 3.5, 5.5, 8.0, 11.5][rarity] + ilvl * gf * [0.3, 0.5, 0.7, 1.0, 1.35][rarity]) * rv))
 			it["crit"] = [0.02, 0.035, 0.05, 0.07, 0.09][rarity] + ilvl * 0.0012
 		"gloves":
-			it["def"] = int(round(([1.5, 2.5, 4.0, 6.0, 8.5][rarity] + ilvl * [0.2, 0.35, 0.5, 0.7, 0.95][rarity]) * rv))
-			it["acc"] = [6.0, 10.0, 14.0, 18.0, 24.0][rarity] + ilvl * [0.6, 0.9, 1.2, 1.6, 2.0][rarity]
+			it["def"] = int(round(([1.5, 2.5, 4.0, 6.0, 8.5][rarity] + ilvl * gf * [0.2, 0.35, 0.5, 0.7, 0.95][rarity]) * rv))
+			it["acc"] = [6.0, 10.0, 14.0, 18.0, 24.0][rarity] + ilvl * gf * [0.6, 0.9, 1.2, 1.6, 2.0][rarity]
 		"bracelet":
-			it["hp"] = int(round(([14.0, 26.0, 42.0, 68.0, 102.0][rarity] + ilvl * [2.0, 3.5, 5.0, 7.0, 9.5][rarity]) * rv))
-			it["eva"] = [5.0, 8.0, 11.0, 15.0, 19.0][rarity] + ilvl * [0.5, 0.7, 0.9, 1.2, 1.5][rarity]
+			it["hp"] = int(round(([14.0, 26.0, 42.0, 68.0, 102.0][rarity] + ilvl * gf * [2.0, 3.5, 5.0, 7.0, 9.5][rarity]) * rv))
+			it["eva"] = [5.0, 8.0, 11.0, 15.0, 19.0][rarity] + ilvl * gf * [0.5, 0.7, 0.9, 1.2, 1.5][rarity]
 		"belt":
-			it["def"] = int(round(([2.0, 3.5, 5.5, 8.0, 11.5][rarity] + ilvl * [0.3, 0.5, 0.7, 1.0, 1.35][rarity]) * rv))
-			it["regen"] = [2.0, 4.0, 6.0, 9.0, 13.0][rarity] + ilvl * [0.4, 0.6, 0.8, 1.1, 1.4][rarity]
+			it["def"] = int(round(([2.0, 3.5, 5.5, 8.0, 11.5][rarity] + ilvl * gf * [0.3, 0.5, 0.7, 1.0, 1.35][rarity]) * rv))
+			it["regen"] = [2.0, 4.0, 6.0, 9.0, 13.0][rarity] + ilvl * gf * [0.4, 0.6, 0.8, 1.1, 1.4][rarity]
 	it["price"] = int(round([18.0, 48.0, 120.0, 280.0, 620.0][rarity] * (1.0 + ilvl * 0.18)))
 	return it
 
@@ -886,7 +1174,7 @@ static func normalize_gear(it) -> Dictionary:
 static func gear_mult(it) -> float:
 	if not (it is Dictionary) or it.is_empty():
 		return 1.0
-	var m := 1.0 + ENH_PCT_PER * float(clampi(int(it.get("enh", 0)), 0, ENH_MAX))
+	var m: float = enh_mult(int(it.get("enh", 0)))
 	if int(it.get("opened", 0)) == 1:
 		m *= 1.0 + OPEN_BONUS
 	m *= 1.0 + BREAK_PCT_PER * float(clampi(int(it.get("break_lv", 0)), 0, BREAK_MAX))
@@ -916,7 +1204,10 @@ static func gear_power(it) -> float:
 
 # ---- v0.2.0 장비 성장 비용 / 환급 ----
 static func enh_cost(lvl: int) -> Dictionary:
-	return {"gold": int(20 + lvl * 10 + lvl * lvl * 0.3), "stone": 1 + int(lvl / 10)}
+	if lvl < ENH_OPEN_REQ:
+		return {"gold": int(20 + lvl * 10 + lvl * lvl * 0.3), "stone": 1 + int(lvl / 10)}
+	# +51~+100 초월 강화 구간: 장비 레벨이 높을수록 강화석이 늘어난다
+	return {"gold": int(20 + lvl * 10 + lvl * lvl * 0.3), "stone": 5 + int((lvl - ENH_OPEN_REQ) / 5)}
 
 static func open_cost() -> Dictionary:
 	return {"gold": 1500, "break": 3}
@@ -985,12 +1276,13 @@ static func make_talisman(set_id: String, rarity: int, ilvl: int) -> Dictionary:
 	rarity = clampi(rarity, 0, 3)
 	ilvl = maxi(ilvl, 1)
 	var rv := 0.9 + randf() * 0.2
+	var gf: float = 1.0 + maxf(0.0, float(ilvl) - 15.0) * 0.05
 	var sd: Dictionary = TAL_SETS[set_id]
 	var it := {"kind": "talisman", "set": set_id, "rarity": rarity, "ilvl": ilvl,
 		"name": "[%s] %s" % [RARITY_NAMES[rarity], sd["names"][rarity]],
-		"atk": int(round(([2.0, 4.0, 7.0, 11.0][rarity] + ilvl * [0.3, 0.5, 0.8, 1.2][rarity]) * rv)),
-		"hp": int(round(([12.0, 24.0, 42.0, 68.0][rarity] + ilvl * [2.0, 4.0, 6.0, 9.0][rarity]) * rv)),
-		"def": int(round(([1.0, 2.0, 4.0, 6.0][rarity] + ilvl * [0.15, 0.3, 0.5, 0.8][rarity]) * rv)),
+		"atk": int(round(([2.0, 4.0, 7.0, 11.0][rarity] + ilvl * gf * [0.3, 0.5, 0.8, 1.2][rarity]) * rv)),
+		"hp": int(round(([12.0, 24.0, 42.0, 68.0][rarity] + ilvl * gf * [2.0, 4.0, 6.0, 9.0][rarity]) * rv)),
+		"def": int(round(([1.0, 2.0, 4.0, 6.0][rarity] + ilvl * gf * [0.15, 0.3, 0.5, 0.8][rarity]) * rv)),
 		"crit": [0.0, 0.01, 0.02, 0.03][rarity]}
 	it["price"] = int(round([22.0, 55.0, 130.0, 300.0][rarity] * (1.0 + ilvl * 0.16)))
 	return it

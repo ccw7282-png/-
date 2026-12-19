@@ -54,6 +54,11 @@ var offline_reward: Dictionary = {}
 var am_btn_rects: Array = []
 var am_close_rect := Rect2()
 var am_panel_rect := Rect2()
+# ---- v0.5.0 월드맵(구역 선택) 모달 · 드랍 미니 로그 ----
+var wm_btn_rects: Array = []
+var wm_close_rect := Rect2()
+var wm_panel_rect := Rect2()
+var toast_draw_rects: Array = []
 var _skill_tex: Array = []
 var _ult_tex: Texture2D = null
 var _ult_fam_cached := ""
@@ -217,7 +222,8 @@ func _set_auto(on: bool, silent: bool = false) -> void:
 
 func toast(text: String, color: Color = Ui.TEXT) -> void:
 	toasts.append({"text": text, "color": color, "t": 3.6, "max": 3.6})
-	if toasts.size() > 5:
+	# v0.5.0 — 컴팩트 미니 로그(최대 4줄)
+	if toasts.size() > 4:
 		toasts.pop_front()
 
 func flash_screen(color: Color, dur: float = 0.25) -> void:
@@ -279,10 +285,16 @@ func _test_rect() -> Rect2:
 	return Rect2(size.x - 16.0 - 132.0 - 8.0 - 104.0 - 8.0 - 72.0 - 8.0 - 72.0, 12.0, 72.0, 52.0)
 
 func _zone_rects() -> Array:
-	var out: Array = []
-	for i in GameData.ZONE_ORDER.size():
-		out.append(Rect2(size.x - 16.0 - (4 - i) * 108.0 + 0.0, 72.0, 102.0, 42.0))
-	return out
+	# v0.5.0 — 8개 구역은 [월드맵] 버튼 하나로 묶어 깔끔하게 선택
+	return [_worldmap_rect()]
+
+## v0.5.0 월드맵 / 구역 선택 버튼
+func _worldmap_rect() -> Rect2:
+	return Rect2(832.0, 72.0, 432.0, 42.0)
+
+## v0.5.0 드랍 미니 로그 영역 — 퀘스트 패널 아래 좌측 (화면 중앙 반경 350px 밖 · 272px 폭)
+func _toast_log_rect() -> Rect2:
+	return Rect2(14.0, 380.0, 272.0, 92.0)
 
 func _rot_left_rect() -> Rect2:
 	return Rect2(size.x - 60.0, 286.0, 48.0, 56.0)
@@ -417,16 +429,11 @@ func _press(pos: Vector2, id: int) -> void:
 	if _auto_rect().has_point(pos):
 		_set_auto(not world.auto_hunt)
 		return
-	for i in GameData.ZONE_ORDER.size():
-		if _zone_rects()[i].has_point(pos):
-			var zid: String = GameData.ZONE_ORDER[i]
-			_reset_joy()
-			if world.in_dungeon():
-				toast("비경에서는 구역 이동을 할 수 없습니다 — [나가기]로 필드 귀환")
-				return
-			if zid != world.zone_id:
-				world.travel_to_zone(zid)
-			return
+	if _worldmap_rect().has_point(pos):
+		Sfx.play("click", -3.0)
+		_reset_joy()
+		_open_worldmap_modal()
+		return
 	if _rot_left_rect().has_point(pos):
 		world.rotate_camera(-1)
 		return
@@ -555,6 +562,8 @@ func _draw() -> void:
 			_draw_offline_modal()
 		elif modal_kind == "arena":
 			_draw_arena_modal()
+		elif modal_kind == "worldmap":
+			_draw_worldmap_modal()
 		else:
 			_draw_test_modal()
 
@@ -595,7 +604,7 @@ func _draw_status(p: Player) -> void:
 	Ui.ltext(self, Vector2(48, 131), "엽전 %s" % Ui.fmt(p.gold), 17, Ui.GOLD, Ui.sans(), 3)
 	Ui.ltext(self, Vector2(154, 132), "금전 %d" % p.gold_coin, 16, Color(1.0, 0.8, 0.35), Ui.sans(), 3)
 	Ui.rtext(self, Vector2(382, 132), "강화 %d · 돌파 %d" % [p.stones, p.break_stones], 13, Color(0.9, 0.82, 0.68), Ui.sans(), 3)
-	Ui.ltext(self, Vector2(16, 158), "도감 +%d%%  ·  처치 %s  ·  화첩 %d/18  ·  회피 %d회" % [GameData.codex_total_shards(p.codex) * 2, Ui.fmt(p.kills), GameData.codex_total_shards(p.codex), p.evade_count], 12, Color(0.85, 0.8, 0.68), Ui.sans(), 3)
+	Ui.ltext(self, Vector2(16, 158), "도감 +%d%%  ·  처치 %s  ·  화첩 %d/%d  ·  회피 %d회" % [GameData.codex_total_shards(p.codex) * 2, Ui.fmt(p.kills), GameData.codex_total_shards(p.codex), GameData.codex_max_total(), p.evade_count], 12, Color(0.85, 0.8, 0.68), Ui.sans(), 3)
 
 func _draw_quest_panel() -> void:
 	var q: Dictionary = world.quest_def()
@@ -674,7 +683,7 @@ func _draw_boss_bar() -> void:
 		return
 	var w := 520.0
 	var x := size.x * 0.5 - w * 0.5
-	Ui.ctext(self, Rect2(x, 118, w, 26), "적혈 도깨비왕   Lv.%d%s" % [b.level, "   [혈월 폭주]" if b.enraged else ""], 22, Color(1.0, 0.72, 0.55), Ui.serif(), 4)
+	Ui.ctext(self, Rect2(x, 118, w, 26), "%s   Lv.%d%s" % [str(b.mname), b.level, "   [혈월 폭주]" if b.enraged else ""], 22, Color(1.0, 0.72, 0.55), Ui.serif(), 4)
 	var bar_r := Rect2(x, 146, w, 24)
 	Ui.panel(self, Rect2(x - 8, 144, w + 16, 28), Color(0.05, 0.02, 0.02, 0.9), Color(0.75, 0.2, 0.16), 8, 2, 3)
 	Ui.bar(self, bar_r, b.hp_ratio(), Color(0.88, 0.16, 0.13), Color(0.06, 0.02, 0.02, 0.9), 5)
@@ -762,26 +771,18 @@ func _draw_top_buttons(p: Player) -> void:
 		Ui.ctext(self, Rect2(yr.end.x - 19.0, yr.position.y - 2.0, 20.0, 20.0), str(mini(yd_total, 99)), 11, Color(1, 0.96, 1.0), Ui.sans(), 0)
 		if pulse > 0.8:
 			draw_arc(Vector2(yr.end.x - 9.0, yr.position.y + 9.0), 12.0, 0.0, TAU, 18, Color(0.75, 0.55, 1.0, 0.7), 2.0, true)
-	# 지역 이동 버튼 + 숨은 보물상자 달성도(예: 2/3)
-	var zrs: Array = _zone_rects()
-	var short_names: Array = ["마을", "대숲", "안개", "제단"]
-	for i in GameData.ZONE_ORDER.size():
-		var zid: String = GameData.ZONE_ORDER[i]
-		var zr: Rect2 = zrs[i]
-		var cur: bool = zid == world.zone_id
-		var opened_n := 0
-		for v in world.chests_state.get(zid, [0, 0, 0]):
-			if int(v) == 1:
-				opened_n += 1
-		var cleared: bool = int(p.zone_clear.get(zid, 0)) == 1
-		var bg2: Color = Color(0.34, 0.22, 0.08, 0.95) if cur else Color(0.11, 0.09, 0.075, 0.9)
-		if cleared and not cur:
-			bg2 = Color(0.12, 0.22, 0.13, 0.92)
-		var bd: Color = Ui.GOLD if cur else (Color(0.5, 0.9, 0.58) if cleared else Color(0.45, 0.37, 0.24))
-		Ui.panel(self, zr, bg2, bd, 9, 2 if cur else 1, 2)
-		Ui.ctext(self, zr, "%s %d/3" % [short_names[i], opened_n], 14, Ui.GOLD if cur else (Color(0.66, 0.95, 0.72) if cleared else Ui.TEXT), Ui.sans(), 2)
-		if cleared:
-			draw_circle(Vector2(zr.end.x - 8.0, zr.position.y + 8.0), 4.5, Color(0.55, 0.95, 0.62))
+	# v0.5.0 월드맵 버튼 — 8개 구역 선택 모달 (현재 구역·상자 달성도 표시)
+	var wmr := _worldmap_rect()
+	var zd_now: Dictionary = GameData.ZONES.get(world.zone_id, GameData.ZONES["village"])
+	var opened_now := 0
+	for v in world.chests_state.get(world.zone_id, [0, 0, 0]):
+		if int(v) == 1:
+			opened_now += 1
+	Ui.panel(self, wmr, Color(0.13, 0.11, 0.07, 0.94), Color(0.82, 0.68, 0.36), 9, 2, 2)
+	draw_circle(Vector2(wmr.position.x + 20.0, wmr.position.y + 21.0), 6.0, Color(0.55, 0.85, 1.0))
+	Ui.ltext(self, Vector2(wmr.position.x + 34.0, wmr.position.y + 3.0), "월드맵", 15, Color(0.85, 0.93, 1.0), Ui.serif(), 2)
+	Ui.ltext(self, Vector2(wmr.position.x + 34.0, wmr.position.y + 21.0), "◆ %s  ·  상자 %d/3  ·  8개 구역" % [str(zd_now["name"]), opened_now], 11, Color(0.95, 0.85, 0.62), Ui.sans(), 1)
+	Ui.rtext(self, Vector2(wmr.end.x - 10.0, wmr.position.y + 10.0), "구역 선택 ▶", 12, Ui.GOLD, Ui.sans(), 1)
 	# 시점 회전
 	var rl := _rot_left_rect()
 	var rr := _rot_right_rect()
@@ -1066,7 +1067,110 @@ func _modal_press(pos: Vector2) -> void:
 		"dungeon": _dungeon_modal_press(pos)
 		"offline": _offline_modal_press(pos)
 		"arena": _arena_modal_press(pos)
+		"worldmap": _worldmap_modal_press(pos)
 		_: _test_modal_press(pos)
+
+# ---------------- v0.5.0 월드맵(8개 구역 선택 · 1클릭 축지술) 모달 ----------------
+
+func _open_worldmap_modal() -> void:
+	modal_open = true
+	modal_kind = "worldmap"
+	_reset_joy()
+
+func _worldmap_modal_press(pos: Vector2) -> void:
+	if wm_close_rect.has_point(pos) or not wm_panel_rect.has_point(pos):
+		modal_open = false
+		Sfx.play("click", -4.0)
+		return
+	for b in wm_btn_rects:
+		if (b["rect"] as Rect2).has_point(pos):
+			var zid: String = str(b["id"])
+			modal_open = false
+			if world.in_dungeon():
+				toast("비경에서는 구역 이동을 할 수 없습니다 — [나가기]로 필드 귀환")
+				return
+			if zid != world.zone_id:
+				world.travel_to_zone(zid)
+				Sfx.play("portal", -3.0)
+			else:
+				Sfx.play("click", -4.0)
+			return
+
+func _draw_worldmap_modal() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.015, 0.02, 0.78))
+	var p: Player = world.player
+	var w := 1120.0
+	var h := 640.0
+	var r := Rect2(size.x * 0.5 - w * 0.5, size.y * 0.5 - h * 0.5, w, h)
+	wm_panel_rect = r
+	var x := r.position.x
+	var y := r.position.y
+	Ui.panel(self, r, Color(0.06, 0.055, 0.065, 0.985), Ui.GOLD, 16, 2, 8)
+	Ui.ltext(self, Vector2(x + 24, y + 12), "월드맵 — 구역 선택 (축지술)", 28, Ui.GOLD, Ui.serif(), 3)
+	Ui.ltext(self, Vector2(x + 24, y + 48), "권장 레벨·전투력을 확인하고 1클릭으로 이동하세요  ·  현재 Lv.%d · 전투력 %s  ·  보물상자 %d/24" % [p.level, Ui.fmt(int(p.power())), _wm_chest_total()], 13, Ui.TEXT_DIM)
+	var rec_z: String = GameData.recommended_zone(p.level, p.power())
+	var cw := (w - 40.0 - 14.0) * 0.5
+	var ch := 114.0
+	wm_btn_rects.clear()
+	for i in GameData.ZONE_ORDER.size():
+		var zid2: String = str(GameData.ZONE_ORDER[i])
+		var zd: Dictionary = GameData.ZONES[zid2]
+		var col_i: int = i % 2
+		var row: int = int(i / 2.0)
+		var cr := Rect2(x + 20.0 + col_i * (cw + 14.0), y + 84.0 + row * (ch + 8.0), cw, ch)
+		var cur: bool = zid2 == world.zone_id
+		var is_rec: bool = zid2 == rec_z
+		var safe: bool = bool(zd.get("safe", false))
+		var rec: float = float(zd.get("rec_power", 0.0))
+		var can_go: bool = safe or (p.level >= int(zd.get("lv_min", 1)) - 2 and p.power() >= rec)
+		var acc: Color = zd.get("accent", Ui.GOLD)
+		var bg := Color(0.13, 0.11, 0.075, 0.96) if cur else (Color(0.085, 0.105, 0.085, 0.95) if is_rec else Color(0.09, 0.08, 0.075, 0.94))
+		var bd: Color = Ui.GOLD if cur else (Color(0.5, 0.95, 0.62) if is_rec else Color(acc.r, acc.g, acc.b, 0.55))
+		Ui.panel(self, cr, bg, bd, 12, 3 if cur else 2, 0)
+		# 순서 배지
+		draw_circle(Vector2(cr.position.x + 32.0, cr.position.y + 34.0), 19.0, Color(acc.r * 0.3, acc.g * 0.3, acc.b * 0.3, 0.95))
+		draw_arc(Vector2(cr.position.x + 32.0, cr.position.y + 34.0), 19.0, 0.0, TAU, 24, acc, 2.5, true)
+		Ui.ctext(self, Rect2(cr.position.x + 12.0, cr.position.y + 20.0, 40.0, 28.0), str(i + 1), 20, acc.lightened(0.25), Ui.serif(), 0)
+		Ui.ltext(self, Vector2(cr.position.x + 62.0, cr.position.y + 8.0), str(zd["name"]), 22, acc.lightened(0.2), Ui.serif(), 2)
+		Ui.ltext(self, Vector2(cr.position.x + 62.0, cr.position.y + 38.0), str(zd["sub"]), 12, Ui.TEXT)
+		var lv_min: int = int(zd.get("lv_min", 1))
+		var lv_max: int = int(zd.get("lv_max", 99))
+		var lv_txt: String = "Lv.%d~%d" % [lv_min, lv_max] if not safe else "안전지대"
+		var power_txt: String = "권장 전투력 %s" % Ui.fmt(int(rec)) if not safe else "NPC 8명 · 상점·대장간·문파"
+		Ui.ltext(self, Vector2(cr.position.x + 62.0, cr.position.y + 58.0), "%s  ·  %s" % [lv_txt, power_txt], 13, Ui.GOLD if can_go or safe else Color(0.9, 0.6, 0.5), Ui.sans(), 1)
+		var opened_n := 0
+		for v in world.chests_state.get(zid2, [0, 0, 0]):
+			if int(v) == 1:
+				opened_n += 1
+		var cleared: bool = int(p.zone_clear.get(zid2, 0)) == 1
+		Ui.ltext(self, Vector2(cr.position.x + 62.0, cr.position.y + 80.0), "숨은 보물상자 %d/3%s" % [opened_n, "  ·  올클리어 완료" if cleared else ""], 12, Color(0.66, 0.95, 0.72) if cleared else Ui.TEXT_DIM, Ui.sans(), 1)
+		# 뱃지
+		if is_rec:
+			var br := Rect2(cr.end.x - 196.0, cr.position.y + 8.0, 86.0, 22.0)
+			Ui.panel(self, br, Color(0.16, 0.4, 0.2, 0.95), Color(0.55, 1.0, 0.65), 7, 2, 0)
+			Ui.ctext(self, br, "추천", 13, Color(0.82, 1.0, 0.86), Ui.serif(), 1)
+		elif cur:
+			var brc := Rect2(cr.end.x - 196.0, cr.position.y + 8.0, 86.0, 22.0)
+			Ui.panel(self, brc, Color(0.34, 0.24, 0.08, 0.95), Ui.GOLD, 7, 2, 0)
+			Ui.ctext(self, brc, "현재 위치", 12, Ui.GOLD, Ui.sans(), 1)
+		# 이동 버튼
+		var btn := Rect2(cr.end.x - 120.0, cr.end.y - 42.0, 108.0, 34.0)
+		var disabled: bool = world.in_dungeon() or cur
+		Ui.button(self, btn, "현재 위치" if cur else "축지술 이동", {"size": 13, "primary": not disabled, "disabled": disabled})
+		wm_btn_rects.append({"rect": btn, "id": zid2})
+		if cur:
+			# 카드 전체 클릭으로 닫기 가능하도록 현재 구역도 버튼화
+			wm_btn_rects.append({"rect": cr, "id": zid2})
+	wm_close_rect = Rect2(x + w - 150.0, y + h - 52.0, 126.0, 40.0)
+	Ui.button(self, wm_close_rect, "닫기", {"size": 16})
+
+func _wm_chest_total() -> int:
+	var n := 0
+	for z in GameData.ZONE_ORDER:
+		for v in world.chests_state.get(z, [0, 0, 0]):
+			if int(v) == 1:
+				n += 1
+	return n
 
 # ---------------- 비경 선택 모달 ----------------
 
@@ -1371,6 +1475,7 @@ func _draw_test_modal() -> void:
 		["gold", "엽전 +10,000 지급"],
 		["coin", "금전 +100 지급"],
 		["level", "즉시 레벨업 (+5 Lv)"],
+		["levelmax", "Lv.99 즉시 달성"],
 		["skills", "전체 도술 20종 해금"],
 		["cosmetics", "전체 외형·탈것 해금"],
 		["talismans", "고등급 부적 5장 지급"],
@@ -1407,23 +1512,31 @@ func _draw_test_modal() -> void:
 		var tlen: int = str(defs[i][1]).length()
 		Ui.button(self, br, str(defs[i][1]), {"size": 15 if tlen <= 7 else (14 if tlen <= 9 else 13), "primary": action == "boss"})
 		test_btn_rects.append({"rect": br, "action": action})
-	Ui.ltext(self, Vector2(x + 28.0, by + 6.0 * (bh + 9.0) + 12.0), "비경 입장은 HUD [비경] · 문파 전장은 HUD [전장] · 절전은 HUD [절전] 버튼에서 체험하세요", 12, Ui.TEXT_DIM)
+	Ui.ltext(self, Vector2(x + 28.0, by + 7.0 * (bh + 9.0) + 12.0), "비경 입장은 HUD [비경] · 문파 전장은 HUD [전장] · 절전은 HUD [절전] · 구역 이동은 HUD [월드맵]", 12, Ui.TEXT_DIM)
 
 func _draw_toasts() -> void:
-	var y := 182.0 if world.boss_alive else 168.0
-	for i in toasts.size():
-		var t: Dictionary = toasts[i]
-		var life: float = t["t"]
-		var max_t: float = t["max"]
+	# v0.5.0 — 드랍/알림 토스트는 퀘스트 패널 아래 좌측 컴팩트 미니 로그(최대 4줄·반투명·13px)로 이동.
+	# 화면 중앙(캐릭터·전투) 반경 350px 안을 절대 가리지 않는다.
+	toast_draw_rects.clear()
+	if toasts.is_empty():
+		return
+	var base := _toast_log_rect()
+	var shown: int = mini(toasts.size(), 4)
+	var line_h := 22.0
+	var box_h: float = float(shown) * line_h + 8.0
+	var box := Rect2(base.position.x, base.position.y, base.size.x, box_h)
+	draw_style_box(Ui.sb(Color(0.04, 0.03, 0.025, 0.56), Color(0.9, 0.75, 0.4, 0.28), 10, 1), box)
+	draw_circle(Vector2(box.position.x + 10.0, box.position.y + 11.0), 3.5, Color(0.95, 0.78, 0.4, 0.8))
+	var f: Font = Ui.sans()
+	for i in shown:
+		var t: Dictionary = toasts[toasts.size() - shown + i]
+		var life: float = float(t["t"])
+		var max_t: float = float(t["max"])
 		var a: float = clampf(life / 0.5, 0.0, 1.0) * clampf((max_t - life) / 0.15, 0.0, 1.0)
-		var text: String = t["text"]
-		var f: Font = Ui.sans()
-		var w: float = minf(f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 44.0, 900.0)
-		var rect := Rect2(size.x * 0.5 - w * 0.5, y, w, 32)
-		draw_style_box(Ui.sb(Color(0.04, 0.03, 0.025, 0.78 * a), Color(0.9, 0.75, 0.4, 0.45 * a), 16, 1), rect)
 		var col: Color = t["color"]
-		_clip(Vector2(rect.position.x + 22.0, rect.position.y + 4.0), text, w - 44.0, 18, Color(col.r, col.g, col.b, a), true)
-		y += 36.0
+		var lr := Rect2(box.position.x + 18.0, box.position.y + 4.0 + i * line_h, box.size.x - 26.0, line_h - 2.0)
+		toast_draw_rects.append(lr)
+		_clip(Vector2(lr.position.x, lr.position.y + 2.0), str(t["text"]), lr.size.x, 13, Color(col.r, col.g, col.b, a))
 
 func _draw_hints(p: Player) -> void:
 	if world.auto_hunt and not p.dead:

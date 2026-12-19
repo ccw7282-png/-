@@ -27,7 +27,7 @@ var potion_cd := 0.0
 
 var presets := {"A": ["fireball", "fireburst", "fireblade", "rush", "heal", ""], "B": ["fireblade", "rush", "thunder", "fireball", "heal", ""]}
 var active_preset := "A"
-var zone_clear := {"village": 0, "bamboo": 0, "fog": 0, "altar": 0}
+var zone_clear := {"village": 0, "bamboo": 0, "fog": 0, "altar": 0, "waste": 0, "cave": 0, "ruins": 0, "pass": 0}
 var guild_contrib := 0
 var guild_lanterns := [0, 0, 0]
 var guild_weekly_dmg := 0.0
@@ -689,12 +689,17 @@ func active_ult_family() -> String:
 func gain_exp(amount: float) -> void:
 	if amount <= 0.0:
 		return
+	if level >= 99:
+		exp = 0
+		return
 	exp += int(amount)
 	var ups := 0
 	while exp >= GameData.exp_needed(level) and level < 99:
 		exp -= GameData.exp_needed(level)
 		level += 1
 		ups += 1
+	if level >= 99:
+		exp = 0
 	recalc()
 	if ups > 0:
 		hp = max_hp
@@ -953,7 +958,7 @@ func update(delta: float) -> void:
 	_apply_pos()
 
 func _clamp_pos() -> void:
-	var r: Rect2 = GameData.PLAY_RECT
+	var r: Rect2 = world.play_rect() if world != null else GameData.PLAY_RECT
 	pos.x = clampf(pos.x, r.position.x, r.end.x)
 	pos.y = clampf(pos.y, r.position.y, r.end.y)
 

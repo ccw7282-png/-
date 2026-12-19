@@ -7,7 +7,7 @@ var world: World
 var game = null
 var tab := 0
 
-const TAB_NAMES := ["스킬 덱", "장비·부적", "도감", "외형", "상점", "문파", "대장간", "거래소", "비경", "도술", "기운"]
+const TAB_NAMES := ["스킬 덱", "장비·부적", "도감", "외형", "상점", "문파", "대장간", "거래소", "비경", "도술", "기운", "성장"]
 const PANEL := Rect2(30, 24, 1220, 672)
 const DRAG_THRESHOLD := 14.0
 const TAP_MAX_MS := 520
@@ -56,6 +56,12 @@ var gi_unlock_rects: Array = []
 var inner_lock_rects: Array = []
 var inner_roll_rects: Array = []
 var inner_all_rect := Rect2()
+# ---- v0.5.0: 금전 상점 모드 · 성장 로드맵 ----
+var shop_mode := 0
+var shop_chip_rects: Array = []
+var roadmap_go_rects: Array = []
+var roadmap_rec_rect := Rect2()
+var roadmap_rows: Array = []
 var list_rect := Rect2()
 var scroll := 0
 var scroll_max := 0
@@ -80,6 +86,11 @@ func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	visible = false
+
+func set_shop_mode(m: int) -> void:
+	shop_mode = clampi(m, 0, 1)
+	if visible:
+		queue_redraw()
 
 func open(p_tab: int = 0) -> void:
 	tab = clampi(p_tab, 0, TAB_NAMES.size() - 1)
@@ -220,6 +231,8 @@ func _same_target(a: Dictionary, b: Dictionary) -> bool:
 		"gi_unlock": return int(a.get("branch", -1)) == int(b.get("branch", -1))
 		"inner_lock": return int(a.get("slot", -1)) == int(b.get("slot", -1))
 		"inner_roll": return int(a.get("slot", -1)) == int(b.get("slot", -1))
+		"shop_chip": return int(a.get("mode", -1)) == int(b.get("mode", -1))
+		"roadmap_go": return str(a.get("id", "")) == str(b.get("id", ""))
 	return true
 
 func _hit_target(pos: Vector2) -> Dictionary:
@@ -270,6 +283,9 @@ func _hit_target(pos: Vector2) -> Dictionary:
 				if (r["rect"] as Rect2).has_point(pos):
 					return {"kind": "mount", "id": str(r["id"])}
 		4:
+			for r in shop_chip_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "shop_chip", "mode": int(r["mode"])}
 			for r in shop_rects:
 				if (r["rect"] as Rect2).has_point(pos):
 					return {"kind": "shop", "id": str(r["id"])}
@@ -341,6 +357,12 @@ func _hit_target(pos: Vector2) -> Dictionary:
 					return {"kind": "inner_roll", "slot": int(r["slot"])}
 			if inner_all_rect.has_point(pos):
 				return {"kind": "inner_all"}
+		11:
+			if roadmap_rec_rect.has_point(pos):
+				return {"kind": "roadmap_go", "id": GameData.recommended_zone(world.player.level, world.player.power())}
+			for r in roadmap_go_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "roadmap_go", "id": str(r["id"])}
 	return {}
 
 func _execute(t: Dictionary) -> void:
@@ -418,8 +440,23 @@ func _execute(t: Dictionary) -> void:
 				if world.hud != null:
 					world.hud.toast("아직 보유하지 않은 탈것입니다 — 숨은 보물상자에서 해금!", Ui.TEXT_DIM)
 				Sfx.play("click", -8.0)
+		"shop_chip":
+			shop_mode = clampi(int(t["mode"]), 0, 1)
+			Sfx.play("click", -4.0, 1.1)
+		"roadmap_go":
+			var zid_go := str(t["id"])
+			if world.in_dungeon():
+				if world.hud != null:
+					world.hud.toast("비경에서는 구역 이동을 할 수 없습니다")
+			elif GameData.ZONES.has(zid_go) and zid_go != world.zone_id:
+				close()
+				world.travel_to_zone(zid_go)
+				Sfx.play("portal", -3.0)
 		"shop":
-			_buy(str(t["id"]))
+			if shop_mode == 0:
+				_buy(str(t["id"]))
+			else:
+				world.buy_gold_shop(str(t["id"]))
 		"forge_chip":
 			forge_rarity = clampi(int(t["rarity"]), 2, 4)
 			forge_msg = ""
@@ -591,13 +628,15 @@ func _draw() -> void:
 	var p: Player = world.player
 	# 헤더
 	Ui.ltext(self, Vector2(PANEL.position.x + 24, PANEL.position.y + 16), "메뉴", 28, Ui.GOLD, Ui.serif(), 3)
-	# 탭
+	# 탭 (v0.5.0 — 12탭: 성장 로드맵 추가)
 	tab_rects.clear()
+	var tab_pitch := 62.0
+	var tab_w := 58.0
 	for i in TAB_NAMES.size():
-		var tr := Rect2(PANEL.position.x + 84.0 + i * 70.0, PANEL.position.y + 16.0, 66.0, 42.0)
+		var tr := Rect2(PANEL.position.x + 84.0 + i * tab_pitch, PANEL.position.y + 16.0, tab_w, 42.0)
 		var on: bool = i == tab
 		Ui.panel(self, tr, Color(0.3, 0.2, 0.08, 0.95) if on else Color(0.13, 0.1, 0.08, 0.9), Ui.GOLD if on else Color(0.42, 0.34, 0.22), 10, 2 if on else 1, 0)
-		Ui.ctext(self, tr, TAB_NAMES[i], 13 if TAB_NAMES[i].length() <= 3 else 11, Ui.GOLD if on else Ui.TEXT_DIM, Ui.serif() if on else Ui.sans(), 2)
+		Ui.ctext(self, tr, TAB_NAMES[i], 12 if TAB_NAMES[i].length() <= 3 else 10, Ui.GOLD if on else Ui.TEXT_DIM, Ui.serif() if on else Ui.sans(), 2)
 		tab_rects.append({"rect": tr, "idx": i})
 	# 재화 표시: 엽전 · 금전 · 무용의 증표 / 강화석 · 돌파석 · 도술 조각 · 기운석
 	Ui.rtext(self, Vector2(PANEL.end.x - 92.0, PANEL.position.y + 5.0), "엽전 %s · 금전 %d · 증표 %d" % [Ui.fmt(p.gold), p.gold_coin, p.sect_tokens], 12, Ui.GOLD, Ui.sans(), 2)
@@ -638,6 +677,10 @@ func _draw() -> void:
 	inner_lock_rects.clear()
 	inner_roll_rects.clear()
 	inner_all_rect = Rect2()
+	shop_chip_rects.clear()
+	roadmap_go_rects.clear()
+	roadmap_rec_rect = Rect2()
+	roadmap_rows.clear()
 	list_rect = Rect2()
 	scroll_max = 0
 	btn_optimize = Rect2()
@@ -654,6 +697,7 @@ func _draw() -> void:
 		8: _draw_dungeon_tab(p)
 		9: _draw_skill_tab(p)
 		10: _draw_gi_tab(p)
+		11: _draw_roadmap(p)
 
 func _clip_text(pos: Vector2, text: String, max_w: float, sz: int, color: Color) -> void:
 	var f: Font = Ui.sans()
@@ -1005,21 +1049,26 @@ func _draw_gear(p: Player) -> void:
 			var eq_r := Rect2(dx, act_y, bw, act_h)
 			_draw_gear_btn(eq_r, "장착 해제" if sel_kind == "eq_gear" else "장착", "가방으로 이동" if sel_kind == "eq_gear" else "현재 부위에 장착", true, false)
 			gear_act_rects["equip"] = eq_r
-			# 2) 강화
+			# 2) 강화 (+100까지 · +51~+100은 개방·돌파·각성 연계)
 			var en_r := Rect2(dx + pitch, act_y, bw, act_h)
 			if enh_lv >= GameData.ENH_MAX:
-				_draw_gear_btn(en_r, "강화 완료", "+%d 최대 — 실패 없음" % GameData.ENH_MAX, false)
+				_draw_gear_btn(en_r, "강화 완료 (+%d 만강)" % GameData.ENH_MAX, "+%d 최대 — 실패 없음" % GameData.ENH_MAX, false)
 			else:
-				var ec: Dictionary = GameData.enh_cost(enh_lv)
-				var can_e: bool = p.gold >= int(ec["gold"]) and p.stones >= int(ec["stone"])
-				_draw_gear_btn(en_r, "강화 +%d → +%d" % [enh_lv, enh_lv + 1], "%s 엽전 · 강화석 %d%s" % [Ui.fmt(int(ec["gold"])), int(ec["stone"]), "" if can_e else " (부족)"], true, true)
+				var gate: Dictionary = GameData.enh_gate(it, enh_lv + 1)
+				if not bool(gate["ok"]):
+					_draw_gear_btn(en_r, "강화 +%d → +%d" % [enh_lv, enh_lv + 1], "%s 후 가능" % str(gate["need"]), false)
+				else:
+					var ec: Dictionary = GameData.enh_cost(enh_lv)
+					var can_e: bool = p.gold >= int(ec["gold"]) and p.stones >= int(ec["stone"])
+					var tag_txt: String = " · 초월" if enh_lv >= GameData.ENH_OPEN_REQ else ""
+					_draw_gear_btn(en_r, "강화 +%d → +%d" % [enh_lv, enh_lv + 1], "%s 엽전 · 강화석 %d%s%s" % [Ui.fmt(int(ec["gold"])), int(ec["stone"]), tag_txt, "" if can_e else " (부족)"], true, true)
 			gear_act_rects["enhance"] = en_r
 			# 3) 개방
 			var op_r := Rect2(dx + pitch * 2.0, act_y, bw, act_h)
 			if opened:
-				_draw_gear_btn(op_r, "개방 완료", "돌파 단계 개방됨", false)
-			elif enh_lv < GameData.ENH_MAX:
-				_draw_gear_btn(op_r, "개방", "+50 강화 후 가능", false)
+				_draw_gear_btn(op_r, "개방 완료", "초월 강화 +51~+100 개방", false)
+			elif enh_lv < GameData.ENH_OPEN_REQ:
+				_draw_gear_btn(op_r, "개방", "+%d 강화 후 가능" % GameData.ENH_OPEN_REQ, false)
 			else:
 				var oc: Dictionary = GameData.open_cost()
 				_draw_gear_btn(op_r, "개방 (+10%)", "돌파석 %d · %s 엽전" % [int(oc["break"]), Ui.fmt(int(oc["gold"]))], true, false)
@@ -1364,26 +1413,53 @@ func _draw_guild(p: Player) -> void:
 func _draw_shop(p: Player) -> void:
 	var px := PANEL.position.x + 24.0
 	var py := PANEL.position.y + 86.0
-	Ui.ltext(self, Vector2(px, py), "행상 도령의 상점 — 엽전로 도술·부적·물약·염색약을 구매합니다", 16, Ui.TEXT_DIM)
-	var defs: Array = [
-		{"id": "hp", "name": "체력 물약", "desc": "체력 45%를 즉시 회복", "price": 40, "icon": "loot_hp.png"},
-		{"id": "mp", "name": "마나 물약", "desc": "마나 50%를 즉시 회복", "price": 40, "icon": "loot_mp.png"},
-		{"id": "skill", "name": "도술서 (미보유 도술 1종 해금)", "desc": "아직 배우지 않은 도술 1종을 무작위로 습득", "price": 300, "icon": "sk_skylight.png"},
-		{"id": "talisman", "name": "부적 봉투 (고급 이상)", "desc": "월토끼·연꽃·도깨비·나비·봉황 중 1종", "price": 180, "icon": "tal_dokkaebi.png"},
-		{"id": "dye", "name": "외형 염색약 (미보유 외형 1종)", "desc": "능력치 없는 순수 외형을 해금", "price": 500, "icon": "icon_armor.png"},
-	]
-	for i in defs.size():
-		var d: Dictionary = defs[i]
-		var r := Rect2(px + 20.0, py + 34.0 + i * 94.0, 1130.0, 84.0)
-		Ui.panel(self, r, Color(0.11, 0.09, 0.075, 0.95), Color(0.42, 0.34, 0.22), 12, 1, 0)
-		var ic: Texture2D = _tex("res://assets/img/" + str(d["icon"]))
-		if ic != null:
-			draw_texture_rect(ic, Rect2(r.position.x + 12.0, r.position.y + 12.0, 60.0, 60.0), false)
-		Ui.ltext(self, Vector2(r.position.x + 88.0, r.position.y + 12.0), str(d["name"]), 22, Ui.GOLD, Ui.serif(), 2)
-		Ui.ltext(self, Vector2(r.position.x + 88.0, r.position.y + 46.0), str(d["desc"]), 14, Ui.TEXT_DIM)
-		var br := Rect2(r.end.x - 190.0, r.position.y + 16.0, 172.0, 52.0)
-		Ui.button(self, br, "%s 엽전 구매" % Ui.fmt(int(d["price"])), {"size": 19, "primary": p.gold >= int(d["price"])})
-		shop_rects.append({"rect": r, "id": str(d["id"])})
+	# v0.5.0 — 엽전 상점(잡화상 복이) ↔ 금전 상점(금전상 금옥) 전환 칩
+	shop_chip_rects.clear()
+	for k in 2:
+		var chip := Rect2(px + k * 300.0, py - 4.0, 290.0, 36.0)
+		var on: bool = shop_mode == k
+		Ui.panel(self, chip, Color(0.34, 0.22, 0.08, 0.95) if on else Color(0.12, 0.10, 0.085, 0.9), Ui.GOLD if on else Color(0.42, 0.34, 0.22), 9, 2 if on else 1, 0)
+		Ui.ctext(self, chip, "잡화상 복이 · 엽전 상점" if k == 0 else "금전상 금옥 · 금전 상점", 14, Ui.GOLD if on else Ui.TEXT_DIM, Ui.serif() if on else Ui.sans(), 1)
+		shop_chip_rects.append({"rect": chip, "mode": k})
+	if shop_mode == 0:
+		Ui.ltext(self, Vector2(px + 614.0, py + 2.0), "잡화상 복이의 상점 — 엽전으로 도술·부적·물약·염색약을 구매합니다", 14, Ui.TEXT_DIM)
+		var defs: Array = [
+			{"id": "hp", "name": "체력 물약", "desc": "체력 45%를 즉시 회복", "price": 40, "icon": "loot_hp.png"},
+			{"id": "mp", "name": "마나 물약", "desc": "마나 50%를 즉시 회복", "price": 40, "icon": "loot_mp.png"},
+			{"id": "skill", "name": "도술서 (미보유 도술 1종 해금)", "desc": "아직 배우지 않은 도술 1종을 무작위로 습득", "price": 300, "icon": "sk_skylight.png"},
+			{"id": "talisman", "name": "부적 봉투 (고급 이상)", "desc": "월토끼·연꽃·도깨비·나비·봉황 중 1종", "price": 180, "icon": "tal_dokkaebi.png"},
+			{"id": "dye", "name": "외형 염색약 (미보유 외형 1종)", "desc": "능력치 없는 순수 외형을 해금", "price": 500, "icon": "icon_armor.png"},
+		]
+		for i in defs.size():
+			var d: Dictionary = defs[i]
+			var r := Rect2(px + 20.0, py + 42.0 + i * 92.0, 1130.0, 82.0)
+			Ui.panel(self, r, Color(0.11, 0.09, 0.075, 0.95), Color(0.42, 0.34, 0.22), 12, 1, 0)
+			var ic: Texture2D = _tex("res://assets/img/" + str(d["icon"]))
+			if ic != null:
+				draw_texture_rect(ic, Rect2(r.position.x + 12.0, r.position.y + 11.0, 60.0, 60.0), false)
+			Ui.ltext(self, Vector2(r.position.x + 88.0, r.position.y + 10.0), str(d["name"]), 22, Ui.GOLD, Ui.serif(), 2)
+			Ui.ltext(self, Vector2(r.position.x + 88.0, r.position.y + 44.0), str(d["desc"]), 14, Ui.TEXT_DIM)
+			var br := Rect2(r.end.x - 190.0, r.position.y + 15.0, 172.0, 52.0)
+			Ui.button(self, br, "%s 엽전 구매" % Ui.fmt(int(d["price"])), {"size": 19, "primary": p.gold >= int(d["price"])})
+			shop_rects.append({"rect": r, "id": str(d["id"])})
+	else:
+		Ui.ltext(self, Vector2(px + 614.0, py + 2.0), "금전상 금옥의 보조 상점 — 보유 금전 %d  ·  보스·문파·비경·거래소에서 금전 획득" % p.gold_coin, 14, Ui.TEXT_DIM)
+		for i in GameData.GOLD_SHOP.size():
+			var gd: Dictionary = GameData.GOLD_SHOP[i]
+			var col: int = i % 2
+			var row: int = int(i / 2.0)
+			var r2 := Rect2(px + 20.0 + col * 570.0, py + 42.0 + row * 138.0, 556.0, 126.0)
+			var afford: bool = p.gold_coin >= int(gd["price"])
+			Ui.panel(self, r2, Color(0.11, 0.095, 0.065, 0.96), Color(0.62, 0.5, 0.24, 0.9 if afford else 0.4), 12, 2 if afford else 1, 0)
+			var ic2: Texture2D = _tex("res://assets/img/" + str(gd["icon"]))
+			if ic2 != null:
+				draw_texture_rect(ic2, Rect2(r2.position.x + 12.0, r2.position.y + 28.0, 68.0, 68.0), false)
+			Ui.ltext(self, Vector2(r2.position.x + 92.0, r2.position.y + 10.0), str(gd["name"]), 22, Ui.GOLD, Ui.serif(), 2)
+			Ui.ltext(self, Vector2(r2.position.x + 92.0, r2.position.y + 44.0), str(gd["desc"]), 14, Ui.TEXT_DIM)
+			Ui.ltext(self, Vector2(r2.position.x + 92.0, r2.position.y + 68.0), "보유 금전 %d  ·  %s" % [p.gold_coin, "구매 가능" if afford else "금전 부족"], 13, Ui.GREEN if afford else Color(0.9, 0.55, 0.45), Ui.sans(), 1)
+			var br2 := Rect2(r2.end.x - 164.0, r2.position.y + 38.0, 150.0, 50.0)
+			Ui.button(self, br2, "금전 %d 구매" % int(gd["price"]), {"size": 17, "primary": afford, "disabled": not afford})
+			shop_rects.append({"rect": br2, "id": str(gd["id"])})
 
 # =====================================================================
 #  v0.3.0 — 대장간 · 거래소 · 비경 탭
@@ -1815,3 +1891,82 @@ func _draw_gi_tab(p: Player) -> void:
 	var can_all: bool = n_unlocked > 0 and p.gold >= all_gold and p.gi_stones >= GameData.INNER_GI_COST * n_unlocked
 	Ui.button(self, all_r, "잠금 제외 전체 리롤 (엽전 %s · 기운석 %d)" % [Ui.fmt(all_gold), GameData.INNER_GI_COST * n_unlocked], {"size": 14, "primary": can_all, "disabled": n_unlocked <= 0})
 	Ui.ltext(self, Vector2(rx + rw * 0.62 + 12.0, all_r.position.y + 13.0), "잠근 슬롯은 그대로 유지됩니다", 12, Ui.TEXT_DIM, Ui.sans(), 1)
+
+# =====================================================================
+#  v0.5.0 — 성장 로드맵 (Lv.1~99) 탭
+# =====================================================================
+
+func _draw_roadmap(p: Player) -> void:
+	var px := PANEL.position.x + 24.0
+	var py := PANEL.position.y + 84.0
+	var lw := 560.0
+	var rx := px + lw + 18.0
+	var rw := PANEL.end.x - 26.0 - rx
+	var pw: float = p.power()
+	var rec_zone: String = GameData.recommended_zone(p.level, pw)
+	# ---- 좌측 상단: 현재 성장 카드 ----
+	var top_r := Rect2(px, py, lw, 96.0)
+	Ui.panel(self, top_r, Color(0.12, 0.10, 0.06, 0.96), Ui.GOLD, 12, 2, 0)
+	Ui.ltext(self, Vector2(px + 14.0, py + 6.0), "성장 로드맵  Lv.1 ~ Lv.99", 19, Ui.GOLD, Ui.serif(), 2)
+	Ui.ltext(self, Vector2(px + 14.0, py + 30.0), "현재  Lv.%d  ·  전투력 %s" % [p.level, Ui.fmt(int(pw))], 18, Color(1.0, 0.92, 0.72), Ui.sans(), 2)
+	var rzd: Dictionary = GameData.ZONES[rec_zone]
+	var rec_txt: String = "[%s] Lv.%d~%d · 권장 전투력 %s" % [str(rzd["name"]), int(rzd["lv_min"]), int(rzd["lv_max"]), Ui.fmt(int(rzd["rec_power"]))]
+	Ui.ltext(self, Vector2(px + 14.0, py + 56.0), "추천 사냥터  " + rec_txt, 14, Color(0.62, 0.95, 0.72), Ui.sans(), 1)
+	roadmap_rec_rect = Rect2(top_r.end.x - 132.0, py + 54.0, 120.0, 32.0)
+	Ui.button(self, roadmap_rec_rect, "추천지로 이동", {"size": 12, "primary": not world.in_dungeon(), "disabled": world.in_dungeon()})
+	# 다음 목표까지 진행 바 (레벨 기준)
+	var next_ms: Dictionary = {}
+	for ms in GameData.ROADMAP:
+		if int(ms["lv"]) > p.level:
+			next_ms = ms
+			break
+	if next_ms.is_empty():
+		Ui.ltext(self, Vector2(px + 150.0, py + 58.0), "최종 목표 달성 — 여명의 정점!", 13, Ui.GOLD, Ui.sans(), 1)
+	else:
+		Ui.ltext(self, Vector2(px + 14.0, py + 74.0), "다음 해금: Lv.%d  %s" % [int(next_ms["lv"]), str(next_ms["title"])], 12, Color(0.95, 0.8, 0.5), Ui.sans(), 1)
+	# ---- 좌측 하단: 8개 구역 권장 레벨·전투력 + 1클릭 이동 ----
+	var list_y := py + 102.0
+	Ui.ltext(self, Vector2(px, list_y), "구역별 권장 레벨 · 전투력 (8개 구역 · 보물상자 24개)", 14, Ui.TEXT_DIM)
+	roadmap_go_rects.clear()
+	roadmap_rows.clear()
+	for i in GameData.ZONE_ORDER.size():
+		var zid: String = str(GameData.ZONE_ORDER[i])
+		var zd: Dictionary = GameData.ZONES[zid]
+		var row_r := Rect2(px, list_y + 22.0 + i * 53.0, lw, 48.0)
+		var cur: bool = zid == world.zone_id
+		var is_rec: bool = zid == rec_zone
+		var safe: bool = bool(zd.get("safe", false))
+		var acc: Color = zd.get("accent", Ui.GOLD)
+		var rec_p: float = float(zd.get("rec_power", 0.0))
+		var can_go: bool = safe or (p.level >= int(zd.get("lv_min", 1)) - 2 and pw >= rec_p)
+		var bg := Color(0.13, 0.11, 0.075, 0.96) if cur else (Color(0.085, 0.105, 0.085, 0.95) if is_rec else Color(0.095, 0.085, 0.075, 0.94))
+		var bd: Color = Ui.GOLD if cur else (Color(0.5, 0.95, 0.62) if is_rec else Color(acc.r, acc.g, acc.b, 0.45))
+		Ui.panel(self, row_r, bg, bd, 9, 2 if (cur or is_rec) else 1, 0)
+		draw_circle(Vector2(row_r.position.x + 20.0, row_r.position.y + 24.0), 12.0, Color(acc.r * 0.3, acc.g * 0.3, acc.b * 0.3, 0.95))
+		Ui.ctext(self, Rect2(row_r.position.x + 8.0, row_r.position.y + 13.0, 24.0, 22.0), str(i + 1), 14, acc.lightened(0.25), Ui.serif(), 0)
+		Ui.ltext(self, Vector2(row_r.position.x + 40.0, row_r.position.y + 4.0), str(zd["name"]), 17, acc.lightened(0.2), Ui.serif(), 1)
+		var sub_txt: String = "안전지대 · NPC 8명 · 상점·대장간·문파" if safe else "Lv.%d~%d · 권장 전투력 %s+ · %d마리/%d스팟" % [int(zd["lv_min"]), int(zd["lv_max"]), Ui.fmt(int(rec_p)), GameData.zone_monster_total(zid), GameData.zone_spot_count(zid)]
+		_clip_text(Vector2(row_r.position.x + 40.0, row_r.position.y + 25.0), sub_txt, 300.0, 11, Ui.TEXT_DIM)
+		var badge_txt: String = "추천" if is_rec else ("현재" if cur else ("도전 가능" if can_go else "전투력 부족"))
+		var badge_col: Color = Color(0.55, 1.0, 0.65) if is_rec else (Ui.GOLD if cur else (Color(0.75, 0.9, 1.0) if can_go else Color(0.9, 0.55, 0.45)))
+		Ui.rtext(self, Vector2(row_r.end.x - 202.0, row_r.position.y + 15.0), badge_txt, 12, badge_col, Ui.sans(), 1)
+		var go_r := Rect2(row_r.end.x - 94.0, row_r.position.y + 8.0, 84.0, 32.0)
+		var disabled_go: bool = world.in_dungeon() or cur
+		Ui.button(self, go_r, "이동" if not cur else "위치", {"size": 13, "primary": not disabled_go, "disabled": disabled_go})
+		roadmap_go_rects.append({"rect": go_r, "id": zid})
+		roadmap_rows.append({"zone": zid, "recommended": is_rec})
+	# ---- 우측: Lv.1~99 마일스톤 ----
+	Ui.ltext(self, Vector2(rx, py), "해금 로드맵 — 1장 → 2장 → 3장 → Lv.50 → Lv.99", 14, Ui.TEXT_DIM)
+	var ms_y := py + 22.0
+	var ms_h := 60.0
+	for i in GameData.ROADMAP.size():
+		var ms2: Dictionary = GameData.ROADMAP[i]
+		var reached: bool = p.level >= int(ms2["lv"])
+		var mr := Rect2(rx, ms_y + i * (ms_h + 4.0), rw, ms_h)
+		Ui.panel(self, mr, Color(0.105, 0.10, 0.07, 0.95) if reached else Color(0.075, 0.068, 0.06, 0.9), Ui.GOLD_DIM if reached else Color(0.3, 0.26, 0.2), 9, 1, 0)
+		var badge := Rect2(mr.position.x + 8.0, mr.position.y + 13.0, 56.0, 32.0)
+		Ui.panel(self, badge, Color(0.34, 0.24, 0.08, 0.95) if reached else Color(0.14, 0.12, 0.1, 0.95), Ui.GOLD if reached else Color(0.4, 0.34, 0.26), 7, 2 if reached else 1, 0)
+		Ui.ctext(self, badge, "Lv.%d" % int(ms2["lv"]), 13, Ui.GOLD if reached else Ui.TEXT_DIM, Ui.serif(), 1)
+		Ui.ltext(self, Vector2(mr.position.x + 74.0, mr.position.y + 5.0), str(ms2["title"]), 17, Ui.GOLD if reached else Ui.TEXT, Ui.serif(), 1)
+		_clip_text(Vector2(mr.position.x + 74.0, mr.position.y + 28.0), str(ms2["desc"]), mr.size.x - 150.0, 12, Ui.TEXT_DIM if reached else Color(0.72, 0.68, 0.6))
+		Ui.rtext(self, Vector2(mr.end.x - 12.0, mr.position.y + 20.0), "달성" if reached else "미달성", 12, Ui.GREEN if reached else Color(0.6, 0.55, 0.48), Ui.sans(), 1)

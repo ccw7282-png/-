@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-OUT="${1:-build/dokkaebi-rpg-v0.4.1.apk}"
+OUT="${1:-build/dokkaebi-rpg-v0.5.0.apk}"
 GODOT="${GODOT:-/workspace/work/toolchain/godot/Godot_v4.8-stable_linux.x86_64}"
 export JAVA_HOME="${JAVA_HOME:-/workspace/work/toolchain/jdk-17.0.21.1+2}"
 export ANDROID_HOME="${ANDROID_HOME:-/workspace/work/toolchain/android-sdk}"

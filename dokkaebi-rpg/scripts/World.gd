@@ -142,7 +142,7 @@ func setup(p_game, save: Dictionary) -> void:
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52.0, -35.0, 0.0)
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 55.0
+	sun.directional_shadow_max_distance = 95.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(sun)
 
@@ -152,7 +152,7 @@ func setup(p_game, save: Dictionary) -> void:
 	cam = Camera3D.new()
 	cam.fov = 35.0
 	cam.near = 0.5
-	cam.far = 140.0
+	cam.far = 230.0
 	var h := 14.2
 	var d := 12.8
 	cam.position = Vector3(0.0, h, d)
@@ -180,7 +180,7 @@ func setup(p_game, save: Dictionary) -> void:
 	zone_id = str(st.get("zone", "village"))
 	if not GameData.ZONES.has(zone_id):
 		zone_id = "village"
-	player.pos = Vector2(-6.0, 3.5)
+	player.pos = Vector2(-4.0, 4.0)
 	if st.has("pos") and st["pos"] is Array and st["pos"].size() >= 2:
 		player.pos = Vector2(float(st["pos"][0]), float(st["pos"][1]))
 	_guild_refresh_week()
@@ -286,6 +286,12 @@ func in_defense() -> bool:
 func in_relic() -> bool:
 	return arena_mode() == "relic"
 
+## 현재 구역의 플레이 영역 (비경·전장은 기존 PLAY_RECT, 필드는 확장된 zone_rect)
+func play_rect() -> Rect2:
+	if in_dungeon():
+		return GameData.PLAY_RECT
+	return GameData.zone_rect(zone_id)
+
 func load_zone(zid: String, initial: bool = false) -> void:
 	dungeon_id = ""
 	zone_id = zid
@@ -301,19 +307,29 @@ func load_zone(zid: String, initial: bool = false) -> void:
 		"bamboo": _build_bamboo()
 		"fog": _build_fog()
 		"altar": _build_altar()
+		"waste": _build_waste()
+		"cave": _build_cave()
+		"ruins": _build_ruins()
+		"pass": _build_pass()
+	_build_spots(zd)
 	_build_portal(zd)
 	_build_chests(zd)
 	if zone_id == "village":
-		_add_npc("elder", "촌장 달구", "npc_elder.png", 2.9, Vector2(-6.5, -4.2), Color(1.0, 0.9, 0.62))
-		_add_npc("merchant", "행상 도령", "npc_merchant.png", 2.7, Vector2(6.5, -4.2), Color(0.95, 0.78, 1.0))
-	# 몬스터 초기 배치
-	for z in zd["spawns"]:
-		for i in int(z["max"]):
-			_spawn_monster(z)
+		for nid in GameData.NPC_ORDER:
+			var nd: Dictionary = GameData.NPCS[nid]
+			_add_npc(str(nid), str(nd["name"]), str(nd["sprite"]), float(nd["h"]), nd["pos"], nd["color"])
+	# 몬스터 초기 배치 — 사냥터는 스팟 무리 단위로 밀집 스폰 (구역당 21~26마리)
+	if zd.has("spots"):
+		for si in zd["spots"].size():
+			_spawn_spot(zone_id, si)
+	else:
+		for z in zd["spawns"]:
+			for i in int(z["max"]):
+				_spawn_monster(z)
 	# 보스
 	boss_spawn_t = 0.0
 	boss_cd = 0.0
-	if zone_id == "altar":
+	if zd.has("boss_kind"):
 		boss_spawn_t = 2.2
 	# 카메라 스냅
 	var pp := Vector3(player.pos.x, 0.0, player.pos.y)
@@ -346,30 +362,34 @@ func travel_to_zone(zid: String) -> bool:
 func _build_ground(zd: Dictionary) -> void:
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(70.0, 70.0)
+	var pr: Rect2 = GameData.PLAY_RECT if in_dungeon() else GameData.zone_rect(zone_id)
+	pm.size = Vector2(maxf(70.0, pr.size.x + 6.0), maxf(70.0, pr.size.x + 6.0))
 	pm.subdivide_width = 1
 	pm.subdivide_depth = 1
 	mi.mesh = pm
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = Ui.texture("res://assets/img/" + str(zd["gnd"]))
-	m.uv1_scale = Vector3(8.0, 8.0, 1.0)
+	m.uv1_scale = Vector3(pm.size.x / 8.75, pm.size.y / 8.75, 1.0)
 	m.roughness = 0.95
 	m.albedo_color = Color(0.92, 0.92, 0.92)
 	mi.material_override = m
-	mi.position = Vector3(0, 0, 0)
+	mi.position = Vector3(pr.get_center().x if not in_dungeon() else 0.0, 0, 0)
 	stage.add_child(mi)
 
 func _build_backdrop(zd: Dictionary) -> void:
 	var mi := MeshInstance3D.new()
 	var qm := QuadMesh.new()
-	qm.size = Vector2(64.0, 36.0)
+	var pr: Rect2 = GameData.PLAY_RECT if in_dungeon() else GameData.zone_rect(zone_id)
+	var qw: float = maxf(64.0, pr.size.x + 26.0)
+	var qh: float = qw * 9.0 / 16.0
+	qm.size = Vector2(qw, qh)
 	mi.mesh = qm
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.albedo_texture = Ui.texture("res://assets/img/" + str(zd["backdrop"]))
 	m.disable_fog = true
 	mi.material_override = m
-	mi.position = Vector3(0, 12.5, -27.5)
+	mi.position = Vector3(pr.get_center().x if not in_dungeon() else 0.0, qh * 0.34, pr.position.y - 13.0 if not in_dungeon() else -27.5)
 	stage.add_child(mi)
 
 func _mat(col: Color, emis: float = 0.0) -> StandardMaterial3D:
@@ -516,103 +536,376 @@ func _pine(pos: Vector2, h: float = 4.6) -> void:
 		_add_prism(root, Vector3(2.6 - i * 0.55, 1.7, 2.6 - i * 0.55), Vector3(0, h * 0.45 + i * 0.95, 0), Color(0.14, 0.34, 0.24))
 		root.get_child(root.get_child_count() - 1).rotation.y = PI * 0.25 * i
 
+func _pond(pos: Vector2, rx: float, rz: float, water_col: Color = Color(0.16, 0.36, 0.44)) -> void:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 1.0
+	cm.bottom_radius = 1.0
+	cm.height = 0.12
+	cm.radial_segments = 28
+	mi.mesh = cm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = water_col
+	m.roughness = 0.18
+	m.metallic = 0.25
+	m.emission_enabled = true
+	m.emission = water_col
+	m.emission_energy_multiplier = 0.25
+	mi.material_override = m
+	mi.position = Vector3(pos.x, 0.06, pos.y)
+	mi.scale = Vector3(rx, 1.0, rz)
+	stage.add_child(mi)
+	# 돌 둘레
+	for i in 12:
+		var a := TAU * float(i) / 12.0
+		var rp := pos + Vector2(cos(a) * rx * 1.02, sin(a) * rz * 1.02)
+		_add_sphere(stage, 0.36 + randf() * 0.18, Vector3(rp.x, 0.18, rp.y), Color(0.5, 0.5, 0.48), 0.0, Vector3(1.2, 0.7, 1.0))
+	# 연잎
+	for i in 4:
+		var lp := pos + Vector2(randf_range(-rx, rx) * 0.55, randf_range(-rz, rz) * 0.5)
+		_add_sphere(stage, 0.34, Vector3(lp.x, 0.13, lp.y), Color(0.24, 0.52, 0.3), 0.0, Vector3(1.0, 0.12, 1.0))
+
+func _bridge(pos: Vector2, rot_y: float, length: float, width: float) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, 0.0, pos.y)
+	root.rotation.y = rot_y
+	stage.add_child(root)
+	_add_box(root, Vector3(width, 0.16, length), Vector3(0, 0.42, 0), Color(0.52, 0.36, 0.22))
+	# 판자 홈
+	for i in int(length / 0.7):
+		_add_box(root, Vector3(width + 0.04, 0.04, 0.1), Vector3(0, 0.52, -length * 0.5 + 0.4 + i * 0.7), Color(0.36, 0.24, 0.14))
+	# 난간 기둥 + 난간대
+	for sx in [-width * 0.5, width * 0.5]:
+		for sz in [-length * 0.42, -length * 0.14, length * 0.14, length * 0.42]:
+			_add_cyl(root, 0.09, 0.11, 1.0, Vector3(sx, 0.85, sz), Color(0.42, 0.28, 0.16), 6)
+		_add_box(root, Vector3(0.1, 0.1, length * 0.92), Vector3(sx, 1.3, 0), Color(0.48, 0.32, 0.18))
+	# 아치 받침
+	for sz in [-length * 0.32, length * 0.32]:
+		_add_box(root, Vector3(width + 0.5, 0.12, 0.3), Vector3(0, 0.58, sz), Color(0.44, 0.3, 0.18))
+
+func _market_stall(pos: Vector2, rot_y: float, cloth_col: Color) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, 0.0, pos.y)
+	root.rotation.y = rot_y
+	stage.add_child(root)
+	_add_box(root, Vector3(2.6, 0.9, 1.4), Vector3(0, 0.45, 0), Color(0.5, 0.36, 0.22))
+	_add_box(root, Vector3(2.8, 0.1, 1.6), Vector3(0, 0.95, 0), Color(0.6, 0.44, 0.28))
+	for sx in [-1.25, 1.25]:
+		for sz in [-0.65, 0.65]:
+			_add_cyl(root, 0.07, 0.08, 2.1, Vector3(sx, 1.05 + 0.95, sz), Color(0.4, 0.27, 0.16), 6)
+	_add_prism(root, Vector3(3.1, 0.7, 2.0), Vector3(0, 2.75, 0), cloth_col)
+	_add_box(root, Vector3(2.9, 0.14, 0.14), Vector3(0, 2.42, 0.85), cloth_col.darkened(0.25))
+	for i in 3:
+		_add_box(root, Vector3(0.34, 0.26, 0.34), Vector3(-0.8 + i * 0.8, 1.14, 0.2), [Color(0.8, 0.5, 0.3), Color(0.45, 0.6, 0.35), Color(0.82, 0.72, 0.4)][i])
+
+func _gate_arch(pos: Vector2, rot_y: float, col: Color, h: float) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, 0.0, pos.y)
+	root.rotation.y = rot_y
+	stage.add_child(root)
+	for sx in [-2.4, 2.4]:
+		_add_box(root, Vector3(1.1, h, 1.1), Vector3(sx, h * 0.5, 0), col)
+		_add_box(root, Vector3(1.5, 0.4, 1.5), Vector3(sx, 0.2, 0), col.darkened(0.2))
+		_add_sphere(root, 0.72, Vector3(sx, h + 0.35, 0), col.lightened(0.08))
+	_add_box(root, Vector3(6.8, 0.5, 1.4), Vector3(0, h + 0.1, 0), col.darkened(0.12))
+	_add_box(root, Vector3(7.8, 0.26, 1.9), Vector3(0, h + 0.62, 0), col.darkened(0.3))
+	_add_prism(root, Vector3(7.2, 0.8, 2.2), Vector3(0, h + 1.1, 0), col.darkened(0.22))
+
+func _ruin_wall(pos: Vector2, rot_y: float, length: float, h: float, col: Color) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, 0.0, pos.y)
+	root.rotation.y = rot_y
+	stage.add_child(root)
+	var n := int(length / 1.4)
+	for i in n:
+		var hh: float = h * (0.55 + 0.45 * sin(float(i) * 1.7 + pos.x) * 0.5 + 0.45 * randf())
+		_add_box(root, Vector3(1.25, hh, 0.7), Vector3(-length * 0.5 + 0.7 + i * 1.4, hh * 0.5, 0), col.darkened(randf() * 0.16))
+		if i % 2 == 0:
+			_add_box(root, Vector3(0.9, 0.3, 0.76), Vector3(-length * 0.5 + 0.7 + i * 1.4, hh + 0.15, 0), col.darkened(0.1))
+
+func _pagoda(pos: Vector2, h: float, col: Color) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, 0.0, pos.y)
+	stage.add_child(root)
+	_add_box(root, Vector3(3.0, 0.5, 3.0), Vector3(0, 0.25, 0), col.darkened(0.15))
+	var tiers := 4
+	for i in tiers:
+		var y := 0.5 + i * (h / float(tiers))
+		var w := 2.6 - i * 0.42
+		_add_box(root, Vector3(w * 0.72, h / float(tiers) * 0.62, w * 0.72), Vector3(0, y + h / float(tiers) * 0.3, 0), col)
+		_add_prism(root, Vector3(w * 1.05, 0.5, w * 1.05), Vector3(0, y + h / float(tiers) * 0.7, 0), col.darkened(0.25))
+	_add_cyl(root, 0.06, 0.12, 1.1, Vector3(0, h + 0.75, 0), Color(0.6, 0.52, 0.32))
+	_add_sphere(root, 0.22, Vector3(0, h + 1.3, 0), Color(0.85, 0.72, 0.38), 0.5)
+
+func _dead_tree(pos: Vector2, h: float) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, 0.0, pos.y)
+	stage.add_child(root)
+	_add_cyl(root, 0.16, 0.3, h * 0.6, Vector3(0, h * 0.3, 0), Color(0.3, 0.24, 0.18), 7)
+	for i in 4:
+		var a := float(i) * 1.57 + 0.4
+		var bl := h * 0.45
+		var br := _add_cyl(root, 0.05, 0.12, bl, Vector3(cos(a) * bl * 0.32, h * 0.6 + bl * 0.28, sin(a) * bl * 0.32), Color(0.32, 0.26, 0.2), 5)
+		br.rotation.z = cos(a) * 0.75
+		br.rotation.x = sin(a) * 0.75
+
+func _stalagmite(pos: Vector2, h: float, col: Color) -> void:
+	var mi := _add_cyl(stage, 0.06, 0.62, h, Vector3(pos.x, h * 0.5, pos.y), col, 7)
+	mi.rotation.y = randf() * TAU
+
+func _crystal(pos: Vector2, h: float, col: Color) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, 0.0, pos.y)
+	stage.add_child(root)
+	for i in 3:
+		var a := TAU * float(i) / 3.0
+		var ch := h * (0.7 + 0.3 * randf())
+		var c := _add_cyl(root, 0.02, 0.3, ch, Vector3(cos(a) * 0.45, ch * 0.42, sin(a) * 0.45), col, 6, 1.1)
+		c.rotation.z = cos(a) * 0.28
+		c.rotation.x = sin(a) * 0.28
+	var l := OmniLight3D.new()
+	l.light_color = col
+	l.light_energy = 0.8
+	l.omni_range = 5.0
+	l.position = Vector3(0, 1.2, 0)
+	root.add_child(l)
+
+# =====================================================================
+#  구역별 3D 스테이지 — v0.5.0 대확장 (마을 68×38 · 사냥터 60×33)
+# =====================================================================
+
 func _build_village() -> void:
-	_house(Vector2(-9.8, -8.6), 0.0)
-	_house(Vector2(7.4, -9.6), 0.0, Color(0.2, 0.17, 0.25))
-	_house(Vector2(-17.2, -1.5), PI * 0.5, Color(0.17, 0.22, 0.26))
-	_house(Vector2(17.4, 0.8), -PI * 0.5, Color(0.24, 0.18, 0.16), Color(0.8, 0.7, 0.56))
-	# 낮은 입구 기둥 두 개 (시야 가림 최소화)
-	for gx in [-4.6, 4.8]:
-		_add_box(stage, Vector3(0.42, 2.3, 0.42), Vector3(gx, 1.15, 8.6), Color(0.5, 0.26, 0.17))
-		_add_box(stage, Vector3(0.72, 0.14, 0.72), Vector3(gx, 2.38, 8.6), Color(0.15, 0.17, 0.22))
-	_lantern(Vector2(-7.2, -5.0))
-	_lantern(Vector2(6.6, -5.0))
-	_lantern(Vector2(10.6, 3.6))
-	_jangseung(Vector2(-11.6, 3.6), 3.0)
-	_jangseung(Vector2(12.2, -3.4), 2.8, Color(0.38, 0.24, 0.16), Color(0.6, 0.85, 1.0))
-	_jangseung(Vector2(-3.9, 6.9), 2.6, Color(0.42, 0.27, 0.17), Color(1.0, 0.85, 0.4))
-	_tree(Vector2(-13.4, -6.4), 2.2, Color(0.86, 0.56, 0.68), 0.85)
-	_tree(Vector2(14.6, 8.4), 2.2, Color(0.88, 0.64, 0.72), 0.85)
-	_tree(Vector2(15.6, -6.6), 2.4, Color(0.84, 0.52, 0.62), 0.85)
-	# 수련용 허수아비
-	for hx in [-1.6, 1.8]:
-		_add_cyl(stage, 0.12, 0.16, 1.9, Vector3(hx, 0.95, 3.9), Color(0.45, 0.32, 0.2), 6)
-		_add_box(stage, Vector3(1.1, 0.16, 0.16), Vector3(hx, 1.55, 3.9), Color(0.45, 0.32, 0.2))
-		_add_sphere(stage, 0.32, Vector3(hx, 2.05, 3.9), Color(0.86, 0.72, 0.42))
-	# 담장 (남쪽 낮은 돌담)
-	for wx in [-10.0, 10.0]:
-		_add_box(stage, Vector3(4.2, 0.6, 0.4), Vector3(wx, 0.3, 9.6), Color(0.58, 0.56, 0.52))
+	# 한옥 마을 대광장 — 기존 26×14.4 → 68×38 (반경 2.6배)
+	# 북쪽 기와집 거리
+	for hx in [-24.0, -8.0, 8.0, 24.0]:
+		_house(Vector2(hx, -17.2), 0.0)
+	_house(Vector2(-31.0, -8.0), PI * 0.5, Color(0.17, 0.22, 0.26))
+	_house(Vector2(31.2, -7.0), -PI * 0.5, Color(0.24, 0.18, 0.16), Color(0.8, 0.7, 0.56))
+	_house(Vector2(-31.0, 4.0), PI * 0.5, Color(0.2, 0.17, 0.25))
+	_house(Vector2(31.0, 5.0), -PI * 0.5, Color(0.18, 0.2, 0.26))
+	# 남쪽 광장 입구 대문 기둥
+	for gx in [-5.2, 5.4]:
+		_add_box(stage, Vector3(0.5, 2.8, 0.5), Vector3(gx, 1.4, 18.4), Color(0.5, 0.26, 0.17))
+		_add_box(stage, Vector3(0.9, 0.16, 0.9), Vector3(gx, 2.9, 18.4), Color(0.15, 0.17, 0.22))
+	_add_box(stage, Vector3(12.4, 0.24, 0.5), Vector3(0.0, 2.55, 18.4), Color(0.16, 0.12, 0.1))
+	# 연못 + 다리 (동쪽)
+	_pond(Vector2(15.0, 7.6), 5.2, 3.4)
+	_bridge(Vector2(15.0, 7.6), 0.0, 4.4, 1.8)
+	# 장터 (남서쪽)
+	for i in 4:
+		_market_stall(Vector2(-22.0 + i * 5.4, 11.2), 0.0, [Color(0.72, 0.24, 0.2), Color(0.2, 0.45, 0.6), Color(0.75, 0.6, 0.2), Color(0.35, 0.6, 0.35)][i])
+	# 석등 가로
+	for lx in [-12.0, -4.0, 4.0, 12.0]:
+		_lantern(Vector2(lx, 2.0), Color(1.0, 0.74, 0.36))
+	for p in [Vector2(-18.0, -3.0), Vector2(18.0, -3.0), Vector2(-18.0, 12.0), Vector2(20.0, 13.0)]:
+		_lantern(p, Color(1.0, 0.7, 0.35), 2.2)
+	# 장승
+	_jangseung(Vector2(-13.0, 14.8), 3.0)
+	_jangseung(Vector2(13.0, 14.8), 2.9, Color(0.38, 0.24, 0.16), Color(0.6, 0.85, 1.0))
+	_jangseung(Vector2(-27.0, -14.0), 2.8)
+	# 벚나무
+	for t in [Vector2(-29.0, 13.0), Vector2(29.4, -13.4), Vector2(27.5, 15.5), Vector2(-26.5, 0.5), Vector2(26.0, 0.5)]:
+		_tree(t, 2.4, Color(0.86, 0.56, 0.68), 0.95)
+	# 수련용 허수아비 (광장 중앙)
+	for hx2 in [-2.2, 2.4]:
+		_add_cyl(stage, 0.12, 0.16, 1.9, Vector3(hx2, 0.95, 3.6), Color(0.45, 0.32, 0.2), 6)
+		_add_box(stage, Vector3(1.1, 0.16, 0.16), Vector3(hx2, 1.55, 3.6), Color(0.45, 0.32, 0.2))
+		_add_sphere(stage, 0.32, Vector3(hx2, 2.05, 3.6), Color(0.86, 0.72, 0.42))
+	# 담장
+	for wx in [-25.0, 25.0]:
+		_add_box(stage, Vector3(10.0, 0.7, 0.45), Vector3(wx, 0.35, 17.6), Color(0.58, 0.56, 0.52))
 
 func _build_bamboo() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
-	for i in 22:
-		var side := i % 3
+	for i in 46:
+		var side := i % 4
 		var p := Vector2.ZERO
-		if side == 0: p = Vector2(rng.randf_range(-17.0, 17.0), rng.randf_range(-13.0, -8.6))
-		elif side == 1: p = Vector2(rng.randf_range(-20.0, -15.0), rng.randf_range(-8.0, 5.0))
-		else: p = Vector2(rng.randf_range(15.0, 20.0), rng.randf_range(-8.0, 5.0))
-		_bamboo(p, rng.randf_range(5.5, 8.5))
-	for p in [Vector2(-12.4, -6.0), Vector2(13.2, -6.0), Vector2(-13.0, 2.2), Vector2(13.4, 2.6)]:
-		_bamboo(p, 4.6)
-	for p in [Vector2(-9.0, -6.4), Vector2(8.6, -6.0), Vector2(11.2, 5.4), Vector2(-4.0, -6.8)]:
-		_rock(p, 0.9, Color(0.36, 0.42, 0.34))
-	_lantern(Vector2(-6.4, -0.5), Color(0.45, 0.85, 1.0), 1.9)
-	_lantern(Vector2(6.4, -0.5), Color(0.45, 0.85, 1.0), 1.9)
+		if side == 0: p = Vector2(rng.randf_range(-29.0, 29.0), rng.randf_range(-16.2, -12.8))
+		elif side == 1: p = Vector2(rng.randf_range(-29.4, -25.2), rng.randf_range(-11.0, 10.0))
+		elif side == 2: p = Vector2(rng.randf_range(25.2, 29.4), rng.randf_range(-11.0, 10.0))
+		else: p = Vector2(rng.randf_range(-29.0, -9.0) if rng.randf() < 0.5 else rng.randf_range(9.0, 29.0), rng.randf_range(13.4, 16.2))
+		_bamboo(p, rng.randf_range(6.0, 9.5))
+	for p in [Vector2(-22.0, -3.5), Vector2(22.0, -3.0), Vector2(-21.5, 2.0), Vector2(21.0, 3.2), Vector2(-4.0, 2.0), Vector2(4.2, -1.0), Vector2(-9.0, 13.0), Vector2(9.0, 13.0), Vector2(-6.0, -13.0), Vector2(6.2, -12.8)]:
+		_bamboo(p, 5.0)
+	for p in [Vector2(-12.0, -9.8), Vector2(12.0, -9.6), Vector2(11.0, 5.4), Vector2(-5.0, -10.0), Vector2(22.0, 12.0), Vector2(-22.0, 12.0)]:
+		_rock(p, 1.0, Color(0.36, 0.42, 0.34))
+	for p in [Vector2(-8.0, 0.0), Vector2(8.0, 0.0), Vector2(-22.0, 6.0), Vector2(22.0, 6.0)]:
+		_lantern(p, Color(0.45, 0.85, 1.0), 1.9)
 	# 숲 속 작은 사당
-	_add_box(stage, Vector3(2.2, 1.5, 1.4), Vector3(0, 0.75, -8.6), Color(0.5, 0.3, 0.2))
-	_add_prism(stage, Vector3(2.8, 0.8, 1.9), Vector3(0, 1.9, -8.6), Color(0.15, 0.22, 0.2))
-	_add_box(stage, Vector3(0.9, 0.5, 0.08), Vector3(0, 1.0, -7.88), Color(1.0, 0.85, 0.4), 0.0, 0.8)
+	_add_box(stage, Vector3(2.6, 1.6, 1.6), Vector3(0, 0.8, -14.2), Color(0.5, 0.3, 0.2))
+	_add_prism(stage, Vector3(3.2, 0.9, 2.1), Vector3(0, 2.0, -14.2), Color(0.15, 0.22, 0.2))
+	_add_box(stage, Vector3(0.9, 0.5, 0.08), Vector3(0, 1.05, -13.38), Color(1.0, 0.85, 0.4), 0.0, 0.8)
 
 func _build_fog() -> void:
-	for p in [Vector2(-12.5, -5.6), Vector2(12.8, -5.2), Vector2(-13.6, 2.4), Vector2(13.2, 3.2), Vector2(-8.0, 7.8), Vector2(8.4, 7.6), Vector2(0.0, -10.5)]:
-		_pine(p, 5.2)
-	for p in [Vector2(-11.2, 4.8), Vector2(11.2, -4.4), Vector2(5.0, 7.6), Vector2(-4.4, -7.8)]:
-		_rock(p, 1.1, Color(0.46, 0.5, 0.52))
-	_lantern(Vector2(-6.6, 0.6), Color(0.45, 0.95, 0.9), 2.0)
-	_lantern(Vector2(6.6, 0.6), Color(0.45, 0.95, 0.9), 2.0)
-	_jangseung(Vector2(-9.6, -3.2), 2.9, Color(0.36, 0.38, 0.4), Color(0.5, 0.95, 1.0))
-	_jangseung(Vector2(9.8, -3.0), 2.9, Color(0.36, 0.38, 0.4), Color(0.5, 0.95, 1.0))
-	# 오래된 돌계단
-	for i in 4:
-		_add_box(stage, Vector3(4.2 - i * 0.4, 0.3, 0.9), Vector3(-6.0 + i * 0.0, 0.15 + i * 0.3, 8.0 - i * 0.7), Color(0.48, 0.5, 0.52))
+	for p in [Vector2(-27.0, -14.5), Vector2(-18.0, -14.8), Vector2(-8.0, -14.6), Vector2(8.0, -14.8), Vector2(18.0, -14.6), Vector2(27.0, -14.4),
+			Vector2(-27.4, -6.0), Vector2(-27.2, 2.0), Vector2(-27.4, 10.0), Vector2(27.4, -6.0), Vector2(27.2, 2.0), Vector2(27.4, 10.0),
+			Vector2(-22.0, 14.6), Vector2(-10.0, 14.8), Vector2(10.0, 14.8), Vector2(22.0, 14.6)]:
+		_pine(p, 5.6)
+	for p in [Vector2(-24.0, -2.0), Vector2(24.0, 0.0), Vector2(-10.0, -2.5), Vector2(10.0, -2.0), Vector2(-5.0, 11.6), Vector2(5.0, 11.6), Vector2(-8.0, -13.0), Vector2(9.0, -12.8)]:
+		_rock(p, 1.15, Color(0.46, 0.5, 0.52))
+	for p in [Vector2(-7.0, 0.6), Vector2(7.0, 0.6), Vector2(-22.0, 7.0), Vector2(22.0, 7.0)]:
+		_lantern(p, Color(0.45, 0.95, 0.9), 2.0)
+	_jangseung(Vector2(-10.0, -2.0), 2.9, Color(0.36, 0.38, 0.4), Color(0.5, 0.95, 1.0))
+	_jangseung(Vector2(10.0, -2.0), 2.9, Color(0.36, 0.38, 0.4), Color(0.5, 0.95, 1.0))
+	_jangseung(Vector2(-23.0, -10.0), 2.8, Color(0.36, 0.38, 0.4), Color(0.5, 0.95, 1.0))
+	# 오래된 돌계단 (남쪽 포탈로 이어지는 길)
+	for i in 5:
+		_add_box(stage, Vector3(5.2 - i * 0.4, 0.3, 1.0), Vector3(0.0, 0.15 + i * 0.26, 13.0 + i * 0.7), Color(0.48, 0.5, 0.52))
 
 func _build_altar() -> void:
-	# 중앙 제단 (계단식)
-	_add_cyl(stage, 5.4, 5.8, 0.35, Vector3(0, 0.17, -8.6), Color(0.3, 0.26, 0.28), 24)
-	_add_cyl(stage, 4.2, 4.5, 0.4, Vector3(0, 0.55, -8.6), Color(0.34, 0.28, 0.3), 24)
-	_add_cyl(stage, 2.8, 3.1, 0.5, Vector3(0, 1.0, -8.6), Color(0.38, 0.3, 0.32), 24)
-	_add_cyl(stage, 1.5, 1.8, 1.0, Vector3(0, 1.7, -8.6), Color(0.24, 0.2, 0.22), 16)
-	_add_box(stage, Vector3(2.0, 0.2, 0.12), Vector3(0, 1.4, -7.1), Color(1.0, 0.2, 0.16), 0.0, 1.2)
-	_add_sphere(stage, 0.42, Vector3(0, 2.5, -8.6), Color(1.0, 0.25, 0.18), 1.2)
+	# 중앙 제단 (계단식) — 북쪽 언덕
+	var zc := -14.6
+	_add_cyl(stage, 5.4, 5.8, 0.35, Vector3(0, 0.17, zc), Color(0.3, 0.26, 0.28), 24)
+	_add_cyl(stage, 4.2, 4.5, 0.4, Vector3(0, 0.55, zc), Color(0.34, 0.28, 0.3), 24)
+	_add_cyl(stage, 2.8, 3.1, 0.5, Vector3(0, 1.0, zc), Color(0.38, 0.3, 0.32), 24)
+	_add_cyl(stage, 1.5, 1.8, 1.0, Vector3(0, 1.7, zc), Color(0.24, 0.2, 0.22), 16)
+	_add_box(stage, Vector3(2.0, 0.2, 0.12), Vector3(0, 1.4, zc + 1.5), Color(1.0, 0.2, 0.16), 0.0, 1.2)
+	_add_sphere(stage, 0.42, Vector3(0, 2.5, zc), Color(1.0, 0.25, 0.18), 1.2)
 	# 토템 기둥
 	for sx in [-5.4, 5.4]:
-		_add_cyl(stage, 0.42, 0.55, 5.2, Vector3(sx, 2.6, -7.6), Color(0.22, 0.16, 0.18), 8)
-		_add_sphere(stage, 0.5, Vector3(sx, 5.5, -7.6), Color(0.28, 0.18, 0.2))
-		_add_sphere(stage, 0.11, Vector3(sx - 0.2, 5.6, -7.1), Color(1.0, 0.25, 0.2), 1.4)
-		_add_sphere(stage, 0.11, Vector3(sx + 0.2, 5.6, -7.1), Color(1.0, 0.25, 0.2), 1.4)
-		_add_box(stage, Vector3(0.9, 0.16, 0.5), Vector3(sx, 6.4, -7.6), Color(0.12, 0.1, 0.1))
+		_add_cyl(stage, 0.42, 0.55, 5.2, Vector3(sx, 2.6, zc + 1.0), Color(0.22, 0.16, 0.18), 8)
+		_add_sphere(stage, 0.5, Vector3(sx, 5.5, zc + 1.0), Color(0.28, 0.18, 0.2))
+		_add_sphere(stage, 0.11, Vector3(sx - 0.2, 5.6, zc + 1.5), Color(1.0, 0.25, 0.2), 1.4)
+		_add_sphere(stage, 0.11, Vector3(sx + 0.2, 5.6, zc + 1.5), Color(1.0, 0.25, 0.2), 1.4)
+		_add_box(stage, Vector3(0.9, 0.16, 0.5), Vector3(sx, 6.4, zc + 1.0), Color(0.12, 0.1, 0.1))
 	# 화로
-	for sx in [-8.6, 8.6]:
-		_add_cyl(stage, 0.55, 0.75, 1.3, Vector3(sx, 0.65, -6.6), Color(0.2, 0.18, 0.19), 10)
-		_add_sphere(stage, 0.46, Vector3(sx, 1.55, -6.6), Color(1.0, 0.32, 0.1), 1.4, Vector3(1.0, 1.3, 1.0))
+	for sx in [-10.6, 10.6]:
+		_add_cyl(stage, 0.55, 0.75, 1.3, Vector3(sx, 0.65, zc + 2.0), Color(0.2, 0.18, 0.19), 10)
+		_add_sphere(stage, 0.46, Vector3(sx, 1.55, zc + 2.0), Color(1.0, 0.32, 0.1), 1.4, Vector3(1.0, 1.3, 1.0))
 		var l := OmniLight3D.new()
 		l.light_color = Color(1.0, 0.35, 0.2)
 		l.light_energy = 1.2
 		l.omni_range = 9.0
-		l.position = Vector3(sx, 2.0, -6.6)
+		l.position = Vector3(sx, 2.0, zc + 2.0)
 		stage.add_child(l)
-	# 부러진 석주
-	for p in [Vector2(-12.4, -3.6), Vector2(12.6, -2.2), Vector2(-12.8, 3.8), Vector2(12.4, 4.0)]:
+	# 부러진 석주 (확장 영역 둘레)
+	for p in [Vector2(-24.0, -6.0), Vector2(24.0, -5.0), Vector2(-25.0, 8.0), Vector2(25.0, 9.0), Vector2(-12.0, 12.0), Vector2(12.0, 12.0)]:
 		_add_cyl(stage, 0.45, 0.55, 3.0 + randf() * 0.8, Vector3(p.x, 1.6, p.y), Color(0.26, 0.24, 0.26), 8)
-	# 바닥 룬
+	# 보스 제단 바닥 룬 (중앙)
 	for i in 8:
 		var a := TAU * float(i) / 8.0
-		_add_box(stage, Vector3(1.5, 0.04, 0.16), Vector3(cos(a) * 4.6, 0.05, -1.8 + sin(a) * 3.4), Color(1.0, 0.18, 0.14), -a, 1.1)
-	_rock(Vector2(-12.6, -0.5), 0.9, Color(0.32, 0.28, 0.3))
-	_rock(Vector2(12.6, 1.2), 0.8, Color(0.32, 0.28, 0.3))
+		_add_box(stage, Vector3(1.5, 0.04, 0.16), Vector3(cos(a) * 4.6, 0.05, -12.6 + sin(a) * 3.4), Color(1.0, 0.18, 0.14), -a, 1.1)
+	_rock(Vector2(-22.0, 0.5), 0.9, Color(0.32, 0.28, 0.3))
+	_rock(Vector2(22.0, 1.2), 0.8, Color(0.32, 0.28, 0.3))
 	# 붉은 달
-	_add_sphere(stage, 3.2, Vector3(-13.0, 15.0, -27.0), Color(0.95, 0.26, 0.22), 0.9)
+	_add_sphere(stage, 4.2, Vector3(-16.0, 17.0, -38.0), Color(0.95, 0.26, 0.22), 0.9)
+
+func _build_waste() -> void:
+	# 황무지 옛터 — 무너진 성벽과 석탑 터
+	for p in [Vector2(-27.4, -12.0), Vector2(-27.6, 0.0), Vector2(-27.2, 11.0), Vector2(27.4, -12.0), Vector2(27.6, 0.0), Vector2(27.2, 11.0)]:
+		_ruin_wall(p, PI * 0.5, 7.0, 2.6, Color(0.62, 0.52, 0.4))
+	for p in [Vector2(-12.0, -15.6), Vector2(12.0, -15.6), Vector2(-20.0, 15.6), Vector2(20.0, 15.6)]:
+		_ruin_wall(p, 0.0, 8.0, 2.4, Color(0.6, 0.5, 0.38))
+	_pagoda(Vector2(0.0, -15.6), 5.0, Color(0.6, 0.54, 0.42))
+	for p in [Vector2(-22.0, -4.0), Vector2(22.0, -3.0), Vector2(-23.0, 5.0), Vector2(22.5, 6.0), Vector2(-8.0, -13.0), Vector2(9.0, -13.2)]:
+		_dead_tree(p, 4.6)
+	for p in [Vector2(-10.0, 0.0), Vector2(10.0, -1.6), Vector2(-20.0, 11.0), Vector2(20.0, 10.0), Vector2(-4.0, 12.0), Vector2(5.0, 12.4)]:
+		_rock(p, 1.1, Color(0.56, 0.46, 0.34))
+	for p in [Vector2(-8.0, 3.0), Vector2(8.0, 3.0)]:
+		_lantern(p, Color(1.0, 0.62, 0.3), 2.1)
+	# 모래 폭군 제단 표식
+	_add_cyl(stage, 2.2, 2.6, 0.3, Vector3(0, 0.15, -12.6), Color(0.4, 0.3, 0.22), 16)
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		_add_box(stage, Vector3(1.4, 0.04, 0.16), Vector3(cos(a) * 3.4, 0.05, -12.6 + sin(a) * 2.6), Color(1.0, 0.62, 0.25), -a, 1.0)
+
+func _build_cave() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 95
+	for i in 30:
+		var edge := i % 4
+		var p := Vector2.ZERO
+		if edge == 0: p = Vector2(rng.randf_range(-29.0, 29.0), rng.randf_range(-16.2, -13.6))
+		elif edge == 1: p = Vector2(rng.randf_range(-29.4, -26.2), rng.randf_range(-13.0, 12.0))
+		elif edge == 2: p = Vector2(rng.randf_range(26.2, 29.4), rng.randf_range(-13.0, 12.0))
+		else: p = Vector2(rng.randf_range(-29.0, -9.0) if rng.randf() < 0.5 else rng.randf_range(9.0, 29.0), rng.randf_range(13.8, 16.2))
+		_stalagmite(p, rng.randf_range(2.4, 6.2), Color(0.24, 0.36, 0.32))
+	for p in [Vector2(-22.0, -4.0), Vector2(22.0, -4.0), Vector2(-22.0, 5.0), Vector2(22.0, 5.0), Vector2(-9.0, -13.6), Vector2(9.0, -13.6), Vector2(-8.0, 14.0), Vector2(8.0, 14.0)]:
+		_crystal(p, 3.4, Color(0.35, 0.95, 0.5))
+	for p in [Vector2(-8.0, 1.5), Vector2(8.0, 1.5), Vector2(-24.0, 12.0), Vector2(24.0, 12.0)]:
+		_lantern(p, Color(0.45, 1.0, 0.55), 1.9)
+	_rock(Vector2(-13.0, 0.0), 1.3, Color(0.28, 0.34, 0.32))
+	_rock(Vector2(13.0, -1.0), 1.3, Color(0.28, 0.34, 0.32))
+	_pond(Vector2(-18.0, 12.4), 3.6, 2.4, Color(0.12, 0.3, 0.26))
+	_add_cyl(stage, 2.4, 2.8, 0.3, Vector3(0, 0.15, -12.6), Color(0.16, 0.24, 0.22), 16)
+
+func _build_ruins() -> void:
+	for p in [Vector2(-26.4, -12.0), Vector2(-26.4, -4.0), Vector2(-26.4, 4.0), Vector2(-26.4, 12.0), Vector2(26.4, -12.0), Vector2(26.4, -4.0), Vector2(26.4, 4.0), Vector2(26.4, 12.0)]:
+		var h := 4.0 + randf() * 2.2
+		_add_cyl(stage, 0.5, 0.62, h, Vector3(p.x, h * 0.5, p.y), Color(0.36, 0.34, 0.44), 8)
+		_add_box(stage, Vector3(1.5, 0.3, 1.5), Vector3(p.x, h + 0.15, p.y), Color(0.3, 0.28, 0.38))
+	_gate_arch(Vector2(0.0, -15.2), 0.0, Color(0.42, 0.36, 0.5), 5.0)
+	for p in [Vector2(-13.0, -15.6), Vector2(13.0, -15.6), Vector2(-21.0, 15.5), Vector2(21.0, 15.5)]:
+		_ruin_wall(p, 0.0, 7.0, 2.6, Color(0.38, 0.36, 0.46))
+	for p in [Vector2(-22.0, -5.0), Vector2(22.0, -5.0), Vector2(-24.0, 8.0), Vector2(24.0, 8.0), Vector2(-9.0, 14.0), Vector2(9.0, 14.0)]:
+		_pine(p, 5.0)
+	for p in [Vector2(-7.5, 1.0), Vector2(7.5, 1.0), Vector2(-24.0, 0.0), Vector2(24.0, 2.0)]:
+		_lantern(p, Color(0.72, 0.6, 1.0), 2.2)
+	_pond(Vector2(18.0, 12.4), 3.2, 2.0, Color(0.2, 0.22, 0.4))
+	_add_cyl(stage, 2.2, 2.6, 0.3, Vector3(0, 0.15, -12.6), Color(0.28, 0.24, 0.36), 16)
+
+func _build_pass() -> void:
+	# 귀문관 고갯마루 — 거대한 귀문과 사슬 석주
+	_gate_arch(Vector2(0.0, -14.6), 0.0, Color(0.22, 0.16, 0.26), 7.6)
+	for sx in [-6.4, 6.4]:
+		_add_box(stage, Vector3(1.0, 5.2, 1.0), Vector3(sx, 2.6, -14.6), Color(0.24, 0.18, 0.28))
+		_add_sphere(stage, 0.7, Vector3(sx, 5.4, -14.6), Color(0.85, 0.35, 0.3), 0.9)
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		_add_box(stage, Vector3(1.7, 0.05, 0.18), Vector3(cos(a) * 5.2, 0.05, -12.6 + sin(a) * 3.6), Color(0.45, 0.65, 1.0), -a, 1.2)
+	for p in [Vector2(-27.4, -12.0), Vector2(-27.6, 0.0), Vector2(-27.2, 11.0), Vector2(27.4, -12.0), Vector2(27.6, 0.0), Vector2(27.2, 11.0), Vector2(-13.0, 15.6), Vector2(13.0, 15.6)]:
+		_rock(p, 2.2, Color(0.24, 0.2, 0.28))
+	for p in [Vector2(-22.0, -4.0), Vector2(22.0, -4.0), Vector2(-23.0, 6.0), Vector2(23.0, 6.0)]:
+		_add_cyl(stage, 0.45, 0.6, 5.0, Vector3(p.x, 2.5, p.y), Color(0.2, 0.16, 0.24), 8)
+		_add_sphere(stage, 0.52, Vector3(p.x, 5.3, p.y), Color(0.25, 0.2, 0.3))
+		_add_sphere(stage, 0.12, Vector3(p.x - 0.2, 5.4, p.y + 0.45), Color(0.5, 0.8, 1.0), 1.4)
+		_add_sphere(stage, 0.12, Vector3(p.x + 0.2, 5.4, p.y + 0.45), Color(0.5, 0.8, 1.0), 1.4)
+	for p in [Vector2(-9.0, 2.0), Vector2(9.0, 2.0), Vector2(-25.0, 12.0), Vector2(25.0, 12.0)]:
+		_lantern(p, Color(0.55, 0.72, 1.0), 2.2)
+	for sx2 in [-2.9, 2.9]:
+		_add_cyl(stage, 1.0, 1.2, 0.4, Vector3(sx2, 0.2, -11.6), Color(0.2, 0.16, 0.24), 10)
+		_add_sphere(stage, 0.7, Vector3(sx2, 1.0, -11.6), Color(0.4, 0.55, 1.0), 1.3, Vector3(1.0, 1.3, 1.0))
+
+## v0.5.0 — 사냥 스팟 바닥 표식 링 + 깃발 + 이름표 (제1무리~제5무리)
+func _build_spots(zd: Dictionary) -> void:
+	if not zd.has("spots"):
+		return
+	var accent: Color = zd.get("accent", Color(1.0, 0.8, 0.4))
+	for si in zd["spots"].size():
+		var spot: Dictionary = zd["spots"][si]
+		var c: Vector2 = spot["center"]
+		var rad: float = float(spot.get("radius", 2.4)) + 0.9
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = rad - 0.14
+		tm.outer_radius = rad
+		tm.rings = 40
+		tm.ring_segments = 6
+		ring.mesh = tm
+		var rm := StandardMaterial3D.new()
+		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rm.albedo_color = Color(accent.r, accent.g, accent.b, 0.62)
+		ring.material_override = rm
+		ring.position = Vector3(c.x, 0.065, c.y)
+		stage.add_child(ring)
+		# 사냥 스팟 표지 깃대 + 이름표
+		var lp: Vector2 = c + Vector2(0.0, -rad - 0.25)
+		_add_cyl(stage, 0.09, 0.12, 2.6, Vector3(lp.x, 1.3, lp.y), Color(0.42, 0.32, 0.2), 6)
+		_add_box(stage, Vector3(1.05, 0.64, 0.05), Vector3(lp.x + 0.5, 2.34, lp.y), accent.darkened(0.15), 0.0, 0.35)
+		var lbl := Label3D.new()
+		lbl.text = str(spot["name"])
+		lbl.font = Ui.sans()
+		lbl.font_size = 20
+		lbl.outline_size = 8
+		lbl.modulate = accent.lightened(0.25)
+		lbl.outline_modulate = Color(0.03, 0.02, 0.02)
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.fixed_size = true
+		lbl.pixel_size = 0.0010
+		lbl.position = Vector3(lp.x, 3.25, lp.y)
+		stage.add_child(lbl)
 
 func _build_portal(zd: Dictionary) -> void:
 	portal_pos = zd["portal"]
@@ -715,14 +1008,16 @@ func _add_npc(id: String, name: String, sp: String, h: float, pos: Vector2, labe
 	root.position = Vector3(pos.x, 0, pos.y)
 	stage.add_child(root)
 	var sheet: String = sp.replace(".png", "_sheet.png")
-	var tex: Texture2D = Ui.texture("res://assets/img/" + sheet) if ResourceLoader.exists("res://assets/img/" + sheet) else Ui.texture("res://assets/img/" + sp)
+	var used_sheet: bool = ResourceLoader.exists("res://assets/img/" + sheet)
+	var tex: Texture2D = Ui.texture("res://assets/img/" + sheet) if used_sheet else Ui.texture("res://assets/img/" + sp)
 	var spr := Sprite3D.new()
 	spr.texture = tex
 	spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	spr.shaded = false
 	spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	if tex.get_width() >= tex.get_height() * 4:
+	# v0.5.0 — 시트(8프레임) 파일은 종횡비와 무관하게 8프레임 빌보드로 표시 (npc_guild 시트 1216×306 = aspect 3.97 보정)
+	if tex != null and (used_sheet or tex.get_width() >= tex.get_height() * 4):
 		spr.hframes = 8
 		spr.frame = 6
 	var th: float = maxf(1.0, float(tex.get_height()))
@@ -753,14 +1048,20 @@ func _spawn_monster(zone: Dictionary) -> Monster:
 	var a := randf() * TAU
 	var rr := sqrt(randf()) * r * 0.85
 	var p := c + Vector2(cos(a), sin(a) * 0.7) * rr
-	var pr: Rect2 = GameData.PLAY_RECT
+	var pr: Rect2 = play_rect()
 	p.x = clampf(p.x, pr.position.x + 0.6, pr.end.x - 0.6)
 	p.y = clampf(p.y, pr.position.y + 0.6, pr.end.y - 0.6)
 	var m := Monster.new()
-	m.setup(self, str(zone["kind"]), player.level, p, 1.0)
+	m.setup(self, str(zone["kind"]), _zone_monster_level(GameData.ZONES[zone_id]), p, 1.0)
 	add_child(m)
 	monsters.append(m)
 	return m
+
+## v0.5.0 — 구역 권장 레벨 구간으로 몬스터 레벨 보정 (플레이어 레벨을 구간 안으로 클램프)
+func _zone_monster_level(zd: Dictionary) -> int:
+	var lv_min: int = int(zd.get("lv_min", 1))
+	var lv_max: int = int(zd.get("lv_max", 99))
+	return clampi(maxi(1, player.level), lv_min, lv_max)
 
 func _count_kind(kind: String) -> int:
 	var n := 0
@@ -769,27 +1070,76 @@ func _count_kind(kind: String) -> int:
 			n += 1
 	return n
 
+## 스팟 무리(si)의 살아있는 몬스터 수
+func _count_spot(si: int) -> int:
+	var n := 0
+	for m in monsters:
+		if is_instance_valid(m) and m.alive and not m.is_ally and m.spot_index == si:
+			n += 1
+	return n
+
+## 사냥 스팟(si)에 부족한 만큼 몰이사냥 무리를 채운다 (구역당 21~26마리)
+func _spawn_spot(zid: String, si: int) -> int:
+	if not GameData.ZONES.has(zid):
+		return 0
+	var zd: Dictionary = GameData.ZONES[zid]
+	var spots: Array = zd.get("spots", [])
+	if si < 0 or si >= spots.size():
+		return 0
+	var spot: Dictionary = spots[si]
+	var alive: int = _count_spot(si)
+	var total: int = int(spot["count"])
+	var need: int = total - alive
+	if need <= 0:
+		return 0
+	var c: Vector2 = spot["center"]
+	var rad: float = float(spot.get("radius", 2.4))
+	var lvl: int = _zone_monster_level(zd)
+	var pr: Rect2 = GameData.zone_rect(zid)
+	var made := 0
+	for k in need:
+		var a: float = TAU * float(alive + k) / float(maxi(1, total)) + randf() * 0.4
+		var rr: float = rad * (0.35 + 0.55 * randf())
+		var p: Vector2 = c + Vector2(cos(a), sin(a) * 0.78) * rr
+		p.x = clampf(p.x, pr.position.x + 1.2, pr.end.x - 1.2)
+		p.y = clampf(p.y, pr.position.y + 1.2, pr.end.y - 1.2)
+		var m := Monster.new()
+		m.setup(self, str(spot["kind"]), lvl, p, 1.0)
+		m.spot_index = si
+		add_child(m)
+		monsters.append(m)
+		made += 1
+	return made
+
 func _spawn_boss() -> void:
 	if boss_alive and boss != null and is_instance_valid(boss) and boss.alive:
+		return
+	var zd: Dictionary = GameData.ZONES[zone_id]
+	var bkind: String = str(zd.get("boss_kind", ""))
+	if bkind == "" or not GameData.MONSTERS.has(bkind):
 		return
 	boss_alive = true
 	boss_spawn_t = 0.0
 	var bp: Vector2 = Vector2(0.0, -4.2)
-	if GameData.ZONES[zone_id].has("boss_pos"):
-		bp = GameData.ZONES[zone_id]["boss_pos"]
+	if zd.has("boss_pos"):
+		bp = zd["boss_pos"]
+	var blv: int = _zone_monster_level(zd)
+	if bkind == "boss":
+		blv = maxi(blv, 5)
 	var m := Monster.new()
-	m.setup(self, "boss", maxi(player.level, 5), bp, 1.0)
+	m.setup(self, bkind, blv, bp, 1.0)
 	add_child(m)
 	monsters.append(m)
 	boss = m
+	var bname: String = m.mname
 	fx.ring(bp, 2.4, Color(0.95, 0.2, 0.15), 0.8, 0.4, 3.0)
 	fx.glow(bp, 5.0, Color(0.9, 0.15, 0.1), 0.8)
 	fx.pillar(bp, 1.6, Color(1.0, 0.25, 0.15), 0.7, 7.0)
-	fx.popup(bp + Vector2(0, -6.4), "적혈 도깨비왕 강림!", Color(1.0, 0.45, 0.35), 38, true)
+	fx.popup(bp + Vector2(0, -6.4), "%s 강림!" % bname, Color(1.0, 0.45, 0.35), 38, true)
 	add_shake(1.2)
 	Sfx.play("boss_roar", 0.0)
 	if hud != null:
-		hud.toast("필드 보스 [적혈 도깨비왕]이 강림했습니다! 빨간 장판은 안개보로 회피하세요!", Color(1.0, 0.62, 0.5))
+		hud.toast("필드 보스 [%s]가 강림했습니다! 빨간 장판은 안개보로 회피하세요!" % bname, Color(1.0, 0.62, 0.5))
 
 # =====================================================================
 #  메인 루프
@@ -1008,20 +1358,31 @@ func _tick(delta: float) -> void:
 			save_game()
 		return
 
-	# 구역별 리스폰
+	# 구역별 리스폰 — 사냥터는 4~5개 스팟 무리 단위로 3.5~4.5초 빠른 리젠
 	var zd: Dictionary = GameData.ZONES[zone_id]
-	for zi in zd["spawns"].size():
-		var z: Dictionary = zd["spawns"][zi]
-		if _count_kind(str(z["kind"])) < int(z["max"]):
-			zone_spawn_timers[zi] = float(zone_spawn_timers.get(zi, 0.0)) - delta
-			if zone_spawn_timers[zi] <= 0.0:
-				zone_spawn_timers[zi] = randf_range(1.8, 3.4)
-				_spawn_monster(z)
-		else:
-			zone_spawn_timers[zi] = 1.4
+	if zd.has("spots"):
+		for si in zd["spots"].size():
+			var sp_total: int = int(zd["spots"][si]["count"])
+			if _count_spot(si) < sp_total:
+				zone_spawn_timers[si] = float(zone_spawn_timers.get(si, 3.9)) - delta
+				if float(zone_spawn_timers[si]) <= 0.0:
+					_spawn_spot(zone_id, si)
+					zone_spawn_timers[si] = GameData.SPOT_RESPAWN_MAX
+			else:
+				zone_spawn_timers[si] = randf_range(GameData.SPOT_RESPAWN_MIN, GameData.SPOT_RESPAWN_MAX)
+	else:
+		for zi in zd["spawns"].size():
+			var z: Dictionary = zd["spawns"][zi]
+			if _count_kind(str(z["kind"])) < int(z["max"]):
+				zone_spawn_timers[zi] = float(zone_spawn_timers.get(zi, 0.0)) - delta
+				if zone_spawn_timers[zi] <= 0.0:
+					zone_spawn_timers[zi] = randf_range(1.8, 3.4)
+					_spawn_monster(z)
+			else:
+				zone_spawn_timers[zi] = 1.4
 
-	# 보스 등장/재등장
-	if zone_id == "altar":
+	# 보스 등장/재등장 (보스가 있는 구역: 제단·황무지·동굴·폐허·귀문관)
+	if zd.has("boss_kind"):
 		if boss_alive and (boss == null or not is_instance_valid(boss) or not boss.alive):
 			boss_alive = false
 			boss_cd = 26.0
@@ -1062,7 +1423,7 @@ func _tick(delta: float) -> void:
 		save_game()
 
 func _clamp_player_pos() -> void:
-	var r: Rect2 = GameData.PLAY_RECT
+	var r: Rect2 = play_rect()
 	player.pos.x = clampf(player.pos.x, r.position.x, r.end.x)
 	player.pos.y = clampf(player.pos.y, r.position.y, r.end.y)
 
@@ -1072,8 +1433,12 @@ func _respawn_player() -> void:
 	player.mp = player.max_mp * 0.5
 	player.invuln = 2.0
 	var sp := Vector2(0.0, 4.6)
-	if zone_id == "village":
-		sp = Vector2(-6.0, 3.5)
+	if in_dungeon():
+		sp = Vector2(0.0, 4.6)
+	elif zone_id == "village":
+		sp = Vector2(-4.0, 4.0)
+	else:
+		sp = GameData.ZONES[zone_id].get("spawn_point", Vector2(0.0, 4.6))
 	player.pos = sp
 	player.sprite.rotation.z = 0.0
 	fx.ring(player.pos, 1.8, Ui.GOLD, 0.5, 0.2, 2.5)
@@ -1289,7 +1654,7 @@ func cast_skill(idx: int, dir: Vector2) -> bool:
 							m.knock += (mc - origin).normalized() * float(s["knock"])
 		"dash":
 			var dist: float = float(s["range"])
-			var pr: Rect2 = GameData.PLAY_RECT
+			var pr: Rect2 = play_rect()
 			var endp: Vector2 = origin + dir * dist
 			endp.x = clampf(endp.x, pr.position.x, pr.end.x)
 			endp.y = clampf(endp.y, pr.position.y, pr.end.y)
@@ -1305,7 +1670,7 @@ func cast_skill(idx: int, dir: Vector2) -> bool:
 			Sfx.play("dash", -1.0)
 		"eclipse":
 			var edist: float = float(s["range"])
-			var epr: Rect2 = GameData.PLAY_RECT
+			var epr: Rect2 = play_rect()
 			var eend: Vector2 = origin + dir * edist
 			eend.x = clampf(eend.x, epr.position.x, epr.end.x)
 			eend.y = clampf(eend.y, epr.position.y, epr.end.y)
@@ -1661,7 +2026,7 @@ func _update_enemy_projectiles(delta: float) -> void:
 				player.on_perfect_dodge()
 			else:
 				damage_player(float(ep["dmg"]), ep["pos"])
-		var pr: Rect2 = GameData.PLAY_RECT
+		var pr: Rect2 = play_rect()
 		var out_of: bool = ep["life"] <= 0.0 or ep["pos"].x < pr.position.x - 2.0 or ep["pos"].x > pr.end.x + 2.0 or ep["pos"].y < pr.position.y - 2.0 or ep["pos"].y > pr.end.y + 2.0
 		if hit or out_of:
 			node.queue_free()
@@ -1766,13 +2131,38 @@ func _auto_hunt(delta: float) -> void:
 			do_basic_attack(dirn)
 
 func _pick_auto_target() -> Monster:
-	var best: Monster = null
-	var best_score := 1e9
 	var ppos: Vector2 = player.pos
 	var want: String = quest_guide_kind
 	var filter_kind: bool = want != "" and want != "*" and want != "boss"
 	if want == "boss" and boss != null and is_instance_valid(boss) and boss.alive:
 		return boss
+	# v0.5.0 스팟 몰이사냥 — 가장 가까운 '살아있는 스팟 무리'를 골라 그 안에서 목표를 선택
+	var zd: Dictionary = GameData.ZONES[zone_id]
+	if not in_dungeon() and zd.has("spots") and not filter_kind and want != "boss":
+		var best_near: Monster = null
+		var best_score := 1e9
+		for si in zd["spots"].size():
+			var spot: Dictionary = zd["spots"][si]
+			var members: Array = []
+			for m in monsters:
+				if is_instance_valid(m) and m.alive and not m.is_ally and m.spot_index == si:
+					members.append(m)
+			if members.is_empty():
+				continue
+			var dspot: float = (spot["center"] as Vector2).distance_to(ppos)
+			var score: float = dspot - float(members.size()) * 0.7
+			if score < best_score:
+				best_score = score
+				var bn := 1e9
+				for mm in members:
+					var dm: float = (mm as Monster).pos.distance_to(ppos)
+					if dm < bn:
+						bn = dm
+						best_near = mm
+		if best_near != null:
+			return best_near
+	var best: Monster = null
+	var best_score2 := 1e9
 	for m in monsters:
 		if not is_instance_valid(m) or not m.alive or m.is_ally:
 			continue
@@ -1781,11 +2171,11 @@ func _pick_auto_target() -> Monster:
 		if want == "boss" and not m.is_boss:
 			continue
 		var d: float = m.pos.distance_to(ppos)
-		var score: float = d
+		var score2: float = d
 		if m.is_boss:
-			score *= 0.6
-		if score < best_score:
-			best_score = score
+			score2 *= 0.6
+		if score2 < best_score2:
+			best_score2 = score2
 			best = m
 	return best
 
@@ -1797,13 +2187,27 @@ func _pick_roam_point() -> Vector2:
 		if gc != Vector2.INF:
 			return gc + Vector2(randf_range(-1.2, 1.2), randf_range(-0.8, 0.8))
 	var zd: Dictionary = GameData.ZONES[zone_id]
-	var zones: Array = zd["spawns"]
+	# v0.5.0 — 가장 가까운 살아있는 스팟 무리로 이동해 광역 몰이사냥
+	if zd.has("spots"):
+		var best := Vector2.INF
+		var bd := 1e9
+		for si in zd["spots"].size():
+			var spot: Dictionary = zd["spots"][si]
+			var c: Vector2 = spot["center"]
+			var alive: bool = _count_spot(si) > 0
+			var d: float = c.distance_to(player.pos) + (0.0 if alive else 500.0)
+			if d < bd:
+				bd = d
+				best = c
+		if best != Vector2.INF:
+			return best + Vector2(randf_range(-0.7, 0.7), randf_range(-0.5, 0.5))
+	var zones: Array = zd.get("spawns", [])
 	if zones.size() > 0 and randf() < 0.85:
 		var z: Dictionary = zones[randi() % zones.size()]
-		var c: Vector2 = z["center"]
-		return c + Vector2(randf_range(-1.0, 1.0), randf_range(-0.7, 0.7))
-	var r: Rect2 = GameData.PLAY_RECT
-	return Vector2(randf_range(r.position.x + 2.0, r.end.x - 2.0), randf_range(r.position.y + 2.0, r.end.y - 2.0))
+		var c2: Vector2 = z["center"]
+		return c2 + Vector2(randf_range(-1.0, 1.0), randf_range(-0.7, 0.7))
+	var r: Rect2 = play_rect()
+	return Vector2(randf_range(r.position.x + 3.0, r.end.x - 3.0), randf_range(r.position.y + 3.0, r.end.y - 3.0))
 
 func _guide_roam_center() -> Vector2:
 	var want: String = quest_guide_kind
@@ -1814,13 +2218,22 @@ func _guide_roam_center() -> Vector2:
 	var zd: Dictionary = GameData.ZONES[zone_id]
 	var best := Vector2.INF
 	var bd := 1e9
-	for z in zd["spawns"]:
+	if zd.has("spots"):
+		for spot in zd["spots"]:
+			if want == "*" or str(spot["kind"]) == want:
+				var c: Vector2 = spot["center"]
+				var d: float = c.distance_to(player.pos)
+				if d < bd:
+					bd = d
+					best = c
+		return best
+	for z in zd.get("spawns", []):
 		if want == "*" or str(z["kind"]) == want:
-			var c: Vector2 = z["center"]
-			var d: float = c.distance_to(player.pos)
-			if d < bd:
-				bd = d
-				best = c
+			var c2: Vector2 = z["center"]
+			var d2: float = c2.distance_to(player.pos)
+			if d2 < bd:
+				bd = d2
+				best = c2
 	return best
 
 func _auto_use_skills(t: Monster, dist: float, dirn: Vector2) -> void:
@@ -2017,9 +2430,9 @@ func on_monster_killed(m: Monster) -> void:
 		add_shake(1.5)
 		fx.ring(cx, 2.2, Color(1.0, 0.5, 0.3), 0.8, 0.4, 3.0)
 		fx.pillar(cx, 1.8, Color(1.0, 0.65, 0.25), 0.8, 8.0)
-		fx.popup(pos + Vector2(0, -m.height - 0.5), "적혈 도깨비왕 처치!", Color(1.0, 0.8, 0.3), 38, true)
+		fx.popup(pos + Vector2(0, -m.height - 0.5), "%s 처치!" % m.mname, Color(1.0, 0.8, 0.3), 38, true)
 		if hud != null:
-			hud.toast("적혈 도깨비왕 처치! 보스 전리품이 쏟아집니다!", Ui.GOLD)
+			hud.toast("%s 처치! 보스 전리품이 쏟아집니다!" % m.mname, Ui.GOLD)
 			hud.flash_screen(Color(1.0, 0.85, 0.5, 0.5), 0.35)
 	else:
 		player.kills += 1
@@ -2525,33 +2938,40 @@ func near_context() -> Dictionary:
 	if portal_pos != Vector2.ZERO and player.pos.distance_to(portal_pos) < 1.9:
 		return {"kind": "portal", "text": "포탈 이동 → %s" % str(GameData.ZONES[portal_to]["name"]), "zone": portal_to}
 	for n in npcs:
-		if player.pos.distance_to(n["pos"]) < 2.3:
-			if n["id"] == "merchant":
-				return {"kind": "merchant", "text": "행상 도령 — 상점 열기", "npc": n["id"]}
-			return {"kind": "elder", "text": "촌장 달구와 이야기", "npc": n["id"]}
+		if player.pos.distance_to(n["pos"]) < 2.5:
+			var nid: String = str(n["id"])
+			return {"kind": nid, "text": "[대화] %s" % str(n["name"]), "npc": nid, "name": str(n["name"])}
 	return {}
 
 func context_tapped() -> void:
 	var ctx: Dictionary = near_context()
 	if ctx.is_empty():
 		return
-	match ctx["kind"]:
-		"portal":
-			travel_to_zone(str(ctx["zone"]))
-		"merchant":
-			Sfx.play("click", -3.0)
+	var ck: String = str(ctx["kind"])
+	if ck == "portal":
+		travel_to_zone(str(ctx["zone"]))
+		return
+	var nid2: String = str(ctx.get("npc", ""))
+	var nd: Dictionary = GameData.NPCS.get(nid2, {})
+	if nd.is_empty():
+		return
+	Sfx.play("click", -3.0)
+	match str(nd.get("action", "tab")):
+		"shop":
 			if game != null:
-				game.open_shop()
-		"elder":
-			Sfx.play("click", -3.0)
+				game.open_shop(int(nd.get("shop_mode", 0)))
 			if hud != null:
-				var lines: Array = [
-					"촌장 달구: \"여명의 도사여, 같은 계열 도술 3개를 모으면 각성비기가 깨어난다네.\"",
-					"촌장 달구: \"보스의 붉은 장판이 보이면 안개보를 써서 무적 회피를 노리게!\"",
-					"촌장 달구: \"구석진 곳의 숨은 보물상자에는 새 도술과 외형이 들어 있지.\"",
-					"촌장 달구: \"요괴 도감(화첩)을 채울수록 영구히 강해진다네.\"",
-				]
-				hud.toast(lines[randi() % lines.size()], Ui.GOLD)
+				hud.toast("%s — %s" % [str(nd["name"]), str(nd.get("role", ""))], Ui.GOLD)
+		"roadmap":
+			if game != null:
+				game.open_menu(int(nd.get("tab", 11)))
+			if hud != null:
+				hud.banner("성장 로드맵", "%s — %s" % [str(nd["name"]), str(nd.get("role", ""))], Ui.GOLD)
+		_:
+			if game != null:
+				game.open_menu(int(nd.get("tab", 0)))
+			if hud != null:
+				hud.toast("%s — %s" % [str(nd["name"]), str(nd.get("role", ""))], Ui.GOLD)
 
 # =====================================================================
 #  가이드 퀘스트
@@ -2693,7 +3113,7 @@ func quest_panel_tapped() -> void:
 			if z != "" and z != zone_id:
 				travel_to_zone(z)
 			quest_guide_kind = str(q["target"]) if str(q["type"]) == "kill" else "*"
-			if quest_guide_kind == "boss" and not boss_alive and zone_id == "altar":
+			if quest_guide_kind == "boss" and not boss_alive and GameData.ZONES[zone_id].has("boss_kind"):
 				_spawn_boss()
 			auto_hunt = true
 			quest_auto_tap = true
@@ -2885,9 +3305,17 @@ func exit_dungeon(_abandoned: bool = true) -> void:
 	fx.ring(player.pos, 1.2, Color(0.6, 0.9, 1.0), 0.5, 0.2, 2.4)
 	save_game()
 
+## v0.5.0 — 사냥터 Lv.1~99 스케일에 맞춰 비경·전장 스폰 레벨을 기존 곡선과 동일한 난이도로 보정
+func _legacy_curve_level(raw_level: int) -> int:
+	var old_atk: float = 1.0 + 0.10 * float(maxi(0, raw_level - 1))
+	var lv: int = maxi(1, raw_level)
+	while lv > 1 and GameData.monster_atk_mult(lv) > old_atk:
+		lv -= 1
+	return lv
+
 func _spawn_dungeon_monster(kind: String, pos: Vector2, level: int, hp_bonus: float = 1.0) -> Monster:
 	var m := Monster.new()
-	m.setup(self, kind, maxi(1, level), pos, hp_bonus)
+	m.setup(self, kind, _legacy_curve_level(maxi(1, level)), pos, hp_bonus)
 	add_child(m)
 	monsters.append(m)
 	return m
@@ -4071,7 +4499,10 @@ func compute_offline_reward(elapsed_sec: float) -> Dictionary:
 	var exp_sum := 0.0
 	var gold_sum := 0.0
 	var n_kinds := 0
-	for sp in zd.get("spawns", []):
+	var sp_list: Array = zd.get("spots", [])
+	if sp_list.is_empty():
+		sp_list = zd.get("spawns", [])
+	for sp in sp_list:
 		var md: Dictionary = GameData.MONSTERS.get(str(sp["kind"]), {})
 		if md.is_empty():
 			continue
@@ -4353,7 +4784,14 @@ func enhance_gear(it: Dictionary) -> bool:
 	var lvl: int = int(it.get("enh", 0))
 	if lvl >= GameData.ENH_MAX:
 		if hud != null:
-			hud.toast("이미 +%d 최대 강화입니다 — [개방]으로 돌파 단계를 여세요" % GameData.ENH_MAX, Ui.GOLD)
+			hud.toast("이미 +%d 최대 강화(만강)입니다" % GameData.ENH_MAX, Ui.GOLD)
+		return false
+	# +51~+100 초월 강화 게이트 (개방 → 돌파 1/2/3 → 각성 1/2 연계)
+	var gate: Dictionary = GameData.enh_gate(it, lvl + 1)
+	if not bool(gate["ok"]):
+		if hud != null:
+			hud.toast("+%d 초월 강화에는 [%s] 완료가 필요합니다 — +50 이후는 개방·돌파·각성과 연계됩니다" % [lvl + 1, str(gate["need"])])
+		Sfx.play("click", -8.0)
 		return false
 	var c: Dictionary = GameData.enh_cost(lvl)
 	var need_g: int = int(c["gold"])
@@ -4371,8 +4809,12 @@ func enhance_gear(it: Dictionary) -> bool:
 	player.recalc()
 	if hud != null:
 		var next_lbl: String = "+%d" % (lvl + 1)
-		if lvl + 1 == GameData.ENH_MAX:
-			hud.toast("강화 완료! [%s] +%d — [개방] 가능! (실패 없는 강화)" % [it["name"], GameData.ENH_MAX], Ui.GOLD)
+		if lvl + 1 == GameData.ENH_OPEN_REQ:
+			hud.toast("강화 완료! [%s] +%d — [개방] 가능! (실패 없는 강화)" % [it["name"], GameData.ENH_OPEN_REQ], Ui.GOLD)
+		elif lvl + 1 == GameData.ENH_MAX:
+			hud.toast("만강 달성! [%s] +%d — 초월 강화 완료!" % [it["name"], GameData.ENH_MAX], Ui.GOLD)
+		elif lvl + 1 > GameData.ENH_OPEN_REQ:
+			hud.toast("초월 강화 성공! [%s] %s (재료 %s 엽전 · 강화석 %d · 실패 없음)" % [it["name"], next_lbl, Ui.fmt(need_g), need_s], Color(1.0, 0.78, 0.42))
 		else:
 			hud.toast("강화 성공! [%s] %s (재료 %s 엽전 · 강화석 %d · 실패 없음)" % [it["name"], next_lbl, Ui.fmt(need_g), need_s], Color(1.0, 0.86, 0.5))
 	Sfx.play("click", -3.0, 1.05 + 0.004 * float(lvl))
@@ -4398,9 +4840,9 @@ func open_gear(it: Dictionary) -> bool:
 	if it == null or it.is_empty():
 		return false
 	GameData.normalize_gear(it)
-	if int(it.get("enh", 0)) < GameData.ENH_MAX:
+	if int(it.get("enh", 0)) < GameData.ENH_OPEN_REQ:
 		if hud != null:
-			hud.toast("%s 개방에는 +%d 강화가 필요합니다 (현재 +%d)" % [it["name"], GameData.ENH_MAX, int(it.get("enh", 0))])
+			hud.toast("%s 개방에는 +%d 강화가 필요합니다 (현재 +%d)" % [it["name"], GameData.ENH_OPEN_REQ, int(it.get("enh", 0))])
 		Sfx.play("click", -8.0)
 		return false
 	if int(it.get("opened", 0)) == 1:
@@ -5092,6 +5534,7 @@ func run_test_action(action: String) -> void:
 		"offline": test_offline_2h()
 		"market": market_refresh()
 		"level": test_level_up()
+		"levelmax": test_level_max()
 		"skills": test_unlock_all_skills()
 		"cosmetics": test_unlock_cosmetics()
 		"talismans": test_give_talismans()
@@ -5131,6 +5574,64 @@ func test_level_up(n: int = 5) -> bool:
 	if hud != null:
 		hud.toast("TEST: +%d 레벨 → Lv.%d" % [ups, player.level], Ui.GOLD)
 	return ups > 0
+
+## v0.5.0 — Lv.99 즉시 달성 (성장 로드맵·귀문관 테스트용)
+func test_level_max() -> bool:
+	if player.level >= 99:
+		return false
+	var guard := 0
+	while player.level < 99 and guard < 200:
+		guard += 1
+		player.gain_exp(float(GameData.exp_needed(player.level) - player.exp))
+	if hud != null:
+		hud.toast("TEST: Lv.99 달성 — 성장 로드맵 · 귀문관 고갯마루 해금!", Ui.GOLD)
+		if hud.world == self and hud.quest_done_pulse >= 0.0:
+			hud.banner("Lv.99 달성!", "여명의 정점 — 귀문관 고갯마루에 도전하세요", Ui.GOLD)
+	Sfx.play("levelup", -2.0, 1.3)
+	return true
+
+## v0.5.0 — 금전상 금옥: 금전 전용 보조 상점 구매
+func buy_gold_shop(id: String) -> bool:
+	var def: Dictionary = {}
+	for d in GameData.GOLD_SHOP:
+		if str(d["id"]) == id:
+			def = d
+			break
+	if def.is_empty():
+		return false
+	var price: int = int(def["price"])
+	if player.gold_coin < price:
+		if hud != null:
+			hud.toast("금전이 부족합니다 — %d 필요 (보유 %d) · 보스·문파·비경·거래소에서 획득" % [price, player.gold_coin])
+		Sfx.play("click", -8.0)
+		return false
+	player.gold_coin -= price
+	var n: int = int(def.get("n", 1))
+	match str(def["kind"]):
+		"break":
+			player.break_stones += n
+		"stones":
+			player.stones += n
+		"yeongdan_high":
+			player.yeongdan["high"] = int(player.yeongdan.get("high", 0)) + n
+		"shards":
+			player.skill_shards += n
+		"gi":
+			player.gi_stones += n
+		"tokens":
+			player.sect_tokens += n
+		"blueprint3":
+			give_blueprint(GameData.random_blueprint_id(0.0, 3), n, true)
+		"blueprint4":
+			give_blueprint(GameData.random_blueprint_id(0.0, 4), n, true)
+	var msg: String = "금전상 금옥: [%s] 구매 완료 (-%d 금전)" % [str(def["name"]), price]
+	if str(def["kind"]) == "blueprint3" or str(def["kind"]) == "blueprint4":
+		msg = "금전상 금옥: %s %d장 획득 (-%d 금전)" % [str(def["name"]), n, price]
+	if hud != null:
+		hud.toast(msg, Ui.GOLD)
+	Sfx.play("talisman", -3.0, 1.1)
+	save_game()
+	return true
 
 func test_unlock_all_skills() -> int:
 	var n := 0
@@ -5323,6 +5824,6 @@ static func read_save() -> Dictionary:
 	var txt := f.get_as_text()
 	f.close()
 	var parsed = JSON.parse_string(txt)
-	if parsed is Dictionary and int(parsed.get("ver", 0)) in [1, 2, 3, 4] and parsed.has("deck"):
+	if parsed is Dictionary and int(parsed.get("ver", 0)) in [1, 2, 3, 4, 5] and parsed.has("deck"):
 		return parsed
 	return {}

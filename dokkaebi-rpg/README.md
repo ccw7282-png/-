@@ -1,11 +1,37 @@
 # 👹 도깨비전 : 여명록 (Dokkaebi Chronicle: Dawn Record)
 
-**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.4.1 (신규 K-판타지 BGM + BGM ON/OFF 토글)**
+**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.5.0 (8구역 대확장 · NPC 8명 · 스팟 몰이사냥 · Lv.1~99 · +100 초월 강화)**
 
 Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.5D(K-판타지) 액션 RPG입니다.
 3D 한옥 마을·대나무숲·안개 고개·혈월 제단 위에 **2D 빌보드 스프라이트**(`Sprite3D`)로 캐릭터·요괴·보스·상자를 올린
 **2.5D 하이브리드 비주얼**과, 무직업 4계열 도술 덱·각성비기(궁극기)·안개보 회피·후판정 보스전을 구현했습니다.
 세계관·명칭·스토리·아트·사운드는 **100% 오리지널 제작물**이며 특정 상용 게임의 고유 명사·이미지를 사용하지 않습니다.
+
+### 🌏 v0.5.0 — 한옥 마을·사냥터 대확장, NPC 8명, 스팟 몰이사냥, Lv.1~99 8구역
+
+| 타이틀 (v0.5.0) | 한옥 마을 HUD — 좌측 드랍 미니 로그 · [월드맵] 버튼 | 월드맵 / 구역 선택 모달 (8구역 · [추천] 뱃지 · 1클릭 축지술) |
+|---|---|---|
+| ![title050](docs/screenshots_v0.5.0/01_title_v050.png) | ![hud050](docs/screenshots_v0.5.0/02_hud_village_v050.png) | ![wm](docs/screenshots_v0.5.0/03_worldmap_modal.png) |
+
+| 망령의 폐허 — 스팟 표식(제1무리~제5무리) | AUTO 몰이사냥 + 좌측 드랍 미니 로그 | 성장 로드맵 (Lv.1~99) 탭 |
+|---|---|---|
+| ![ruins](docs/screenshots_v0.5.0/04_ruins_field_spots.png) | ![toast](docs/screenshots_v0.5.0/05_ruins_auto_battle_toastlog.png) | ![roadmap](docs/screenshots_v0.5.0/07_roadmap_tab.png) |
+
+| 비경지기 미누 — `[대화] 비경지기 미누` | NPC 대화 → 비경 탭 바로 열림 | 촌장 달구 — `[대화] 촌장 달구` |
+|---|---|---|
+| ![npc1](docs/screenshots_v0.5.0/08_village_npc_context_keeper.png) | ![npc2](docs/screenshots_v0.5.0/09_npc_keeper_dungeon_tab.png) | ![npc3](docs/screenshots_v0.5.0/21_village_plaza_north.png) |
+
+| 푸른 대숲 스팟 | 대숲 AUTO 몰이사냥 | 귀문관 고갯마루 — 귀문 대왕 |
+|---|---|---|
+| ![bamboo](docs/screenshots_v0.5.0/11_bamboo_spots_field.png) | ![bamboo2](docs/screenshots_v0.5.0/12_bamboo_auto_battle.png) | ![pass](docs/screenshots_v0.5.0/14_pass_field_boss_bar.png) |
+
+| 황무지 옛터 | 독기 동굴 | TEST 패널 (4열 25버튼 · Lv.99 즉시 달성) |
+|---|---|---|
+| ![waste](docs/screenshots_v0.5.0/16_waste_field.png) | ![cave](docs/screenshots_v0.5.0/17_cave_field.png) | ![test](docs/screenshots_v0.5.0/10_test_modal_v050.png) |
+
+| 상점 — 잡화상 복이(엽전) | 상점 — 금전상 금옥(금전) | 로드맵 (마을) |
+|---|---|---|
+| ![shop0](docs/screenshots_v0.5.0/22_menu_shop_yeopjeon.png) | ![shop1](docs/screenshots_v0.5.0/23_menu_shop_gold_geumok.png) | ![roadmap2](docs/screenshots_v0.5.0/24_roadmap_tab_village.png) |
 
 ### 🎵 v0.4.1 — 신규 K-판타지 BGM 교체 + HUD BGM ON/OFF 토글
 
@@ -51,15 +77,25 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.
 |---|---|---|
 | ![deck](docs/screenshots_v0.4.0/27_menu_deck_v4.png) | ![modal](docs/screenshots_v0.4.0/25_dungeon_modal_v4.png) | ![field](docs/screenshots_v0.4.0/26_field_battle_v4.png) |
 
-> v0.1.0 스크린샷은 `docs/screenshots/`, v0.2.0 21장은 `docs/screenshots_v0.2.0/`, v0.3.0 26장은 `docs/screenshots_v0.3.0/`, v0.4.0 29장은 `docs/screenshots_v0.4.0/`, v0.4.1 5장은 `docs/screenshots_v0.4.1/`에 있습니다.
+> v0.1.0 스크린샷은 `docs/screenshots/`, v0.2.0 21장은 `docs/screenshots_v0.2.0/`, v0.3.0 26장은 `docs/screenshots_v0.3.0/`, v0.4.0 29장은 `docs/screenshots_v0.4.0/`, v0.4.1 5장은 `docs/screenshots_v0.4.1/`, v0.5.0 18장은 `docs/screenshots_v0.5.0/`에 있습니다.
 
 ## 📲 설치
 
-- 파일: **`dokkaebi-rpg-v0.4.1.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36, versionCode 5)
+- 파일: **`dokkaebi-rpg-v0.5.0.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36, versionCode 6)
 - 패키지명: `com.siuju.dokkaebirpg` · 앱 이름: **도깨비전: 여명록** · 가로(landscape) 전용
 - 서명: 자체 서명 릴리즈 키 (**APK Signature Scheme v2/v3** `apksigner verify` 통과)
 - 설치: APK를 폰으로 받아 탭 → *출처를 알 수 없는 앱 설치* 허용.
   Play Protect가 "보안 위험" 경고를 띄우면 **"무시하고 설치(계속)"** 를 선택하세요. (자체 서명 APK라 정상)
+
+## 🆕 v0.5.0 추가 고도화 (대확장)
+
+- **드랍 토스트 시야 가림 해결**: 중앙(`y=168`) 토스트 → 퀘스트 패널 아래 좌측 컴팩트 미니 로그(최대 4줄·반투명·13px·중앙 반경 350px 밖).
+- **한옥 마을 2.6배 확장(68×38)**: 기와집 8채·대문·연못+다리·장터 4채·석등·장승·벚나무·허수아비 + **NPC 8명**(촌장 달구·잡화상 복이·금전상 금옥·도술사부 라심·대장장이 쇠돌·외형상 청화·문파사부 백운·비경지기 미누). 근처에서 `[대화] 이름` → 기능 탭/상점 즉시 오픈. 금전 상점 8종·상점 모드 칩.
+- **사냥터 2.3배 확장(60×33) + 스팟 몰이사냥**: 구역마다 4~5개 스팟(제1무리~) × 5~6마리 = 구역당 21~25마리, 3.5~4.5초 빠른 리젠, AUTO는 가장 가까운 살아있는 스팟 무리로 이동.
+- **8개 구역 · Lv.1~99**: 황무지 옛터(40~55)·독기 동굴(55~72)·망령의 폐허(72~88)·귀문관 고갯마루(88~99+) 추가 — 신규 요괴·필드보스 16종, 숨은 상자 총 24개, 구역 올클리어 보상 8종. 성장 곡선(Lv.1~99) 재설계.
+- **+100 초월 강화**: +51~+100(개방→돌파 1/2/3→각성 1/2 게이트 연계, +100 배율 2.75×).
+- **[월드맵] 모달**: 8개 구역 카드(권장 레벨·전투력·상자 n/3·[추천] 뱃지) 1클릭 축지술 이동. **메뉴 [성장] 로드맵 탭**(Lv.1~99 마일스톤·추천 사냥터·1클릭 이동).
+- 상세: `docs/RELEASE_NOTES_v0.5.0.md` · 자동 테스트 **589 통과 / 0 실패** · 저장 `v5`(v1~v4 호환).
 
 ## 🆕 v0.4.1 추가 고도화
 
@@ -108,7 +144,7 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.
 ### 1) 2.5D 하이브리드 비주얼 (원작 감성)
 - **3D 월드**: `Node3D` 기반 바닥 지형(구역별 텍스처 3D 평면) + **3D 한옥 기와집·기단·대문 기둥·석등·장승·벚나무·허수아비·대나무·바위·핀나무·제단·토템·화로·포탈**을 프리미티브 메시로 구성.
 - `DirectionalLight3D`(그림자) + `WorldEnvironment`(구역별 하늘·주변광·안개·톤) + 구역별 `OmniLight3D`로 K-판타지 공간감.
-- **2D 빌보드 스프라이트**: 플레이어(여명 도사)·탈것·요괴 6종·NPC 2종·보물상자가 `Sprite3D`(Y축 빌보드, alpha cut, 발밑 그림자)로 배치.
+- **2D 빌보드 스프라이트**: 플레이어(여명 도사)·탈것·요괴 22종·NPC 8명·보물상자가 `Sprite3D`(Y축 빌보드, alpha cut, 발밑 그림자)로 배치.
 - 투사체·참격·낙뢰·기둥·장판 경고·데미지 숫자는 3D 메시/`Label3D` 이펙트(`Fx.gd`).
 - **카메라**: 쿼터뷰 `Camera3D` 추적 + **시점 회전 버튼(◀ ▶, 45° 단위)** 으로 360° 회전. 조이스틱 이동은 카메라 기준으로 자동 변환.
 - 렌더러: `gl_compatibility` (GLES3 / WebGL2) — Android 폰과 Playwright Chromium(WebGL2) 모두에서 렌더링 확인.
