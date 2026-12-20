@@ -58,6 +58,13 @@ var am_panel_rect := Rect2()
 var wm_btn_rects: Array = []
 var wm_close_rect := Rect2()
 var wm_panel_rect := Rect2()
+# ---- v0.6.0 이면 사냥터 모달 · 결계지 단계 선택 ----
+var wm_mirror_rect := Rect2()
+var mirror_btn_rects: Array = []
+var mirror_close_rect := Rect2()
+var mirror_panel_rect := Rect2()
+var am_stage_mode := false
+var am_back_rect := Rect2()
 var toast_draw_rects: Array = []
 var _skill_tex: Array = []
 var _ult_tex: Texture2D = null
@@ -564,6 +571,8 @@ func _draw() -> void:
 			_draw_arena_modal()
 		elif modal_kind == "worldmap":
 			_draw_worldmap_modal()
+		elif modal_kind == "mirror":
+			_draw_mirror_modal()
 		else:
 			_draw_test_modal()
 
@@ -597,6 +606,15 @@ func _draw_status(p: Player) -> void:
 	var exp_r := Rect2(26, 100, 254, 6)
 	Ui.bar(self, exp_r, float(p.exp) / float(need), Color(0.95, 0.78, 0.3), Color(0.05, 0.04, 0.03, 0.88), 3)
 	Ui.rtext(self, Vector2(370, 94), "EXP %d%%" % int(clampf(float(p.exp) / float(need), 0.0, 1.0) * 100.0), 13, Ui.TEXT_DIM)
+	# v0.6.0 — 전투력 기반 보상 감소 경고 (고위험/하위 사냥터)
+	if not world.in_dungeon():
+		var rtxt: String = GameData.reward_pct_text(p.power(), world.current_reward_zone_rec())
+		if rtxt != "":
+			var st: String = world.current_reward_state()
+			var wc: Color = Color(1.0, 0.45, 0.38) if st == "high_risk" else Color(1.0, 0.8, 0.4)
+			var wr := Rect2(size.x - 16.0 - 368.0, 176.0, 368.0, 24.0)
+			Ui.panel(self, wr, Color(0.18, 0.06, 0.05, 0.92) if st == "high_risk" else Color(0.16, 0.12, 0.05, 0.92), wc, 7, 1, 0)
+			Ui.ctext(self, wr, "%s  권장 전투력 %s" % [rtxt, Ui.fmt(int(world.current_reward_zone_rec()))], 13, wc, Ui.sans(), 2)
 	# 엽전 / 금전 / 처치 / 화첩
 	draw_circle(Vector2(31, 141), 10.0, Color(0.35, 25.0 / 100.0, 0.05))
 	draw_circle(Vector2(31, 141), 8.5, Color(1.0, 0.82, 0.3))
@@ -835,7 +853,7 @@ func _draw_dungeon_bar() -> void:
 	else:
 		Ui.ltext(self, Vector2(x + 12.0, 38.0), world.dungeon_progress_text(), 13, Ui.TEXT, Ui.sans(), 1)
 
-## v0.4.0 문파 전장 상단 바 — 결계지 수호전(석등 HP) / 유물 쟁탈전(4파전 점수)
+## v0.4.0 / v0.6.0 문파 전장 상단 바 — 결계지 수호전(석등 HP·보호막·성소·단계) / 유물 쟁탈전(4파전·황금 신기) / 요신 토벌령(등급)
 func _draw_arena_bar() -> void:
 	if not world.is_arena():
 		return
@@ -845,18 +863,47 @@ func _draw_arena_bar() -> void:
 	var x := 392.0
 	var r := Rect2(x, 8.0, w, 62.0)
 	Ui.panel(self, r, Color(0.04, 0.05, 0.06, 0.93), Color(ac.r, ac.g, ac.b, 0.92), 10, 2, 3)
-	Ui.ltext(self, Vector2(x + 10.0, 3.0), str(dd["name"]), 17, ac.lightened(0.15), Ui.serif(), 2)
+	var mode: String = world.arena_mode()
+	var title_txt: String = str(dd["name"])
+	if mode == "defense":
+		title_txt = "결계지 수호전 %d단계" % world.arena_defense_stage
+	Ui.ltext(self, Vector2(x + 10.0, 3.0), title_txt, 16, ac.lightened(0.15), Ui.serif(), 2)
 	Ui.rtext(self, Vector2(x + w - 66.0, 6.0), world.dungeon_timer_text(), 16, Ui.GOLD, Ui.sans(), 2)
 	dungeon_leave_rect = Rect2(x + w - 58.0, 4.0, 50.0, 23.0)
 	Ui.button(self, dungeon_leave_rect, "나가기", {"size": 11})
-	if world.arena_mode() == "defense":
+	if mode == "defense":
 		var pct: float = world.arena_lantern_pct()
-		var bar_r := Rect2(x + 10.0, 30.0, 182.0, 14.0)
+		var bar_r := Rect2(x + 10.0, 25.0, 160.0, 15.0)
 		var lc: Color = Color(0.55, 0.85, 1.0) if pct > 0.35 else Color(1.0, 0.55, 0.4)
 		Ui.bar(self, bar_r, pct, lc, Color(0.03, 0.04, 0.06, 0.9), 5)
-		Ui.ctext(self, bar_r, "수호 석등  %d / %d" % [int(ceil(world.arena_lantern_hp)), int(world.arena_lantern_max)], 11, Color(1, 0.96, 0.92), Ui.sans(), 3)
-		Ui.ltext(self, Vector2(x + 198.0, 28.0), "웨이브 %d · 처치 %d · 남은 요괴 %d · 동료 %d명" % [world.arena_wave_n, world.arena_defense_kills, world._defense_enemy_count(), world._arena_ally_count()], 12, Ui.TEXT, Ui.sans(), 2)
-		Ui.ltext(self, Vector2(x + 10.0, 46.0), "3방향 관문에서 몰려오는 요괴로부터 수호 석등을 지켜내세요 (90초)", 10, Ui.TEXT_DIM, Ui.sans(), 1)
+		var sup: float = world.arena_lantern_shield_pct()
+		if sup > 0.0:
+			draw_rect(Rect2(bar_r.position.x + 2.0, bar_r.position.y + 1.0, (bar_r.size.x - 4.0) * sup, 3.0), Color(0.62, 0.9, 1.0, 0.9))
+		Ui.ctext(self, bar_r, "석등 %d / %d" % [int(ceil(world.arena_lantern_hp)), int(ceil(world.arena_lantern_max))], 11, Color(1, 0.96, 0.92), Ui.sans(), 3)
+		Ui.ltext(self, Vector2(x + 178.0, 22.0), "웨이브 %d · 처치 %d · 동료 %d명" % [world.arena_wave_n, world.arena_defense_kills, world._arena_ally_count()], 11, Ui.TEXT, Ui.sans(), 2)
+		var timers: String = "성소 %ds/%ds · 수리 %s · 보호막 %d%%" % [int(ceil(maxf(0.0, float(world.arena_sanctum_t[0])))), int(ceil(maxf(0.0, float(world.arena_sanctum_t[1])))), ("등장!" if world.arena_repair_active else "%ds" % int(ceil(maxf(0.0, world.arena_repair_t)))), int(round(sup * 100.0))]
+		Ui.ltext(self, Vector2(x + 178.0, 36.0), timers, 10, Color(0.82, 0.9, 1.0), Ui.sans(), 1)
+		var sub_txt: String = "180초 사수 · 성소 2곳 · 중간 정예 관문장 · 마지막 30초 거대 보스"
+		if world.arena_boss_spawned:
+			sub_txt = "거대 문파 보스 난입! 석등을 지켜내세요"
+		elif world.arena_elite_spawned:
+			sub_txt = "정예 관문장 출현 — 성소로 아군 전체 버프를 받으세요"
+		Ui.ltext(self, Vector2(x + 10.0, 49.0), sub_txt, 10, Ui.TEXT_DIM, Ui.sans(), 1)
+	elif mode == "trial":
+		var bm: Monster = world.trial_boss
+		var bar_r := Rect2(x + 10.0, 29.0, w - 20.0, 14.0)
+		var ratio: float = 0.0
+		var bname: String = GameData.ARENA_TRIAL_BOSS_NAME
+		var bhp: float = 0.0
+		if bm != null and is_instance_valid(bm):
+			ratio = clampf(bm.hp / maxf(bm.max_hp, 1.0), 0.0, 1.0)
+			bname = bm.mname
+			bhp = maxf(0.0, bm.hp)
+		Ui.bar(self, bar_r, ratio, Color(0.95, 0.42, 0.22), Color(0.06, 0.02, 0.02, 0.9), 5)
+		Ui.ctext(self, bar_r, "%s  %s / %s" % [bname, Ui.fmt(int(ceil(bhp))), Ui.fmt(int(ceil(world.trial_boss_max_hp)))], 10, Color(1, 0.95, 0.9), Ui.sans(), 3)
+		var gtxt: String = world.trial_grade()
+		var gc: Color = GameData.trial_grade_color(gtxt)
+		Ui.ltext(self, Vector2(x + 10.0, 46.0), "기여도 %d%% · 예상 등급 %s · 처치 %d · 동료 %d명" % [int(round(world.trial_damage_ratio() * 100.0)), gtxt, world.dungeon_kills, world._arena_ally_count()], 11, gc, Ui.sans(), 2)
 	else:
 		for i in 4:
 			var tm: Dictionary = GameData.ARENA_TEAMS[i]
@@ -865,7 +912,12 @@ func _draw_arena_bar() -> void:
 			var mine: bool = i == 0
 			Ui.panel(self, cr, Color(tc.r * 0.28, tc.g * 0.28, tc.b * 0.28, 0.96) if mine else Color(0.08, 0.075, 0.07, 0.92), tc if mine else Color(tc.r, tc.g, tc.b, 0.55), 6, 2 if mine else 1, 0)
 			Ui.ctext(self, cr, "%s %d" % [str(tm["short"]), int(world.arena_scores[i])], 13, tc.lightened(0.2), Ui.serif() if mine else Ui.sans(), 2 if mine else 1)
-		Ui.ltext(self, Vector2(x + 8.0, 50.0), "%s  ·  먼저 %d점" % [world.relic_state_text(), GameData.ARENA_RELIC_SCORE], 10, Color(1.0, 0.88, 0.6), Ui.sans(), 1)
+		var buf_txt: String = ""
+		if world.relic_shrine_speed_t > 0.0:
+			buf_txt += "신속 %ds " % int(ceil(world.relic_shrine_speed_t))
+		if world.relic_shrine_shield_t > 0.0:
+			buf_txt += "수호 %ds " % int(ceil(world.relic_shrine_shield_t))
+		Ui.ltext(self, Vector2(x + 8.0, 48.0), "%s  ·  먼저 %d점 %s" % [world.relic_state_text(), GameData.ARENA_RELIC_SCORE, ("· " + buf_txt) if buf_txt != "" else ""], 10, Color(1.0, 0.88, 0.6), Ui.sans(), 1)
 
 func _draw_sleep_overlay() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.012, 0.025, 0.94))
@@ -1068,6 +1120,7 @@ func _modal_press(pos: Vector2) -> void:
 		"offline": _offline_modal_press(pos)
 		"arena": _arena_modal_press(pos)
 		"worldmap": _worldmap_modal_press(pos)
+		"mirror": _mirror_modal_press(pos)
 		_: _test_modal_press(pos)
 
 # ---------------- v0.5.0 월드맵(8개 구역 선택 · 1클릭 축지술) 모달 ----------------
@@ -1081,6 +1134,10 @@ func _worldmap_modal_press(pos: Vector2) -> void:
 	if wm_close_rect.has_point(pos) or not wm_panel_rect.has_point(pos):
 		modal_open = false
 		Sfx.play("click", -4.0)
+		return
+	if wm_mirror_rect.has_point(pos):
+		Sfx.play("click", -3.0, 1.1)
+		_open_mirror_modal()
 		return
 	for b in wm_btn_rects:
 		if (b["rect"] as Rect2).has_point(pos):
@@ -1137,7 +1194,10 @@ func _draw_worldmap_modal() -> void:
 		var lv_max: int = int(zd.get("lv_max", 99))
 		var lv_txt: String = "Lv.%d~%d" % [lv_min, lv_max] if not safe else "안전지대"
 		var power_txt: String = "권장 전투력 %s" % Ui.fmt(int(rec)) if not safe else "NPC 8명 · 상점·대장간·문파"
-		Ui.ltext(self, Vector2(cr.position.x + 62.0, cr.position.y + 58.0), "%s  ·  %s" % [lv_txt, power_txt], 13, Ui.GOLD if can_go or safe else Color(0.9, 0.6, 0.5), Ui.sans(), 1)
+		var warn_txt: String = ""
+		if not safe:
+			warn_txt = GameData.reward_pct_text(p.power(), rec)
+		Ui.ltext(self, Vector2(cr.position.x + 62.0, cr.position.y + 58.0), "%s  ·  %s %s" % [lv_txt, power_txt, warn_txt], 13, Ui.GOLD if can_go or safe else Color(0.9, 0.6, 0.5), Ui.sans(), 1)
 		var opened_n := 0
 		for v in world.chests_state.get(zid2, [0, 0, 0]):
 			if int(v) == 1:
@@ -1163,6 +1223,9 @@ func _draw_worldmap_modal() -> void:
 			wm_btn_rects.append({"rect": cr, "id": zid2})
 	wm_close_rect = Rect2(x + w - 150.0, y + h - 52.0, 126.0, 40.0)
 	Ui.button(self, wm_close_rect, "닫기", {"size": 16})
+	# v0.6.0 — 이면 사냥터(고스펙 무한 도전 1~20단계) 진입 버튼
+	wm_mirror_rect = Rect2(x + 24.0, y + h - 52.0, 330.0, 40.0)
+	Ui.button(self, wm_mirror_rect, "이면 사냥터 1~20단계 (권장 %d단계) ▶" % GameData.recommended_mirror_stage(p.power()), {"size": 15, "primary": true})
 
 func _wm_chest_total() -> int:
 	var n := 0
@@ -1229,12 +1292,32 @@ func _draw_dungeon_modal() -> void:
 
 # ---------------- 문파 전장 선택 모달 (v0.4.0) ----------------
 
-func _open_arena_modal() -> void:
+func _open_arena_modal(stage_select: bool = false) -> void:
 	modal_open = true
 	modal_kind = "arena"
+	am_stage_mode = stage_select
 	_reset_joy()
 
 func _arena_modal_press(pos: Vector2) -> void:
+	if am_stage_mode:
+		if am_back_rect.has_point(pos):
+			am_stage_mode = false
+			Sfx.play("click", -4.0)
+			return
+		if am_close_rect.has_point(pos) or not am_panel_rect.has_point(pos):
+			am_stage_mode = false
+			modal_open = false
+			Sfx.play("click", -4.0)
+			return
+		for b in am_btn_rects:
+			if (b["rect"] as Rect2).has_point(pos):
+				var st_i: int = int(b["stage"])
+				am_stage_mode = false
+				modal_open = false
+				if world.enter_arena("arena_defense", st_i):
+					Sfx.play("portal", -2.0)
+				return
+		return
 	if am_close_rect.has_point(pos) or not am_panel_rect.has_point(pos):
 		modal_open = false
 		Sfx.play("click", -4.0)
@@ -1242,42 +1325,156 @@ func _arena_modal_press(pos: Vector2) -> void:
 	for b in am_btn_rects:
 		if (b["rect"] as Rect2).has_point(pos):
 			var did: String = str(b["id"])
+			if did == "arena_defense":
+				am_stage_mode = true
+				Sfx.play("click", -3.0, 1.1)
+				return
 			modal_open = false
 			if world.enter_arena(did):
 				Sfx.play("portal", -2.0)
 			return
 
 func _draw_arena_modal() -> void:
+	if am_stage_mode:
+		_draw_defense_stage_modal()
+		return
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.015, 0.02, 0.72))
 	var w := 900.0
-	var h := 500.0
+	var h := 640.0
 	var r := Rect2(size.x * 0.5 - w * 0.5, size.y * 0.5 - h * 0.5, w, h)
 	am_panel_rect = r
 	var x := r.position.x
 	var y := r.position.y
 	Ui.panel(self, r, Color(0.055, 0.06, 0.07, 0.985), Ui.GOLD, 16, 2, 8)
-	Ui.ltext(self, Vector2(x + 24, y + 12), "문파 전장 — 실시간 2종", 28, Ui.GOLD, Ui.serif(), 3)
-	Ui.ltext(self, Vector2(x + 24, y + 48), "문파 공헌도 · 금전 · 무용의 증표 지급 · 종료 또는 [나가기] 시 필드로 귀환", 13, Ui.TEXT_DIM)
+	Ui.ltext(self, Vector2(x + 24, y + 12), "문파 전장 — 실시간 3종", 28, Ui.GOLD, Ui.serif(), 3)
+	Ui.ltext(self, Vector2(x + 24, y + 48), "문파 공헌도 · 금전 · 무용의 증표 · 도안 상자 지급 · 종료 또는 [나가기] 시 필드로 귀환", 13, Ui.TEXT_DIM)
 	am_btn_rects.clear()
 	for i in GameData.ARENA_ORDER.size():
 		var did: String = str(GameData.ARENA_ORDER[i])
 		var dd: Dictionary = GameData.DUNGEONS[did]
 		var ac: Color = dd["accent"]
-		var cr := Rect2(x + 22.0, y + 78.0 + i * 170.0, w - 44.0, 158.0)
+		var cr := Rect2(x + 22.0, y + 76.0 + i * 160.0, w - 44.0, 148.0)
 		Ui.panel(self, cr, Color(0.10, 0.10, 0.11, 0.96), Color(ac.r, ac.g, ac.b, 0.75), 12, 2, 0)
 		var ic: Texture2D = Ui.texture("res://assets/img/" + str(dd["icon"]))
 		if ic != null:
-			draw_texture_rect(ic, Rect2(cr.position.x + 14.0, cr.position.y + 32.0, 92.0, 92.0), false)
-		Ui.ltext(self, Vector2(cr.position.x + 122.0, cr.position.y + 10.0), str(dd["name"]), 26, ac.lightened(0.15), Ui.serif(), 2)
-		Ui.ltext(self, Vector2(cr.position.x + 122.0, cr.position.y + 46.0), str(dd["sub"]), 15, Ui.TEXT)
-		_clip(Vector2(cr.position.x + 122.0, cr.position.y + 72.0), str(dd["desc"]), cr.size.x - 122.0 - 216.0, 13, Ui.TEXT_DIM)
-		Ui.ltext(self, Vector2(cr.position.x + 122.0, cr.position.y + 112.0), "기록  %s %d %s  ·  보상: 문파 공헌도 · 금전 · 무용의 증표" % [str(dd["record_label"]), world.arena_record(did), str(dd["record_unit"])], 14, Ui.GOLD, Ui.sans(), 1)
-		var br := Rect2(cr.end.x - 196.0, cr.position.y + 48.0, 178.0, 56.0)
+			draw_texture_rect(ic, Rect2(cr.position.x + 14.0, cr.position.y + 28.0, 92.0, 92.0), false)
+		Ui.ltext(self, Vector2(cr.position.x + 122.0, cr.position.y + 8.0), str(dd["name"]), 24, ac.lightened(0.15), Ui.serif(), 2)
+		Ui.ltext(self, Vector2(cr.position.x + 122.0, cr.position.y + 42.0), str(dd["sub"]), 14, Ui.TEXT)
+		_clip(Vector2(cr.position.x + 122.0, cr.position.y + 66.0), str(dd["desc"]), cr.size.x - 122.0 - 216.0, 12, Ui.TEXT_DIM)
+		Ui.ltext(self, Vector2(cr.position.x + 122.0, cr.position.y + 108.0), "%s  %s  ·  보상: 공헌도·금전·증표%s" % [str(dd["record_label"]), world.arena_record_text(did), "·도안 상자" if did == "arena_trial" else ""], 14, Ui.GOLD, Ui.sans(), 1)
+		var br := Rect2(cr.end.x - 196.0, cr.position.y + 46.0, 178.0, 56.0)
 		var can: bool = not world.player.dead and not world.in_dungeon()
-		Ui.button(self, br, "입장 ▶", {"size": 22, "primary": can, "disabled": not can})
+		Ui.button(self, br, ("1~10단계 선택 ▶" if did == "arena_defense" else "입장 ▶"), {"size": 17 if did == "arena_defense" else 22, "primary": can, "disabled": not can})
 		am_btn_rects.append({"rect": br, "id": did})
-	am_close_rect = Rect2(x + w - 150.0, y + h - 58.0, 126.0, 44.0)
-	Ui.button(self, am_close_rect, "닫기", {"size": 17})
+	am_close_rect = Rect2(x + w - 150.0, y + h - 56.0, 126.0, 40.0)
+	Ui.button(self, am_close_rect, "닫기", {"size": 16})
+
+## v0.6.0 — 결계지 수호전 1~10단계 선택 화면
+func _draw_defense_stage_modal() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.015, 0.02, 0.72))
+	var w := 1000.0
+	var h := 620.0
+	var r := Rect2(size.x * 0.5 - w * 0.5, size.y * 0.5 - h * 0.5, w, h)
+	am_panel_rect = r
+	var x := r.position.x
+	var y := r.position.y
+	Ui.panel(self, r, Color(0.055, 0.06, 0.07, 0.985), Ui.GOLD, 16, 2, 8)
+	Ui.ltext(self, Vector2(x + 24, y + 12), "결계지 수호전 — 단계 선택 (1~10단계)", 28, Ui.GOLD, Ui.serif(), 3)
+	var p: Player = world.player
+	var rec_stage: int = GameData.recommended_defense_stage(p.power())
+	Ui.ltext(self, Vector2(x + 24, y + 48), "현재 Lv.%d · 전투력 %s  ·  권장 %d단계  ·  단계가 높을수록 권장 전투력·보상·석등 체력·적 강도가 상승합니다" % [p.level, Ui.fmt(int(p.power())), rec_stage], 13, Ui.TEXT_DIM)
+	am_btn_rects.clear()
+	var cw := (w - 40.0 - 14.0) * 0.5
+	var ch := 80.0
+	for i in GameData.ARENA_DEFENSE_STAGES.size():
+		var sd: Dictionary = GameData.ARENA_DEFENSE_STAGES[i]
+		var st_i: int = int(sd["stage"])
+		var col_i: int = i % 2
+		var row: int = int(i / 2.0)
+		var cr := Rect2(x + 20.0 + col_i * (cw + 14.0), y + 78.0 + row * (ch + 8.0), cw, ch)
+		var is_rec: bool = st_i == rec_stage
+		var can_go: bool = p.power() >= float(sd["rec_power"]) * 0.9
+		var col: Color = Color(0.55, 0.85, 1.0) if is_rec else Color(0.5, 0.62, 0.78)
+		Ui.panel(self, cr, Color(0.10, 0.105, 0.12, 0.96) if not is_rec else Color(0.09, 0.14, 0.13, 0.96), Color(0.5, 0.95, 0.62) if is_rec else Color(col.r, col.g, col.b, 0.55), 10, 2 if is_rec else 1, 0)
+		Ui.ltext(self, Vector2(cr.position.x + 14.0, cr.position.y + 6.0), str(sd["name"]), 18, col.lightened(0.2), Ui.serif(), 2)
+		Ui.ltext(self, Vector2(cr.position.x + 14.0, cr.position.y + 32.0), "권장 전투력 %s  ·  석등 %s  ·  적 강도 ×%.2f" % [Ui.fmt(int(sd["rec_power"])), Ui.fmt(int(sd["lantern"])), float(sd["enemy"])], 12, Ui.GOLD if can_go else Color(0.95, 0.68, 0.5), Ui.sans(), 1)
+		Ui.ltext(self, Vector2(cr.position.x + 14.0, cr.position.y + 52.0), "보상: 공헌 %d · 금전 %d · 증표 %d · 강화석 %d · EXP %d" % [int(sd["contrib"]), int(sd["coin"]), int(sd["token"]), int(sd["stones"]), int(sd["exp"])], 11, Ui.TEXT_DIM, Ui.sans(), 1)
+		var br := Rect2(cr.end.x - 118.0, cr.position.y + 34.0, 104.0, 34.0)
+		var can: bool = not world.player.dead and not world.in_dungeon()
+		Ui.button(self, br, "입장 ▶", {"size": 14, "primary": can, "disabled": not can})
+		am_btn_rects.append({"rect": br, "stage": st_i})
+		if is_rec:
+			var br0 := Rect2(cr.end.x - 118.0, cr.position.y + 8.0, 104.0, 22.0)
+			Ui.panel(self, br0, Color(0.16, 0.4, 0.2, 0.95), Color(0.55, 1.0, 0.65), 6, 2, 0)
+			Ui.ctext(self, br0, "추천 · 권장", 11, Color(0.82, 1.0, 0.86), Ui.serif(), 1)
+	am_back_rect = Rect2(x + 24.0, y + h - 56.0, 130.0, 42.0)
+	Ui.button(self, am_back_rect, "◀ 돌아가기", {"size": 15})
+	am_close_rect = Rect2(x + w - 150.0, y + h - 56.0, 126.0, 42.0)
+	Ui.button(self, am_close_rect, "닫기", {"size": 15})
+
+# ---------------- v0.6.0 이면 사냥터(1~20단계) 모달 ----------------
+
+func _open_mirror_modal() -> void:
+	modal_open = true
+	modal_kind = "mirror"
+	_reset_joy()
+
+func _mirror_modal_press(pos: Vector2) -> void:
+	if mirror_close_rect.has_point(pos) or not mirror_panel_rect.has_point(pos):
+		modal_open = false
+		Sfx.play("click", -4.0)
+		return
+	for b in mirror_btn_rects:
+		if (b["rect"] as Rect2).has_point(pos):
+			var st_i: int = int(b["stage"])
+			modal_open = false
+			if world.enter_mirror(st_i):
+				Sfx.play("portal", -2.0)
+			return
+
+func _draw_mirror_modal() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.015, 0.02, 0.78))
+	var p: Player = world.player
+	var w := 1120.0
+	var h := 640.0
+	var r := Rect2(size.x * 0.5 - w * 0.5, size.y * 0.5 - h * 0.5, w, h)
+	mirror_panel_rect = r
+	var x := r.position.x
+	var y := r.position.y
+	Ui.panel(self, r, Color(0.06, 0.05, 0.085, 0.985), Color(0.78, 0.6, 1.0), 16, 2, 8)
+	Ui.ltext(self, Vector2(x + 24, y + 12), "이면 사냥터 — 고스펙 무한 도전 (1~20단계)", 28, Color(0.85, 0.72, 1.0), Ui.serif(), 3)
+	var rec_stage: int = GameData.recommended_mirror_stage(p.power())
+	Ui.ltext(self, Vector2(x + 24, y + 48), "현재 Lv.%d · 전투력 %s · 권장 %d단계  ·  전투력 상한 없음 · 고배율 엽전 · 기운석 · 곡옥 수급 (보유 곡옥 %d, 최고 도달 %d단계)" % [p.level, Ui.fmt(int(p.power())), rec_stage, p.gokok, p.mirror_best], 13, Ui.TEXT_DIM)
+	mirror_btn_rects.clear()
+	var cols := 4
+	var cw := (w - 40.0 - 12.0 * 3.0) / 4.0
+	var ch := 88.0
+	for i in GameData.MIRROR_MAX_STAGE:
+		var st_i: int = i + 1
+		var col_i: int = i % cols
+		var row: int = int(i / 4.0)
+		var cr := Rect2(x + 20.0 + col_i * (cw + 12.0), y + 80.0 + row * (ch + 8.0), cw, ch)
+		var rec: float = GameData.mirror_rec_power(st_i)
+		var is_rec: bool = st_i == rec_stage
+		var warn: String = GameData.reward_pct_text(p.power(), rec)
+		var is_high: bool = GameData.reward_state(p.power(), rec) == "high_risk"
+		var bd: Color = Color(0.5, 0.95, 0.62) if is_rec else (Color(1.0, 0.45, 0.38) if is_high else Color(0.62, 0.5, 0.8, 0.55))
+		Ui.panel(self, cr, Color(0.085, 0.08, 0.115, 0.96) if not is_rec else Color(0.09, 0.14, 0.12, 0.96), bd, 10, 2 if is_rec else 1, 0)
+		Ui.ltext(self, Vector2(cr.position.x + 10.0, cr.position.y + 5.0), "이면 %d단계" % st_i, 17, Color(0.82, 1.0, 0.86) if is_rec else Color(0.86, 0.78, 1.0), Ui.serif(), 2)
+		Ui.ltext(self, Vector2(cr.position.x + 10.0, cr.position.y + 27.0), "권장 전투력 %s" % Ui.fmt(int(rec)), 12, Ui.GOLD if not is_high else Color(1.0, 0.6, 0.5), Ui.sans(), 1)
+		Ui.ltext(self, Vector2(cr.position.x + 10.0, cr.position.y + 44.0), "엽전 ×%.2f · 기운석 · 곡옥" % GameData.mirror_gold_mult(st_i), 10, Ui.TEXT_DIM, Ui.sans(), 1)
+		var br := Rect2(cr.end.x - 74.0, cr.end.y - 34.0, 66.0, 28.0)
+		var can: bool = not world.in_dungeon() and not p.dead
+		Ui.button(self, br, "입장", {"size": 12, "primary": can, "disabled": not can})
+		mirror_btn_rects.append({"rect": br, "stage": st_i})
+		if is_rec:
+			var br0 := Rect2(cr.position.x + 10.0, cr.end.y - 28.0, 52.0, 20.0)
+			Ui.panel(self, br0, Color(0.16, 0.4, 0.2, 0.95), Color(0.55, 1.0, 0.65), 6, 2, 0)
+			Ui.ctext(self, br0, "추천", 10, Color(0.82, 1.0, 0.86), Ui.serif(), 1)
+		elif warn != "":
+			_clip(Vector2(cr.position.x + 10.0, cr.end.y - 25.0), warn, cr.size.x - 90.0, 10, Color(1.0, 0.55, 0.45) if is_high else Color(1.0, 0.8, 0.4))
+	mirror_close_rect = Rect2(x + w - 150.0, y + h - 52.0, 126.0, 40.0)
+	Ui.button(self, mirror_close_rect, "닫기", {"size": 16})
 
 # ---------------- 오프라인 자동사냥 정산 모달 ----------------
 
@@ -1496,6 +1693,8 @@ func _draw_test_modal() -> void:
 		["gistones", "기운석 +20 지급"],
 		["tokens", "무용의 증표 +10 지급"],
 		["skillmax", "전체 도술 6돌파 완성"],
+		["guardians", "가호 5종 전체 수집"],
+		["gokok", "곡옥 +5 지급"],
 		["", "닫기"],
 	]
 	var cols := 4

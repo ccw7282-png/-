@@ -70,7 +70,7 @@ var hpbar_bg: MeshInstance3D
 var hpbar_fill: MeshInstance3D
 var _shake_off := 0.0
 
-func setup(p_world, p_kind: String, p_level: int, p_pos: Vector2, hp_bonus: float = 1.0) -> void:
+func setup(p_world, p_kind: String, p_level: int, p_pos: Vector2, hp_bonus: float = 1.0, atk_bonus: float = 1.0) -> void:
 	world = p_world
 	kind = p_kind
 	mdef = GameData.MONSTERS[kind]
@@ -85,7 +85,7 @@ func setup(p_world, p_kind: String, p_level: int, p_pos: Vector2, hp_bonus: floa
 	if is_boss:
 		max_hp = max_hp * 1.4
 	hp = max_hp
-	atk = float(mdef["atk"]) * GameData.monster_atk_mult(level) * (1.15 if is_elite else 1.0)
+	atk = float(mdef["atk"]) * GameData.monster_atk_mult(level) * (1.15 if is_elite else 1.0) * atk_bonus
 	defense = float(mdef["def"]) * GameData.monster_def_mult(level)
 	speed = float(mdef["spd"])
 	exp_val = float(mdef["exp"]) * (1.0 + 0.06 * lv)

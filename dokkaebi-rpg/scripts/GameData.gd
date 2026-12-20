@@ -3,9 +3,9 @@ extends RefCounted
 ## 도깨비전: 여명록 — 게임 데이터 / 밸런스 / 정의 (100% 오리지널 한국 설화 세계관)
 
 const GAME_TITLE := "도깨비전: 여명록"
-const VERSION := "0.5.0"
+const VERSION := "0.6.0"
 const IMG := "res://assets/img/"
-const SAVE_VER := 5
+const SAVE_VER := 6
 
 # 재화 3각 순환: 엽전(필드 사냥 → 강화) · 금전(보스·문파·비경·거래소) · 돌파석(비경·분해 → 개방·돌파)
 const CUR_FIELD := "엽전"
@@ -475,6 +475,21 @@ const ZONES := {
 		],
 		"chests": [Vector2(-28.4, -14.4), Vector2(28.4, 14.4), Vector2(-22.0, -14.8)],
 		"portal": Vector2(0.0, 16.4), "portal_to": "village", "spawn_point": Vector2(0.0, 13.4), "boss_pos": Vector2(0.0, -12.6), "boss_kind": "boss_pass",
+	},
+	"mirror": {
+		"name": "이면 사냥터", "short": "이면", "sub": "고스펙 무한 도전 · 1~20단계", "gnd": "gnd_pass.jpg", "backdrop": "backdrop_pass.jpg",
+		"sky": Color(0.05, 0.03, 0.10), "ambient": Color(0.72, 0.62, 0.92), "ambient_e": 0.74, "fog": 0.014, "fog_col": Color(0.32, 0.2, 0.5),
+		"sun_col": Color(0.82, 0.7, 1.0), "sun_e": 0.9, "accent": Color(0.78, 0.55, 1.0),
+		"play_rect": HUNT_RECT, "lv_min": 1, "lv_max": 99, "rec_power": 90000, "mirror": true,
+		"spots": [
+			{"name": "제1무리 · 이면 귀문", "kind": "gate_guard", "center": Vector2(-18.0, -8.0), "count": 5, "radius": 2.6},
+			{"name": "제2무리 · 이면 귀화", "kind": "ghostfire", "center": Vector2(0.0, -4.6), "count": 5, "radius": 2.4},
+			{"name": "제3무리 · 이면 귀왕", "kind": "pass_king", "center": Vector2(18.0, -8.0), "count": 5, "radius": 2.4},
+			{"name": "제4무리 · 이면 망령", "kind": "wraith_lord", "center": Vector2(-15.0, 8.0), "count": 5, "radius": 2.6},
+			{"name": "제5무리 · 이면 기사", "kind": "ruin_knight", "center": Vector2(15.0, 8.0), "count": 5, "radius": 2.4},
+		],
+		"chests": [],
+		"portal": Vector2(0.0, 16.4), "portal_to": "village", "spawn_point": Vector2(0.0, 13.4),
 	},
 }
 
@@ -970,32 +985,245 @@ const DUNGEONS := {
 		"sun_col": Color(0.86, 0.9, 1.0), "sun_e": 1.05, "accent": Color(1.0, 0.84, 0.42),
 	},
 	"arena_defense": {
-		"name": "결계지 수호전", "sub": "90초 디펜스 — 중앙 수호 석등 사수", "kind": "arena_defense", "arena": true,
-		"desc": "3방향에서 몰려오는 요괴 웨이브로부터 수호 석등을 90초간 지켜냅니다. 동료 문파 AI 2명과 함께 싸웁니다",
+		"name": "결계지 수호전", "sub": "180초 다단계 디펜스 — 1~10단계 선택", "kind": "arena_defense", "arena": true,
+		"desc": "3방향 관문에서 몰려오는 요괴로부터 수호 석등을 180초간 사수. 1~10단계 선택 · 성소 2곳 · 동료 3명(수호형·광역술사·치유형) · 중간 정예 관문장 · 마지막 30초 거대 문파 보스",
 		"icon": "icon_arena_defense.png", "record_unit": "회", "record_label": "수호 성공",
-		"time": 90.0,
+		"time": 180.0,
 		"gnd": "gnd_village.jpg", "backdrop": "backdrop_village.jpg",
 		"sky": Color(0.10, 0.14, 0.22), "ambient": Color(0.74, 0.86, 1.0), "ambient_e": 0.72, "fog": 0.008, "fog_col": Color(0.34, 0.48, 0.7),
 		"sun_col": Color(0.78, 0.9, 1.0), "sun_e": 1.05, "accent": Color(0.55, 0.85, 1.0),
 	},
 	"arena_relic": {
-		"name": "유물 쟁탈전", "sub": "4파전 — 여명 신기 쟁탈", "kind": "arena_relic", "arena": true,
-		"desc": "중앙 점령석의 여명 신기를 탈취해 아군 제단에 반납하면 1점. 운반 중 이속 감소·피격 시 드랍. 먼저 5점",
+		"name": "유물 쟁탈전", "sub": "180초 · 7점 선취 대형 4파전", "kind": "arena_relic", "arena": true,
+		"desc": "확장된 전장 중앙의 여명 신기를 아군 제단에 반납하면 1점. 90초에 황금 신기(2점) 1회 등장 · 외곽 신속의 제단/수호의 비석 버프 · 먼저 7점",
 		"icon": "icon_arena_relic.png", "record_unit": "점", "record_label": "최고 점수",
-		"time": 120.0,
+		"time": 180.0,
 		"gnd": "gnd_altar.jpg", "backdrop": "backdrop_altar.jpg",
 		"sky": Color(0.16, 0.10, 0.10), "ambient": Color(1.0, 0.86, 0.72), "ambient_e": 0.86, "fog": 0.008, "fog_col": Color(0.56, 0.34, 0.28),
 		"sun_col": Color(1.0, 0.86, 0.68), "sun_e": 1.1, "accent": Color(1.0, 0.78, 0.38),
 	},
+	"arena_trial": {
+		"name": "요신 토벌령", "sub": "180초 합동 토벌 — 등급 S/A/B/C", "kind": "arena_trial", "arena": true,
+		"desc": "문파 동료 AI 3명과 함께 180초 동안 거대 요신을 합동 토벌. 기여도 등급 S/A/B/C에 따라 금전·공헌도·무용의 증표·도안 상자 지급",
+		"icon": "icon_arena_trial.png", "record_unit": "등급", "record_label": "최고 등급",
+		"time": 180.0,
+		"gnd": "gnd_ruins.jpg", "backdrop": "backdrop_ruins.jpg",
+		"sky": Color(0.14, 0.06, 0.08), "ambient": Color(1.0, 0.72, 0.62), "ambient_e": 0.8, "fog": 0.010, "fog_col": Color(0.52, 0.22, 0.2),
+		"sun_col": Color(1.0, 0.7, 0.55), "sun_e": 1.05, "accent": Color(1.0, 0.55, 0.3),
+	},
 }
 
 # ---- v0.4.0 실시간 문파 전장 ----
-const ARENA_ORDER := ["arena_defense", "arena_relic"]
-const ARENA_DEFENSE_WAVE_EVERY := 6.5
+const ARENA_ORDER := ["arena_defense", "arena_relic", "arena_trial"]
+const ARENA_DEFENSE_WAVE_EVERY := 6.0
 const ARENA_DEFENSE_START_DELAY := 2.0
 const ARENA_DEFENSE_LANTERN_BASE := 900.0
 const ARENA_DEFENSE_LANTERN_PER_LV := 70.0
 const ARENA_DEFENSE_POS := Vector2(0.0, -0.6)
+## v0.6.0 — 결계지 수호전 180초 다단계(1~10단계) + 성소 2곳 + 수리 기믹 + 관문장/보스 난입
+const ARENA_DEFENSE_TIME := 180.0
+const ARENA_DEFENSE_MAX_STAGE := 10
+const ARENA_DEFENSE_ELITE_AT := 90.0
+const ARENA_DEFENSE_BOSS_AT := 30.0
+const ARENA_DEFENSE_ELITE_KIND := "ruin_golem"
+const ARENA_DEFENSE_BOSS_KIND := "boss_pass"
+const ARENA_DEFENSE_BOSS_NAME := "거대 문파 보스 · 흑염대왕"
+const ARENA_DEFENSE_ELITE_NAMES := ["정예 관문장 · 쇠사슬 거신", "정예 관문장 · 독니 귀장", "정예 관문장 · 폐허 기사장", "정예 관문장 · 귀문 대장"]
+const ARENA_SANCTUM_PERIOD := 30.0
+const ARENA_SANCTUM_POS := [Vector2(-7.6, 3.6), Vector2(7.6, 3.6)]
+const ARENA_SANCTUM_RADIUS := 1.9
+const ARENA_SANCTUM_ATK_BUFF := 0.25
+const ARENA_SANCTUM_ATK_TIME := 20.0
+const ARENA_SANCTUM_HEAL_LANTERN_PCT := 0.10
+const ARENA_SANCTUM_HEAL_ALLY_PCT := 0.25
+const ARENA_REPAIR_PERIOD := 22.0
+const ARENA_REPAIR_RADIUS := 1.6
+const ARENA_REPAIR_HEAL_PCT := 0.12
+const ARENA_LANTERN_SHIELD_PCT := 0.25
+const ARENA_LANTERN_SHIELD_REGEN_DELAY := 4.0
+const ARENA_LANTERN_SHIELD_REGEN_PER_SEC := 0.08
+const ARENA_LANTERN_REPAIR_CHANNEL_PCT := 0.02
+const ARENA_LANTERN_REPAIR_RANGE := 2.6
+const ARENA_DEFENSE_STAGES := [
+	{"stage": 1, "name": "1단계 · 첫 결계", "rec_power": 800, "lantern": 900.0, "enemy": 1.0, "contrib": 24, "coin": 5, "token": 3, "stones": 2, "exp": 80},
+	{"stage": 2, "name": "2단계 · 흔들리는 결계", "rec_power": 1480, "lantern": 1250.0, "enemy": 1.22, "contrib": 31, "coin": 7, "token": 4, "stones": 2, "exp": 110},
+	{"stage": 3, "name": "3단계 · 노려보는 관문", "rec_power": 2740, "lantern": 1600.0, "enemy": 1.44, "contrib": 38, "coin": 9, "token": 5, "stones": 3, "exp": 140},
+	{"stage": 4, "name": "4단계 · 붉은 안개", "rec_power": 5070, "lantern": 1950.0, "enemy": 1.66, "contrib": 45, "coin": 11, "token": 6, "stones": 4, "exp": 170},
+	{"stage": 5, "name": "5단계 · 정예 관문", "rec_power": 9380, "lantern": 2300.0, "enemy": 1.88, "contrib": 52, "coin": 13, "token": 7, "stones": 4, "exp": 200},
+	{"stage": 6, "name": "6단계 · 광풍의 결계", "rec_power": 17350, "lantern": 2650.0, "enemy": 2.1, "contrib": 59, "coin": 15, "token": 8, "stones": 5, "exp": 230},
+	{"stage": 7, "name": "7단계 · 무너지는 석등", "rec_power": 32100, "lantern": 3000.0, "enemy": 2.32, "contrib": 66, "coin": 17, "token": 9, "stones": 6, "exp": 260},
+	{"stage": 8, "name": "8단계 · 귀문의 그림자", "rec_power": 59400, "lantern": 3350.0, "enemy": 2.54, "contrib": 73, "coin": 19, "token": 10, "stones": 6, "exp": 290},
+	{"stage": 9, "name": "9단계 · 혈월의 결계", "rec_power": 109800, "lantern": 3700.0, "enemy": 2.76, "contrib": 80, "coin": 21, "token": 11, "stones": 7, "exp": 320},
+	{"stage": 10, "name": "10단계 · 여명의 결계", "rec_power": 203100, "lantern": 4050.0, "enemy": 2.98, "contrib": 87, "coin": 23, "token": 12, "stones": 8, "exp": 350},
+]
+static func defense_stage(stage: int) -> Dictionary:
+	return ARENA_DEFENSE_STAGES[clampi(stage, 1, ARENA_DEFENSE_MAX_STAGE) - 1]
+static func recommended_defense_stage(power: float) -> int:
+	var best := 1
+	for sd in ARENA_DEFENSE_STAGES:
+		if power >= float(sd["rec_power"]):
+			best = int(sd["stage"])
+	return best
+## v0.6.0 — 전투력 기반 보상 감소 규칙 (원작 빅데이터 반영)
+const POWER_HIGH_RISK_RATIO := 1.3
+const REWARD_HIGH_RISK := 0.2
+const REWARD_OVER_START_RATIO := 1.5
+const REWARD_OVER_FULL_RATIO := 2.0
+const REWARD_OVER_TOP := 0.7
+const REWARD_OVER_FLOOR_RATIO := 8.0
+const REWARD_OVER_MIN := 0.2
+static func reward_state(player_power: float, rec_power: float) -> String:
+	if rec_power <= 0.0:
+		return "normal"
+	if rec_power > player_power * POWER_HIGH_RISK_RATIO:
+		return "high_risk"
+	if player_power > rec_power * REWARD_OVER_START_RATIO:
+		return "over"
+	return "normal"
+static func reward_factor(player_power: float, rec_power: float) -> float:
+	if rec_power <= 0.0:
+		return 1.0
+	if rec_power > player_power * POWER_HIGH_RISK_RATIO:
+		return REWARD_HIGH_RISK
+	var ratio: float = player_power / rec_power
+	if ratio <= REWARD_OVER_START_RATIO:
+		return 1.0
+	if ratio <= REWARD_OVER_FULL_RATIO:
+		return lerpf(1.0, REWARD_OVER_TOP, (ratio - REWARD_OVER_START_RATIO) / (REWARD_OVER_FULL_RATIO - REWARD_OVER_START_RATIO))
+	if ratio >= REWARD_OVER_FLOOR_RATIO:
+		return REWARD_OVER_MIN
+	return lerpf(REWARD_OVER_TOP, REWARD_OVER_MIN, (ratio - REWARD_OVER_FULL_RATIO) / (REWARD_OVER_FLOOR_RATIO - REWARD_OVER_FULL_RATIO))
+static func reward_pct_text(player_power: float, rec_power: float) -> String:
+	var f: float = reward_factor(player_power, rec_power)
+	var st: String = reward_state(player_power, rec_power)
+	if st == "high_risk":
+		return "[고위험 · 보상감소 %d%%]" % int(round(f * 100.0))
+	if st == "over":
+		return "[하위 사냥터 · 보상 %d%%]" % int(round(f * 100.0))
+	return ""
+## v0.6.0 — 이면 사냥터 (고스펙 무한 도전 1~20단계)
+const MIRROR_MAX_STAGE := 20
+const MIRROR_BASE_POWER := 90000.0
+const MIRROR_POWER_GROW := 1.13
+const MIRROR_GOLD_MULT := 5.0
+const MIRROR_GOLD_PER_STAGE := 0.75
+static func mirror_rec_power(stage: int) -> float:
+	return round(MIRROR_BASE_POWER * pow(MIRROR_POWER_GROW, float(clampi(stage, 1, MIRROR_MAX_STAGE) - 1)))
+static func mirror_gold_mult(stage: int) -> float:
+	return MIRROR_GOLD_MULT + MIRROR_GOLD_PER_STAGE * float(clampi(stage, 1, MIRROR_MAX_STAGE) - 1)
+static func recommended_mirror_stage(power: float) -> int:
+	var best := 1
+	for s in range(1, MIRROR_MAX_STAGE + 1):
+		if power >= mirror_rec_power(s):
+			best = s
+	return best
+## v0.6.0 — 영웅/전설 제작 장비 세트 효과 (사냥 특화 vs 전장 특화)
+const GEAR_SET_ORDER := ["hunt", "battle"]
+const GEAR_SETS := {
+	"hunt": {"name": "요귀 사냥꾼", "color": Color(0.55, 0.9, 0.55), "short": "사냥 특화",
+		"tiers": [
+			{"count": 2, "desc": "요귀 피해 +8%", "pve": 0.08, "boss": 0.0},
+			{"count": 4, "desc": "요귀 피해 +8% · 보스 피해 +12%", "pve": 0.08, "boss": 0.12},
+			{"count": 6, "desc": "요귀 피해 +15% · 보스 피해 +15%", "pve": 0.15, "boss": 0.15},
+		]},
+	"battle": {"name": "전장 투사", "color": Color(0.62, 0.78, 1.0), "short": "전장 특화",
+		"tiers": [
+			{"count": 2, "desc": "문파전 가하는 피해 +10%", "pvp": 0.10, "reduce": 0.0},
+			{"count": 4, "desc": "문파전 받는 피해 -10%", "pvp": 0.0, "reduce": 0.10},
+			{"count": 6, "desc": "문파전 가하는 피해 +15% · 받는 피해 -8%", "pvp": 0.15, "reduce": 0.08},
+		]},
+}
+## v0.6.0 — 가호(수호령) 5종: 수집·장착·강화(Lv.1~20)·각성(0~2)
+const GUARDIAN_ORDER := ["dokkaebi", "lotus", "rabbit", "butterfly", "phoenix"]
+const GUARDIAN_MAX_LV := 20
+const GUARDIAN_AWAKEN_MAX := 2
+const GUARDIAN_AWAKEN_LV := [10, 20]
+const GUARDIAN_AWAKEN_COST_GOKOK := [2, 4]
+const GUARDIAN_UNLOCK_GI := {"dokkaebi": 6, "lotus": 10, "rabbit": 14, "butterfly": 18, "phoenix": 24}
+const GUARDIANS := {
+	"dokkaebi": {"name": "도깨비 가호", "title": "불굴의 도깨비 수호령", "icon": "guard_dokkaebi.png", "color": Color(0.95, 0.62, 0.3),
+		"desc": "도깨비 방망이의 기운 — 요귀에게 주는 피해가 커집니다.",
+		"per_lv": {"atk_pct": 0.015}, "awaken": {"atk_pct": 0.04},
+		"passive": "pve", "passive_per": 0.02, "passive_desc": "패시브: 요귀 피해 +2%/Lv"},
+	"lotus": {"name": "연꽃 가호", "title": "연못의 연꽃 수호령", "icon": "guard_lotus.png", "color": Color(0.62, 0.9, 0.72),
+		"desc": "맑은 연꽃의 기운 — 생명력과 전투 재생이 오릅니다.",
+		"per_lv": {"hp_pct": 0.02}, "awaken": {"hp_pct": 0.05},
+		"passive": "regen", "passive_per": 0.0005, "passive_desc": "패시브: 초당 체력 +0.05%/Lv 재생"},
+	"rabbit": {"name": "월토끼 가호", "title": "달방아 토끼 수호령", "icon": "guard_rabbit.png", "color": Color(0.78, 0.85, 1.0),
+		"desc": "달토끼의 기운 — 이동속도와 안개보 쿨타임이 좋아집니다.",
+		"per_lv": {"move_pct": 0.01, "dodge_cd_pct": -0.008}, "awaken": {"move_pct": 0.03},
+		"passive": "dodge", "passive_per": 0.008, "passive_desc": "패시브: 안개보 쿨타임 -0.8%/Lv · 이동속도 +1%/Lv"},
+	"butterfly": {"name": "나비 가호", "title": "환영 나비 수호령", "icon": "guard_butterfly.png", "color": Color(0.85, 0.62, 1.0),
+		"desc": "환영 나비의 기운 — 치명타와 명중이 오릅니다.",
+		"per_lv": {"crit": 0.004, "crit_mult": 0.01, "acc": 2.0}, "awaken": {"crit": 0.01, "crit_mult": 0.04},
+		"passive": "crit", "passive_per": 0.004, "passive_desc": "패시브: 치명타 확률 +0.4%/Lv · 치명타 피해 +1%/Lv"},
+	"phoenix": {"name": "봉황 가호", "title": "여명 봉황 수호령", "icon": "guard_phoenix.png", "color": Color(1.0, 0.55, 0.3),
+		"desc": "여명 봉황의 기운 — 궁극기 위력과 게이지 획득이 오릅니다.",
+		"per_lv": {"ult_mult": 0.02, "ult_gain": 0.015}, "awaken": {"ult_mult": 0.06},
+		"passive": "arena_gauge", "passive_per": 10.0, "passive_desc": "패시브: 비경·문파전 시작 시 궁극 게이지 +10/각성"},
+}
+static func guardian_lv_cost_gold(lv: int) -> int:
+	return 400 + 200 * lv
+static func guardian_lv_cost_gi(lv: int) -> int:
+	return 1 + int(lv / 5.0)
+static func guardian_default_state() -> Dictionary:
+	return {"dokkaebi": {"owned": 1, "lv": 1, "awaken": 0}}
+## v0.6.0 — 일일(05:00 초기화) / 주간(수요일 05:00 초기화) 숙제
+const DAILY_QUESTS := [
+	{"id": "d_kill", "name": "요괴 100마리 처치", "need": 100, "gold": 800, "gi": 2, "coin": 0, "token": 0, "stones": 0, "gokok": 0},
+	{"id": "d_dungeon", "name": "비경 1회 완료", "need": 1, "gold": 600, "gi": 2, "coin": 1, "token": 0, "stones": 0, "gokok": 0},
+	{"id": "d_arena", "name": "문파전 1회 참가", "need": 1, "gold": 800, "gi": 2, "coin": 0, "token": 1, "stones": 0, "gokok": 0},
+	{"id": "d_enhance", "name": "장비 강화 3회", "need": 3, "gold": 700, "gi": 0, "coin": 0, "token": 0, "stones": 3, "gokok": 0},
+	{"id": "d_yeongdan", "name": "영단 5개 개봉", "need": 5, "gold": 500, "gi": 1, "coin": 0, "token": 0, "stones": 0, "gokok": 0},
+]
+const WEEKLY_QUESTS := [
+	{"id": "w_kill", "name": "요괴 1,000마리 처치", "need": 1000, "gold": 5000, "gi": 15, "coin": 5, "token": 3, "stones": 0, "gokok": 1},
+	{"id": "w_dungeon", "name": "비경 10회 완료", "need": 10, "gold": 4000, "gi": 12, "coin": 4, "token": 0, "stones": 0, "gokok": 0},
+	{"id": "w_arena", "name": "문파전 5회 참가", "need": 5, "gold": 4000, "gi": 10, "coin": 0, "token": 5, "stones": 0, "gokok": 1},
+	{"id": "w_boss", "name": "보스 5마리 처치", "need": 5, "gold": 3500, "gi": 8, "coin": 3, "token": 0, "stones": 0, "gokok": 0},
+	{"id": "w_enhance", "name": "장비 강화 30회", "need": 30, "gold": 3000, "gi": 10, "coin": 0, "token": 0, "stones": 15, "gokok": 0},
+]
+static func quest_day_key(unix: float) -> int:
+	# KST(UTC+9) 05:00 초기화
+	return int(floor((unix + 14400.0) / 86400.0))
+static func quest_week_key(unix: float) -> int:
+	# 수요일 05:00 KST 초기화 (1970-01-01 목요일 → day 6 = 수요일)
+	return int(floor(float(quest_day_key(unix) - 6) / 7.0))
+static func quest_def(quests: Array, id: String) -> Dictionary:
+	for q in quests:
+		if str(q["id"]) == id:
+			return q
+	return {}
+## v0.6.0 — 문파 보스전 요신 토벌령
+const ARENA_TRIAL_TIME := 180.0
+const ARENA_TRIAL_BOSS_KIND := "boss_pass"
+const ARENA_TRIAL_BOSS_NAME := "요신 · 흑염대왕"
+const ARENA_TRIAL_BOSS_HP_MULT := 14.0
+const ARENA_TRIAL_THRESH_S := 0.55
+const ARENA_TRIAL_THRESH_A := 0.30
+const ARENA_TRIAL_THRESH_B := 0.12
+const ARENA_TRIAL_GRADE_RANK := {"C": 0, "B": 1, "A": 2, "S": 3}
+const ARENA_TRIAL_RANK_GRADE := ["C", "B", "A", "S"]
+const ARENA_REWARD_TRIAL := {
+	"S": {"contrib": 84, "coin": 22, "token": 8, "stones": 6, "exp": 260, "gokok": 1, "bp_rarity": 4, "bp_count": 1},
+	"A": {"contrib": 56, "coin": 15, "token": 6, "stones": 4, "exp": 190, "gokok": 0, "bp_rarity": 3, "bp_count": 1},
+	"B": {"contrib": 34, "coin": 9, "token": 4, "stones": 3, "exp": 130, "gokok": 0, "bp_rarity": 2, "bp_count": 1},
+	"C": {"contrib": 16, "coin": 4, "token": 2, "stones": 1, "exp": 80, "gokok": 0, "bp_rarity": 0, "bp_count": 0},
+}
+static func trial_grade_from_ratio(ratio: float) -> String:
+	if ratio >= ARENA_TRIAL_THRESH_S:
+		return "S"
+	if ratio >= ARENA_TRIAL_THRESH_A:
+		return "A"
+	if ratio >= ARENA_TRIAL_THRESH_B:
+		return "B"
+	return "C"
+static func trial_grade_color(g: String) -> Color:
+	match g:
+		"S": return Color(1.0, 0.82, 0.32)
+		"A": return Color(0.7, 0.9, 1.0)
+		"B": return Color(0.72, 0.92, 0.62)
+	return Color(0.8, 0.78, 0.72)
 const ARENA_DEFENSE_WAVES := [
 	["kid", "kid", "kid"],
 	["kid", "kid", "bamboo"],
@@ -1012,18 +1240,28 @@ const ARENA_DEFENSE_WAVES := [
 	["hunter", "hunter", "wraith", "toad", "bamboo"],
 ]
 const ARENA_DEFENSE_GATES := [Vector2(-12.4, -0.6), Vector2(12.4, -0.6), Vector2(0.0, -6.6)]
-const ARENA_RELIC_TIME := 120.0
-const ARENA_RELIC_SCORE := 5
+const ARENA_RELIC_TIME := 180.0
+const ARENA_RELIC_SCORE := 7
+const ARENA_RELIC_GOLDEN_AT := 90.0
+const ARENA_RELIC_GOLDEN_SCORE := 2
 const ARENA_RELIC_SPEED := 0.72
 const ARENA_RELIC_RESPAWN := 3.0
 const ARENA_RELIC_DROP_LOCK := 0.75
 const ARENA_RELIC_RETURN := 14.0
 const ARENA_RELIC_POS := Vector2(0.0, -0.6)
+const ARENA_PLAY_RECT := Rect2(-18.0, -10.0, 36.0, 20.0)
+const ARENA_SHRINE_SPEED_POS := Vector2(0.0, 8.4)
+const ARENA_SHRINE_SHIELD_POS := Vector2(0.0, -9.0)
+const ARENA_SHRINE_RADIUS := 2.0
+const ARENA_SHRINE_CD := 22.0
+const ARENA_SHRINE_BUFF_TIME := 12.0
+const ARENA_SHRINE_SPEED_BONUS := 0.35
+const ARENA_SHRINE_SHIELD_REDUCE := 0.30
 const ARENA_TEAMS := [
-	{"id": 0, "name": "여명 문파", "short": "여명", "color": Color(1.0, 0.82, 0.42), "tint": Color(1.0, 0.9, 0.62), "altar": Vector2(-9.4, 4.4)},
-	{"id": 1, "name": "청람 문파", "short": "청람", "color": Color(0.42, 0.72, 1.0), "tint": Color(0.58, 0.82, 1.18), "altar": Vector2(9.4, 4.4)},
-	{"id": 2, "name": "적화 문파", "short": "적화", "color": Color(1.0, 0.42, 0.36), "tint": Color(1.18, 0.62, 0.56), "altar": Vector2(-9.4, -4.4)},
-	{"id": 3, "name": "묵야 문파", "short": "묵야", "color": Color(0.72, 0.55, 1.0), "tint": Color(0.8, 0.66, 1.18), "altar": Vector2(9.4, -4.4)},
+	{"id": 0, "name": "여명 문파", "short": "여명", "color": Color(1.0, 0.82, 0.42), "tint": Color(1.0, 0.9, 0.62), "altar": Vector2(-13.5, 6.2)},
+	{"id": 1, "name": "청람 문파", "short": "청람", "color": Color(0.42, 0.72, 1.0), "tint": Color(0.58, 0.82, 1.18), "altar": Vector2(13.5, 6.2)},
+	{"id": 2, "name": "적화 문파", "short": "적화", "color": Color(1.0, 0.42, 0.36), "tint": Color(1.18, 0.62, 0.56), "altar": Vector2(-13.5, -6.4)},
+	{"id": 3, "name": "묵야 문파", "short": "묵야", "color": Color(0.72, 0.55, 1.0), "tint": Color(0.8, 0.66, 1.18), "altar": Vector2(13.5, -6.4)},
 ]
 const ARENA_REWARD_DEFENSE := {"win_contrib": 24, "win_contrib_pct": 16, "win_coin": 5, "win_coin_pct": 5, "win_token": 3, "win_stones": 2, "lose_contrib": 8, "lose_coin": 2, "lose_token": 1, "lose_stones": 1}
 const ARENA_REWARD_RELIC := [
@@ -1341,7 +1579,10 @@ static func new_save() -> Dictionary:
 		"stones": 0, "break_stones": 0, "skill_shards": 0,
 		"sect_tokens": 0, "gi_stones": 0, "skill_bt": {}, "skill_awaken_lv": 0,
 		"gi_nodes": [0, 0, 0, 0, 0], "inner_path": [{}, {}, {}, {}],
-		"arena_clears": {"arena_defense": 0, "arena_relic": 0}, "arena_best": {"arena_defense": 0, "arena_relic": 0},
+		"arena_clears": {"arena_defense": 0, "arena_relic": 0, "arena_trial": 0}, "arena_best": {"arena_defense": 0, "arena_relic": 0, "arena_trial": 0},
+		"gokok": 0, "mirror_best": 0, "mirror_stage": 1,
+		"guardians": guardian_default_state(), "guardian_eq": "dokkaebi",
+		"daily_prog": {}, "daily_claimed": {}, "daily_key": 0, "weekly_prog": {}, "weekly_claimed": {}, "weekly_key": 0,
 		"blueprints": {}, "tower_best": 0, "dungeon_best": {"flame": 0, "den": 0, "tower": 0},
 		"yeongdan": {"low": 0, "mid": 0, "high": 0},
 		"hp": -1.0, "mp": -1.0,

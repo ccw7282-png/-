@@ -13,6 +13,7 @@ var guard_side := 1.0
 var windup_b := -1.0
 var walk_clock := 0.0
 var ai_target = null
+var special_cd := 0.0
 
 func setup_unit(p_world, p_team: int, p_role: String, p_level: int, p_pos: Vector2, side: float = 1.0, hp_mul: float = 1.0) -> void:
 	world = p_world
@@ -36,10 +37,35 @@ func setup_unit(p_world, p_team: int, p_role: String, p_level: int, p_pos: Vecto
 	level = maxi(1, p_level)
 	var lv: float = float(level - 1)
 	max_hp = (560.0 + 130.0 * lv) * hp_mul
-	hp = max_hp
 	atk = (19.0 + 4.2 * lv) * (1.0 if role == "fighter" else 0.85)
 	defense = 3.0 + 1.2 * lv
 	speed = 4.8 if role == "runner" else 4.2
+	# v0.6.0 문파 동료 3역할: 수호형(keeper) · 광역술사(mage) · 치유형(healer)
+	var role_label := ""
+	match role:
+		"keeper":
+			role_label = "수호형"
+			max_hp *= 1.35
+			defense *= 1.5
+			speed = 4.2
+		"mage":
+			role_label = "광역술사"
+			max_hp *= 0.8
+			atk *= 1.25
+			defense *= 0.7
+			speed = 3.9
+		"healer":
+			role_label = "치유형"
+			max_hp *= 0.85
+			atk *= 0.7
+			defense *= 0.7
+			speed = 4.0
+	if is_ally and role_label != "":
+		mname = "문파 동료·%s" % role_label
+	elif str(role).begins_with("enemy"):
+		mname = str(GameData.ARENA_TEAMS[clampi(team, 0, 3)]["short"]) + " 요원"
+	hp = max_hp
+	special_cd = 0.6
 	exp_val = 0.0
 	gold_min = 0
 	gold_max = 0
@@ -155,6 +181,8 @@ func update(delta: float) -> void:
 		_ai_relic(delta)
 	elif mode == "defense" or mode == "arena_defense":
 		_ai_defense(delta)
+	elif mode == "trial":
+		_ai_trial(delta)
 	else:
 		_stop_move(delta)
 	_ring_visual(delta)
@@ -172,37 +200,189 @@ func _ai_defense(delta: float) -> void:
 	if not is_ally:
 		_stop_move(delta)
 		return
+	special_cd = maxf(0.0, special_cd - delta)
+	var guard_pos: Vector2 = world.arena_lantern_pos + (Vector2(0.0, 2.6) if role == "healer" else Vector2(guard_side * (4.4 if role == "keeper" else 3.2), 1.0))
 	var target: Monster = null
-	var best := 1e9
+	var best := 12.5 if role != "keeper" else 14.0
 	for m in world.monsters:
 		if not is_instance_valid(m) or not m.alive or m.is_ally or m is BattleUnit:
 			continue
 		var d: float = m.pos.distance_to(pos)
-		if d < 14.0 and d < best:
+		if d < best:
 			best = d
 			target = m
+	if role == "healer":
+		ai_target = target
+		# 치유형: 석등 주변 대기 → 석등 수리 + 최저 체력 아군/플레이어 치유
+		if special_cd <= 0.0:
+			special_cd = 2.2
+			_heal_cast()
+		var to_g: Vector2 = guard_pos - pos
+		if to_g.length() > 0.55:
+			_step_move(to_g.normalized(), speed * 0.85, delta)
+		elif target != null and target.pos.distance_to(pos) < 2.4:
+			_stop_move(delta)
+			_do_attack_target(target, delta)
+		else:
+			_stop_move(delta)
+		if hp < max_hp:
+			hp = minf(max_hp, hp + max_hp * 0.03 * delta)
+		return
+	if role == "mage":
+		# 광역술사: 후방에서 범위 도술 집중 포격
+		ai_target = target
+		if target != null and special_cd <= 0.0 and pos.distance_to(target.pos) <= 13.0:
+			special_cd = 1.6
+			_mage_cast(target)
+		if target != null:
+			var to_t: Vector2 = target.pos - pos
+			if absf(to_t.x) > 0.1:
+				facing = 1 if to_t.x > 0.0 else -1
+			if pos.distance_to(guard_pos) > 5.5:
+				var to_g2: Vector2 = guard_pos - pos
+				_step_move(to_g2.normalized(), speed, delta)
+			else:
+				_stop_move(delta)
+		else:
+			var to_g3: Vector2 = guard_pos - pos
+			if to_g3.length() > 0.5:
+				_step_move(to_g3.normalized(), speed * 0.8, delta)
+			else:
+				_stop_move(delta)
+		if hp < max_hp:
+			hp = minf(max_hp, hp + max_hp * 0.025 * delta)
+		return
+	# 수호형 (기본 전투) — 결계 관문으로 나가 적을 막는다
 	if target != null:
 		ai_target = target
-		var to_t: Vector2 = target.pos - pos
-		var dist: float = to_t.length()
-		if absf(to_t.x) > 0.1:
-			facing = 1 if to_t.x > 0.0 else -1
+		var to_t2: Vector2 = target.pos - pos
+		var dist: float = to_t2.length()
+		if absf(to_t2.x) > 0.1:
+			facing = 1 if to_t2.x > 0.0 else -1
 		var reach: float = 2.1 + target.radius
 		if dist > reach:
-			_step_move(to_t.normalized(), speed, delta)
+			_step_move(to_t2.normalized(), speed, delta)
 		else:
 			_stop_move(delta)
 			_do_attack_target(target, delta)
 	else:
 		ai_target = null
-		var guard_pos: Vector2 = world.arena_lantern_pos + Vector2(guard_side * 2.5, 0.9)
-		var to_g: Vector2 = guard_pos - pos
-		if to_g.length() > 0.45:
-			_step_move(to_g.normalized(), speed * 0.8, delta)
+		var to_g4: Vector2 = guard_pos - pos
+		if to_g4.length() > 0.45:
+			_step_move(to_g4.normalized(), speed * 0.8, delta)
 		else:
 			_stop_move(delta)
 	if hp < max_hp:
 		hp = minf(max_hp, hp + max_hp * 0.025 * delta)
+
+## 광역술사 — 대상 주변 2.8m 범위에 번개 도술
+func _mage_cast(target: Monster) -> void:
+	if target == null or not is_instance_valid(target) or not target.alive:
+		return
+	attack_anim = 0.3
+	var c: Vector2 = target.pos
+	world.fx.ring(c, 2.8, Color(0.72, 0.62, 1.0), 0.35, 0.2, 2.4)
+	world.fx.pillar(c, 0.9, Color(0.8, 0.7, 1.0), 0.35, 4.2)
+	world.fx.slash(c, 0.0, 2.8, 360.0, Color(0.78, 0.66, 1.0, 0.5), 0.22, 12.0, 60.0)
+	Sfx.play("lightning", -8.0, 1.1)
+	for m in world.monsters:
+		if is_instance_valid(m) and m.alive and not m.is_ally and not (m is BattleUnit):
+			if m.pos.distance_to(c) <= 2.8 + m.radius:
+				world.arena_unit_hit(self, m, 0.8)
+
+## 치유형 — 석등과 아군 치유
+func _heal_cast() -> void:
+	var did_any := false
+	if world.arena_lantern_max > 0.0 and world.arena_lantern_hp < world.arena_lantern_max:
+		world.heal_lantern(world.arena_lantern_max * 0.025, true)
+		did_any = true
+	var weakest: Monster = null
+	for u in world.arena_units:
+		if is_instance_valid(u) and u.alive and u.team == 0 and u.hp < u.max_hp * 0.92:
+			if weakest == null or (u.hp / u.max_hp) < (weakest.hp / weakest.max_hp):
+				weakest = u
+	if weakest != null:
+			weakest.hp = minf(weakest.max_hp, weakest.hp + weakest.max_hp * 0.14)
+			world.fx.ring(weakest.pos, 1.1, Color(0.62, 0.95, 0.72), 0.35, 0.18, 2.2)
+			world.fx.popup(weakest.pos + Vector2(0, -weakest.height - 0.2), "+치유", Color(0.65, 0.98, 0.75), 18, false)
+			did_any = true
+	if did_any:
+		Sfx.play("heal", -10.0, 1.2)
+		attack_anim = 0.25
+
+## 요신 토벌령 — 동료 3명이 거대 요신과 합동 전투
+func _ai_trial(delta: float) -> void:
+	if not is_ally:
+		_stop_move(delta)
+		return
+	special_cd = maxf(0.0, special_cd - delta)
+	var boss_m = world.trial_boss
+	var target: Monster = null
+	if boss_m != null and is_instance_valid(boss_m) and boss_m.alive:
+		target = boss_m
+	else:
+		for m in world.monsters:
+			if is_instance_valid(m) and m.alive and not m.is_ally and not (m is BattleUnit):
+				target = m
+				break
+	if role == "healer":
+		if special_cd <= 0.0:
+			special_cd = 2.0
+			_heal_cast_trial()
+		var anchor: Vector2 = Vector2(0.0, 3.4) + Vector2(guard_side * 2.0, 0.0)
+		var to_a: Vector2 = anchor - pos
+		if to_a.length() > 0.8:
+			_step_move(to_a.normalized(), speed * 0.85, delta)
+		else:
+			_stop_move(delta)
+		if hp < max_hp:
+			hp = minf(max_hp, hp + max_hp * 0.03 * delta)
+		return
+	if target == null:
+		_stop_move(delta)
+		return
+	ai_target = target
+	var to_t: Vector2 = target.pos - pos
+	if absf(to_t.x) > 0.1:
+		facing = 1 if to_t.x > 0.0 else -1
+	if role == "mage":
+		if special_cd <= 0.0 and to_t.length() <= 14.0:
+			special_cd = 1.5
+			_mage_cast(target)
+		if to_t.length() > 8.5:
+			_step_move(to_t.normalized(), speed, delta)
+		else:
+			_stop_move(delta)
+	else:
+		var reach: float = 2.2 + target.radius
+		if to_t.length() > reach:
+			_step_move(to_t.normalized(), speed, delta)
+		else:
+			_stop_move(delta)
+			_do_attack_target(target, delta)
+	if hp < max_hp:
+		hp = minf(max_hp, hp + max_hp * 0.025 * delta)
+
+func _heal_cast_trial() -> void:
+	var pl = world.player
+	var did_any := false
+	if pl != null and not pl.dead and pl.hp < pl.max_hp * 0.92:
+		pl.hp = minf(pl.max_hp, pl.hp + pl.max_hp * 0.06)
+		world.fx.ring(pl.pos, 1.2, Color(0.62, 0.95, 0.72), 0.4, 0.18, 2.2)
+		world.fx.popup(pl.pos + Vector2(0, -4.0), "+치유", Color(0.65, 0.98, 0.75), 20, false)
+		did_any = true
+	var weakest: Monster = null
+	for u in world.arena_units:
+		if is_instance_valid(u) and u.alive and u.team == 0 and u.hp < u.max_hp * 0.92:
+			if weakest == null or (u.hp / u.max_hp) < (weakest.hp / weakest.max_hp):
+				weakest = u
+	if weakest != null:
+		weakest.hp = minf(weakest.max_hp, weakest.hp + weakest.max_hp * 0.15)
+		world.fx.ring(weakest.pos, 1.1, Color(0.62, 0.95, 0.72), 0.35, 0.18, 2.2)
+		did_any = true
+	if did_any:
+		Sfx.play("heal", -10.0, 1.2)
+		attack_anim = 0.25
 
 # ---------------- 유물 쟁탈전: 4파전 AI ----------------
 
@@ -217,7 +397,7 @@ func _ai_relic(delta: float) -> void:
 			_stop_move(delta)
 			world.arena_relic_deliver(team)
 			return
-		_step_move(to_home.normalized(), speed * GameData.ARENA_RELIC_SPEED, delta)
+		_step_move(to_home.normalized(), speed * GameData.ARENA_RELIC_SPEED * _shrine_speed_mult(), delta)
 		return
 	var tgt = _pick_relic_target()
 	ai_target = tgt
@@ -263,13 +443,18 @@ func _engage_relic_target(tgt, delta: float) -> void:
 	if absf(to_t.x) > 0.1:
 		facing = 1 if to_t.x > 0.0 else -1
 	if dist > 2.2:
-		_step_move(to_t.normalized(), speed, delta)
+		_step_move(to_t.normalized(), speed * _shrine_speed_mult(), delta)
 	else:
 		_stop_move(delta)
 		if tgt is BattleUnit:
 			_do_attack_target(tgt, delta)
 		else:
 			_attack_player(delta)
+
+func _shrine_speed_mult() -> float:
+	if team == 0 and world != null and float(world.relic_shrine_speed_t) > 0.0:
+		return 1.0 + GameData.ARENA_SHRINE_SPEED_BONUS
+	return 1.0
 
 func _pick_relic_target():
 	var best = null

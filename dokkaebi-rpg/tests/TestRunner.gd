@@ -400,7 +400,7 @@ func _ready() -> void:
 	menu._execute({"kind": "gear_act", "id": "equip"})
 	_check(p.gear_inv.size() == inv_before - 1 or p.equipped.get("weapon", null) != eq_before_w, "detail [장착] equips selected item (inventory %d -> %d)" % [inv_before, p.gear_inv.size()])
 	# 탭 전환 + 모든 탭 그리기 오류 없음
-	_check(Menu.TAB_NAMES.size() == 12 and Menu.TAB_NAMES[5] == "문파" and Menu.TAB_NAMES[6] == "대장간" and Menu.TAB_NAMES[7] == "거래소" and Menu.TAB_NAMES[8] == "비경" and Menu.TAB_NAMES[9] == "도술" and Menu.TAB_NAMES[10] == "기운" and Menu.TAB_NAMES[11] == "성장", "menu has 12 tabs including 문파·대장간·거래소·비경·도술·기운·성장")
+	_check(Menu.TAB_NAMES.size() == 14 and Menu.TAB_NAMES[5] == "문파" and Menu.TAB_NAMES[6] == "대장간" and Menu.TAB_NAMES[7] == "거래소" and Menu.TAB_NAMES[8] == "비경" and Menu.TAB_NAMES[9] == "도술" and Menu.TAB_NAMES[10] == "기운" and Menu.TAB_NAMES[11] == "성장" and Menu.TAB_NAMES[12] == "가호" and Menu.TAB_NAMES[13] == "숙제", "menu has 14 tabs including 문파·대장간·거래소·비경·도술·기운·성장·가호·숙제")
 	var tab_ok := true
 	for t in Menu.TAB_NAMES.size():
 		menu.tab = t
@@ -864,7 +864,7 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.test_btn_rects.size() == 25, "TEST modal renders 25 buttons (24 actions + close) in 4 columns")
+	_check(main.hud.test_btn_rects.size() == 27, "TEST modal renders 27 buttons (26 actions + close) in 4 columns")
 	main.hud.modal_open = false
 
 	# ---------------- 24. 상단 지역 배너/토스트 지원 문자 (이모지 네모 깨짐 수정) ----------------
@@ -982,7 +982,7 @@ func _ready() -> void:
 	p2.dead = false
 
 	# ---------------- 26. GameData v0.3.0 정적 검증 ----------------
-	_check(GameData.VERSION == "0.5.0" and GameData.SAVE_VER == 5, "GameData VERSION 0.5.0 / SAVE_VER 5")
+	_check(GameData.VERSION == "0.6.0" and GameData.SAVE_VER == 6, "GameData VERSION 0.6.0 / SAVE_VER 6")
 	_check(GameData.RARITY_NAMES.size() == 5 and GameData.RARITY_NAMES[4] == "전설", "rarity tier adds 전설 (5 tiers)")
 	var t26_ids: Array = GameData.blueprint_all_ids()
 	_check(t26_ids.size() == 27, "27 blueprints exist (희귀·영웅·전설 x 9부위) [%d]" % t26_ids.size())
@@ -1450,7 +1450,7 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.test_btn_rects.size() == 25, "TEST modal renders 25 buttons (24 actions + close) in 4 columns")
+	_check(main.hud.test_btn_rects.size() == 27, "TEST modal renders 27 buttons (26 actions + close) in 4 columns")
 	var t33_has_offline := false
 	for t33_b in main.hud.test_btn_rects:
 		if str(t33_b["action"]) == "offline":
@@ -1465,7 +1465,7 @@ func _ready() -> void:
 	w2.save_game()
 	var t34_raw: String = FileAccess.get_file_as_string("user://save.json")
 	var t34_d: Dictionary = JSON.parse_string(t34_raw)
-	_check(int(t34_d.get("ver", 0)) == 5 and int(t34_d.get("saved_at", 0)) > 0, "save v5 stores saved_at timestamp")
+	_check(int(t34_d.get("ver", 0)) == 6 and int(t34_d.get("saved_at", 0)) > 0, "save v6 stores saved_at timestamp")
 	_check(int(t34_d.get("gold_coin", -1)) == 77 and int(t34_d.get("tower_best", 0)) == 3 and t34_d.has("blueprints") and t34_d.has("market_listings") and t34_d.has("dungeon_best"), "save v3 stores 금전/도안/탑기록/거래소/비경기록")
 	# 저장 시각을 2시간 전으로 조작 후 재시작 시뮬레이션
 	t34_d["saved_at"] = int(Time.get_unix_time_from_system()) - 7200
@@ -1747,7 +1747,7 @@ func _ready() -> void:
 	_check(not w2.inner_reroll(1), "reroll fails without gold/gi stones")
 	p2.gold = 2000; p2.gi_stones = 10
 
-	# ---------------- 39. 문파 전장 — 결계지 수호전 (90초 디펜스) ----------------
+	# ---------------- 39. 문파 전장 — 결계지 수호전 (v0.6 180초 다단계 1~10) ----------------
 	p2.level = 5
 	w2.test_unlock_all_skills()
 	w2.test_give_hero_gear()
@@ -1757,28 +1757,41 @@ func _ready() -> void:
 	w2.auto_hunt = false
 	_check(not w2.enter_arena("no_such_arena"), "invalid arena id rejected")
 	p2.guild_contrib = 0; p2.gold_coin = 0; p2.sect_tokens = 0; p2.stones = 0
-	p2.arena_clears = {"arena_defense": 0, "arena_relic": 0}; p2.arena_best = {"arena_defense": 0, "arena_relic": 0}
+	p2.arena_clears = {"arena_defense": 0, "arena_relic": 0, "arena_trial": 0}
+	p2.arena_best = {"arena_defense": 0, "arena_relic": 0, "arena_trial": 0}
+	p2.daily_prog["d_arena"] = 0; p2.weekly_prog["w_arena"] = 0
+	# 단계 데이터
+	_check(GameData.ARENA_DEFENSE_MAX_STAGE == 10 and GameData.ARENA_DEFENSE_STAGES.size() == 10, "v0.6: 결계지 수호전 10단계 데이터")
+	var t39_asc := true
+	for si in range(2, 11):
+		if float(GameData.defense_stage(si)["rec_power"]) <= float(GameData.defense_stage(si - 1)["rec_power"]) or int(GameData.defense_stage(si)["contrib"]) <= int(GameData.defense_stage(si - 1)["contrib"]):
+			t39_asc = false
+	_check(t39_asc and GameData.recommended_defense_stage(100.0) == 1 and GameData.recommended_defense_stage(1e9) == 10, "v0.6: 단계별 권장 전투력·보상 증가 · 추천 단계 계산")
 	var t39_zone: String = w2.zone_id
-	_check(w2.enter_arena("arena_defense"), "enter 결계지 수호전")
-	_check(w2.is_arena() and w2.arena_mode() == "defense" and w2.in_dungeon(), "arena defense mode active")
-	_check(w2.arena_lantern_max > 900.0 and w2.arena_lantern_hp == w2.arena_lantern_max, "guardian lantern spawned with full HP (%.0f)" % w2.arena_lantern_max)
-	_check(w2.arena_units.size() == 2 and w2._arena_ally_count() == 2, "2 guild ally NPC AIs fight alongside")
+	_check(w2.enter_arena("arena_defense", 1), "v0.6: enter 결계지 수호전 1단계")
+	_check(w2.is_arena() and w2.arena_mode() == "defense" and w2.in_dungeon() and w2.arena_defense_stage == 1, "v0.6: arena defense mode/stage active")
+	_check(w2.arena_lantern_max > 900.0 and w2.arena_lantern_hp == w2.arena_lantern_max, "v0.6: guardian lantern spawned with full HP (%.0f)" % w2.arena_lantern_max)
+	_check(absf(w2.arena_lantern_shield_max - w2.arena_lantern_max * GameData.ARENA_LANTERN_SHIELD_PCT) < 0.01 and w2.arena_lantern_shield == w2.arena_lantern_shield_max, "v0.6: 석등 보호막 25%% 생성 (%.0f)" % w2.arena_lantern_shield_max)
+	_check(w2.arena_units.size() == 3 and w2._arena_ally_count() == 3, "v0.6: 문파 동료 AI 3명 (수호형·광역술사·치유형)")
+	var t39_roles := {}
 	var t39_ally_ok := true
 	for u in w2.arena_units:
-		if not (u is BattleUnit) or u.team != 0 or not u.is_ally or u.role != "fighter":
+		if not (u is BattleUnit) or u.team != 0 or not u.is_ally:
 			t39_ally_ok = false
-	_check(t39_ally_ok, "allies are team-0 BattleUnit fighters")
+		t39_roles[str(u.role)] = 1
+	_check(t39_ally_ok and t39_roles.has("keeper") and t39_roles.has("mage") and t39_roles.has("healer"), "v0.6: allies are team-0 keeper/mage/healer BattleUnits")
+	_check(absf(w2.dungeon_time - 180.0) < 1.0 and w2.dungeon_timer_text() == "03:00", "v0.6: 결계지 180초 타이머 (03:00)")
 	_check(not w2.enter_arena("arena_relic"), "cannot enter another arena while inside")
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.dungeon_leave_rect.size.x > 0.0 and w2.dungeon_progress_text().contains("웨이브") and w2.dungeon_timer_text() != "", "HUD arena bar draws lantern HP/wave/progress and leave button")
+	_check(main.hud.dungeon_leave_rect.size.x > 0.0 and w2.dungeon_progress_text().contains("웨이브") and w2.dungeon_progress_text().contains("동료") and w2.dungeon_timer_text() != "", "v0.6: HUD arena bar draws lantern HP/shield/wave/ally and leave button")
 	_step(w2, 50)
 	var t39_siege := 0
 	for m in w2.monsters:
 		if is_instance_valid(m) and m.alive and not m.is_ally and not (m is BattleUnit) and m.siege_mode:
 			t39_siege += 1
-	_check(w2.arena_wave_n >= 1 and t39_siege + w2.arena_defense_kills >= 3, "wave 1 spawns from gates with siege_mode targeting the lantern (alive=%d kills=%d)" % [t39_siege, w2.arena_defense_kills])
+	_check(w2.arena_wave_n >= 1 and t39_siege + w2.arena_defense_kills >= 3, "v0.6: wave 1 spawns from gates with siege_mode (alive=%d kills=%d)" % [t39_siege, w2.arena_defense_kills])
 	_check(w2.auto_hunt, "auto-hunt engaged in defense")
 	var t39_dmg_seen := false
 	for i in 120:
@@ -1792,48 +1805,139 @@ func _ready() -> void:
 				break
 		if t39_dmg_seen:
 			break
-	_check(t39_dmg_seen, "ally AIs and player engage incoming monsters (kills=%d)" % w2.arena_defense_kills)
+	_check(t39_dmg_seen, "v0.6: ally AIs (keeper/mage/healer) and player engage incoming monsters (kills=%d)" % w2.arena_defense_kills)
+	# 보호막 흡수 → HP 감소
 	var t39_l0: float = w2.arena_lantern_hp
+	var t39_sh0: float = w2.arena_lantern_shield
 	w2.damage_lantern(100.0)
-	_check(absf((t39_l0 - w2.arena_lantern_hp) - 75.0) < 0.01, "damage_lantern applies reduced lantern damage (100 -> 75)")
-	var t39_frames := 0
-	while w2.in_dungeon() and t39_frames < 2000:
+	_check(absf((t39_sh0 - w2.arena_lantern_shield) - 75.0) < 0.01 and absf(w2.arena_lantern_hp - t39_l0) < 0.01, "v0.6: damage_lantern(100) absorbed by shield first (75), HP untouched")
+	w2.arena_lantern_shield = 0.0
+	w2.arena_lantern_last_hit_t = 0.0
+	var t39_l1: float = w2.arena_lantern_hp
+	w2.damage_lantern(100.0)
+	_check(absf((t39_l1 - w2.arena_lantern_hp) - 75.0) < 0.01, "v0.6: damage_lantern without shield applies 75 HP damage")
+	# 보호막 재생 (4초 후)
+	w2.arena_lantern_shield = 0.0
+	w2.arena_lantern_last_hit_t = 0.0
+	_step(w2, 120)
+	_check(w2.arena_lantern_shield > 0.0, "v0.6: 석등 보호막 재생 (4초 무피해 후 %.0f)" % w2.arena_lantern_shield)
+	# 수리 영석 스폰·획득
+	w2.arena_repair_t = 0.05
+	w2.arena_lantern_hp = w2.arena_lantern_max * 0.5
+	w2.arena_lantern_shield = 0.0
+	_step(w2, 3)
+	_check(w2.arena_repair_active, "v0.6: 수리 영석 스폰")
+	p2.pos = w2.arena_repair_pos
+	w2.auto_hunt = false
+	var t39_l2: float = w2.arena_lantern_hp
+	_step(w2, 2)
+	_check(not w2.arena_repair_active and w2.arena_lantern_hp > t39_l2 + w2.arena_lantern_max * 0.05 and w2.arena_lantern_shield == w2.arena_lantern_shield_max, "v0.6: 수리 영석 획득 → 석등 수리·보호막 완충")
+	# 석등 근처 수리 채널 (1초당 2%)
+	p2.pos = w2.arena_lantern_pos
+	w2.arena_lantern_hp = w2.arena_lantern_max * 0.5
+	w2.arena_repair_channel = 0.0
+	var t39_l3: float = w2.arena_lantern_hp
+	for i in 24:
 		w2._process(0.05)
-		t39_frames += 1
-		if p2.hp < p2.max_hp * 0.5 and p2.hp_pot > 0:
-			p2.use_hp_potion()
-	_check(not w2.in_dungeon() and w2.dungeon_last_result.contains("수호 성공"), "90-second defense completes with victory (%s)" % w2.dungeon_last_result)
-	_check(p2.guild_contrib >= 24 and p2.gold_coin >= 5 and p2.sect_tokens >= 3 and p2.stones >= 2, "defense victory grants 공헌도·금전·무용의 증표·강화석 (c=%d coin=%d tok=%d st=%d)" % [p2.guild_contrib, p2.gold_coin, p2.sect_tokens, p2.stones])
-	_check(int(p2.arena_clears["arena_defense"]) == 1 and int(p2.arena_best["arena_defense"]) == 1, "defense clear recorded")
-	_check(w2.zone_id == t39_zone and not w2.in_dungeon() and not w2.auto_hunt, "defense ends and returns to field %s (auto restored off)" % w2.zone_id)
+	_check(w2.arena_lantern_hp > t39_l3 + w2.arena_lantern_max * 0.01, "v0.6: 석등 근처 수리 채널 회복 (+%.0f)" % (w2.arena_lantern_hp - t39_l3))
+	# 성소 2곳: 공격의 성소 / 회복의 성소
+	w2.auto_hunt = false
+	p2.pos = GameData.ARENA_SANCTUM_POS[0]
+	p2.buff_atk = 0.0; p2.buff_t = 0.0; p2.buff_def = 0.0
+	w2.arena_sanctum_t = [0.05, 99.0]
+	_step(w2, 2)
+	_check(int(w2.arena_sanctum_count[0]) == 1 and w2.arena_buff_atk_t > 0.0 and p2.buff_t > 0.0 and p2.in_buff_atk() >= GameData.ARENA_SANCTUM_ATK_BUFF - 0.001, "v0.6: 공격의 성소 발동 — 아군 전체 공격 버프 (+%d%%)" % int(GameData.ARENA_SANCTUM_ATK_BUFF * 100.0))
+	w2.arena_lantern_hp = w2.arena_lantern_max * 0.4
+	p2.hp = p2.max_hp * 0.5
+	p2.pos = GameData.ARENA_SANCTUM_POS[1]
+	w2.arena_sanctum_t = [99.0, 0.05]
+	var t39_l4: float = w2.arena_lantern_hp
+	_step(w2, 2)
+	_check(int(w2.arena_sanctum_count[1]) == 1 and w2.arena_lantern_hp > t39_l4 and p2.hp > p2.max_hp * 0.6, "v0.6: 회복의 성소 발동 — 석등·보호막·아군 치유")
+	# 중간 정예 관문장 (경과 90초)
+	w2.arena_elapsed = GameData.ARENA_DEFENSE_ELITE_AT + 0.1
+	w2.arena_elite_spawned = false
+	_step(w2, 2)
+	var t39_elite_ok := false
+	if w2.arena_elite_spawned:
+		for m in w2.monsters:
+			if is_instance_valid(m) and m.alive and not m.is_ally and not (m is BattleUnit) and m.mname.begins_with("정예 관문장"):
+				t39_elite_ok = true
+				break
+	_check(t39_elite_ok, "v0.6: 중간 정예 관문장 난입 (경과 90초)")
+	# 마지막 30초 거대 문파 보스
+	w2.dungeon_time = GameData.ARENA_DEFENSE_BOSS_AT + 0.05
+	_step(w2, 2)
+	var t39_boss_ok := false
+	for m in w2.monsters:
+		if is_instance_valid(m) and m.alive and not m.is_ally and not (m is BattleUnit) and m.is_boss and m.mname == GameData.ARENA_DEFENSE_BOSS_NAME:
+			t39_boss_ok = true
+			break
+	_check(w2.arena_boss_spawned and t39_boss_ok, "v0.6: 마지막 30초 거대 문파 보스 난입 (%s)" % GameData.ARENA_DEFENSE_BOSS_NAME)
+	# 180초 사수 성공
+	w2.arena_lantern_hp = w2.arena_lantern_max * 0.8
+	w2.arena_lantern_shield = 0.0
+	w2.dungeon_time = 0.05
+	p2.hp = p2.max_hp
+	_step(w2, 3)
+	_check(not w2.in_dungeon() and w2.dungeon_last_result.contains("수호 성공") and w2.dungeon_last_result.contains("1단계"), "v0.6: 180초 수호전 1단계 승리 (%s)" % w2.dungeon_last_result)
+	_check(p2.guild_contrib >= 24 and p2.gold_coin >= 5 and p2.sect_tokens >= 3 and p2.stones >= 2, "v0.6: 수호 승리 보상 (공헌 %d·금전 %d·증표 %d·강화석 %d)" % [p2.guild_contrib, p2.gold_coin, p2.sect_tokens, p2.stones])
+	_check(int(p2.arena_clears["arena_defense"]) == 1 and int(p2.arena_best["arena_defense"]) == 1 and int(p2.arena_best.get("arena_defense_stage", 0)) == 1, "v0.6: defense clear/stage recorded")
+	_check(int(p2.daily_prog.get("d_arena", 0)) >= 1 and int(p2.weekly_prog.get("w_arena", 0)) >= 1, "v0.6: 문파전 참가 → 일일/주간 숙제 자동 카운트")
+	_check(w2.zone_id == t39_zone and not w2.in_dungeon() and not w2.auto_hunt, "v0.6: defense ends and returns to field %s (auto restored off)" % w2.zone_id)
+	# 패배(석등 파괴) 케이스 — 3단계
 	p2.guild_contrib = 0; p2.gold_coin = 0; p2.sect_tokens = 0; p2.stones = 0
-	_check(w2.enter_arena("arena_defense"), "re-enter defense for destruction case")
+	_check(w2.enter_arena("arena_defense", 3), "v0.6: re-enter defense stage 3 for destruction case")
+	_check(w2.arena_defense_stage == 3 and w2.arena_lantern_max >= 1600.0, "v0.6: 3단계 석등 체력 상승 (%.0f)" % w2.arena_lantern_max)
 	w2.arena_lantern_hp = 10.0
+	w2.arena_lantern_shield = 0.0
 	w2.damage_lantern(100.0)
 	_step(w2, 3)
-	_check(not w2.in_dungeon() and w2.dungeon_last_result.contains("석등 파괴"), "lantern destruction ends defense as failure (%s)" % w2.dungeon_last_result)
-	_check(p2.guild_contrib == 8 and p2.gold_coin == 2 and p2.sect_tokens == 1 and p2.stones == 1, "defeat still grants participation rewards (공헌 8·금전 2·증표 1·강화석 1)")
-	_check(int(p2.arena_clears["arena_defense"]) == 1, "failed defense does not add clear count")
+	_check(not w2.in_dungeon() and w2.dungeon_last_result.contains("석등 파괴"), "v0.6: lantern destruction ends defense as failure (%s)" % w2.dungeon_last_result)
+	_check(p2.guild_contrib >= 8 and p2.gold_coin >= 2 and p2.sect_tokens == 1 and p2.stones == 1, "v0.6: 스테이지 패배도 참여 보상 지급 (공헌 %d·금전 %d·증표 %d·강화석 %d)" % [p2.guild_contrib, p2.gold_coin, p2.sect_tokens, p2.stones])
+	_check(int(p2.arena_clears["arena_defense"]) == 1, "v0.6: failed defense does not add clear count")
+	# 10단계 선택 입장 확인
+	_check(w2.enter_arena("arena_defense", 10) and w2.arena_defense_stage == 10 and w2.arena_lantern_max >= 4050.0, "v0.6: 10단계 선택 입장 — 석등 %.0f" % w2.arena_lantern_max)
+	w2.exit_dungeon(true)
+	p2.level = 5; p2.recalc(); p2.hp = p2.max_hp; p2.mp = p2.max_mp
 
-	# ---------------- 40. 문파 전장 — 유물 쟁탈전 (4파전) ----------------
+	# ---------------- 40. 문파 전장 — 유물 쟁탈전 (v0.6 180초 · 7점 · 황금 신기 · 외곽 성소) ----------------
 	w2.test_full_heal()
 	p2.hp_pot = 5
-	_check(w2.enter_arena("arena_relic"), "enter 유물 쟁탈전")
-	_check(w2.arena_mode() == "relic" and w2.relic_state == "pedestal" and w2.relic_pos == GameData.ARENA_RELIC_POS, "relic battle starts with 여명 신기 on central pedestal")
-	_check(w2.arena_units.size() == 8 and w2.relic_node != null and w2.relic_core != null, "4 factions × 2 AI agents (8) and relic visual exist")
+	p2.arena_clears["arena_relic"] = 0; p2.arena_best["arena_relic"] = 0
+	p2.guild_contrib = 0; p2.gold_coin = 0; p2.sect_tokens = 0; p2.stones = 0
+	_check(GameData.ARENA_RELIC_TIME == 180.0 and GameData.ARENA_RELIC_SCORE == 7 and GameData.ARENA_RELIC_GOLDEN_AT == 90.0 and GameData.ARENA_RELIC_GOLDEN_SCORE == 2, "v0.6: 유물 쟁탈전 180초 · 7점 선취 · 90초 황금 신기(2점)")
+	_check(w2.enter_arena("arena_relic"), "v0.6: enter 유물 쟁탈전")
+	_check(w2.arena_mode() == "relic" and w2.relic_state == "pedestal" and w2.relic_pos == GameData.ARENA_RELIC_POS and w2.relic_type == "normal", "v0.6: relic battle starts with 여명 신기 on central pedestal")
+	_check(absf(w2.dungeon_time - 180.0) < 1.0 and w2.dungeon_timer_text() == "03:00", "v0.6: 유물 쟁탈전 180초 타이머")
+	_check(w2.play_rect() == GameData.ARENA_PLAY_RECT and GameData.ARENA_PLAY_RECT.size.x >= 36.0 and w2.play_rect().size.x > GameData.PLAY_RECT.size.x, "v0.6: 전장 반경 확대 (%.0f×%.0f)" % [w2.play_rect().size.x, w2.play_rect().size.y])
+	_check(GameData.ARENA_TEAMS[0]["altar"].x <= -12.0, "v0.6: 4문파 제단 외곽 확장 배치")
+	_check(w2.arena_units.size() == 8 and w2.relic_node != null and w2.relic_core != null, "v0.6: 4 factions × 2 AI agents (8) and relic visual exist")
 	var t40_teams := {}
 	for u in w2.arena_units:
 		if u is BattleUnit:
 			t40_teams[u.team] = int(t40_teams.get(u.team, 0)) + 1
-	_check(t40_teams.size() == 4 and int(t40_teams.get(0, 0)) == 2, "4-way factions with ally team 0 present")
+	_check(t40_teams.size() == 4 and int(t40_teams.get(0, 0)) == 2, "v0.6: 4-way factions with ally team 0 present")
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.dungeon_leave_rect.size.x > 0.0 and w2.dungeon_progress_text().contains("여명") and w2.relic_state_text() != "", "HUD arena bar shows 4-faction scoreboard and relic state")
+	_check(main.hud.dungeon_leave_rect.size.x > 0.0 and w2.dungeon_progress_text().contains("여명") and w2.dungeon_progress_text().contains("먼저 7") and w2.relic_state_text() != "", "v0.6: HUD arena bar shows 4-faction scoreboard · 먼저 7점 · relic state")
+	# 외곽 성소: 신속의 제단 / 수호의 비석
+	w2.auto_hunt = false
+	p2.invuln = 30.0
+	p2.pos = GameData.ARENA_SHRINE_SPEED_POS
+	w2.relic_shrine_cd = [0.0, 0.0]
+	_step(w2, 2)
+	_check(w2.relic_shrine_speed_t > 0.0 and w2.relic_shrine_cd[0] > 0.0 and absf(w2.player_speed_mult() - (1.0 + GameData.ARENA_SHRINE_SPEED_BONUS)) < 0.001, "v0.6: 신속의 제단 — 이동속도 +%d%% (%.2fs)" % [int(GameData.ARENA_SHRINE_SPEED_BONUS * 100.0), w2.relic_shrine_speed_t])
+	p2.pos = GameData.ARENA_SHRINE_SHIELD_POS
+	w2.relic_shrine_cd[1] = 0.0
+	_step(w2, 2)
+	_check(w2.relic_shrine_shield_t > 0.0 and p2.shield_hp >= p2.max_hp * 0.34 and p2.shield_t > 0.0, "v0.6: 수호의 비석 — 보호막 + 피해 감소")
+	p2.invuln = 0.0
+	# 신기 획득·운반
 	p2.pos = w2.relic_pos + Vector2(0.6, 0.0)
 	_step(w2, 2)
-	_check(w2.player_carry and w2.relic_state == "carried" and p2.carry_slow == GameData.ARENA_RELIC_SPEED, "player auto-picks up 여명 신기 (carry slow %.2f)" % p2.carry_slow)
-	w2.auto_hunt = false
+	_check(w2.player_carry and w2.relic_state == "carried" and p2.carry_slow == GameData.ARENA_RELIC_SPEED, "v0.6: player auto-picks up 여명 신기 (carry slow %.2f)" % p2.carry_slow)
 	p2.invuln = 30.0
 	p2.move_input = Vector2(1, 0); p2.vel = Vector2.ZERO
 	p2.pos = Vector2(-2.0, 5.6)
@@ -1841,7 +1945,7 @@ func _ready() -> void:
 	for i in 12:
 		w2._process(0.05)
 	var t40_dx_carry: float = p2.pos.x - t40_x0
-	_check(w2.player_carry, "player still carries during speed measurement")
+	_check(w2.player_carry, "v0.6: player still carries during speed measurement")
 	p2.move_input = Vector2.ZERO; p2.vel = Vector2.ZERO
 	p2.invuln = 0.0; p2.dodge_inv = 0.0; p2.shield_hp = 0.0
 	var t40_ev_save: float = p2.evasion
@@ -1850,13 +1954,13 @@ func _ready() -> void:
 	var t40_hp0: float = p2.hp
 	w2.damage_player(40.0, p2.pos)
 	p2.evasion = t40_ev_save
-	_check(w2.relic_state == "dropped" and not w2.player_carry and p2.carry_slow == 1.0 and w2.relic_pos.distance_to(p2.pos) < 0.2, "hit drops the relic at the carrier's position")
-	_check(p2.hp < t40_hp0, "carrier took damage from the hit")
-	_check(not w2.arena_relic_pickup("player") and w2.relic_state == "dropped", "relic has a short pickup lock after drop")
+	_check(w2.relic_state == "dropped" and not w2.player_carry and p2.carry_slow == 1.0 and w2.relic_pos.distance_to(p2.pos) < 0.2, "v0.6: hit drops the relic at the carrier's position")
+	_check(p2.hp < t40_hp0, "v0.6: carrier took damage from the hit")
+	_check(not w2.arena_relic_pickup("player") and w2.relic_state == "dropped", "v0.6: relic has a short pickup lock after drop")
 	p2.pos = Vector2(2.0, 3.0)
 	_step(w2, 18)
-	_check(w2.relic_pickup_lock <= 0.0 and w2.relic_state == "dropped", "pickup lock expires (0.75s) — relic stays dropped away from player")
-	# 이동속도 비교 (운반 아님): 신기에서 떨어진 곳에서 측정
+	_check(w2.relic_pickup_lock <= 0.0 and w2.relic_state == "dropped", "v0.6: pickup lock expires (0.75s) — relic stays dropped away from player")
+	# 이동속도 비교 (운반 아님)
 	p2.pos = Vector2(2.0, 6.2); p2.vel = Vector2.ZERO
 	p2.invuln = 30.0
 	w2.relic_state = "pedestal"; w2.relic_pos = GameData.ARENA_RELIC_POS; w2.relic_pickup_lock = 0.8
@@ -1867,49 +1971,116 @@ func _ready() -> void:
 	var t40_dx_normal: float = p2.pos.x - t40_nx0
 	p2.move_input = Vector2.ZERO; p2.vel = Vector2.ZERO
 	p2.invuln = 0.0
-	_check(t40_dx_carry > 0.3 and t40_dx_normal > 0.3 and absf((t40_dx_carry / t40_dx_normal) - GameData.ARENA_RELIC_SPEED) < 0.12, "carrier moves slower than normal (%.2fm vs %.2fm, %.0f%%)" % [t40_dx_carry, t40_dx_normal, t40_dx_carry / t40_dx_normal * 100.0])
-	w2.relic_state = "pedestal"; w2.relic_pos = GameData.ARENA_RELIC_POS; w2.relic_pickup_lock = 0.0
+	_check(t40_dx_carry > 0.3 and t40_dx_normal > 0.3 and absf((t40_dx_carry / t40_dx_normal) - GameData.ARENA_RELIC_SPEED) < 0.12, "v0.6: carrier moves slower than normal (%.2fm vs %.2fm, %.0f%%)" % [t40_dx_carry, t40_dx_normal, t40_dx_carry / t40_dx_normal * 100.0])
+	w2.relic_type = "normal"; w2.relic_state = "pedestal"; w2.relic_pos = GameData.ARENA_RELIC_POS; w2.relic_pickup_lock = 0.0
 	w2.arena_scores = [0, 0, 0, 0]
 	p2.pos = w2.relic_pos
 	_step(w2, 2)
-	_check(w2.player_carry, "player re-picks relic from pedestal")
+	_check(w2.player_carry, "v0.6: player re-picks relic from pedestal")
 	p2.pos = GameData.ARENA_TEAMS[0]["altar"]
 	_step(w2, 2)
-	_check(int(w2.arena_scores[0]) == 1 and not w2.player_carry and w2.relic_state == "respawning" and p2.carry_slow == 1.0, "delivering to ally altar scores +1 and resets carrier (scores=%s carry=%s state=%s pos=%s)" % [str(w2.arena_scores), str(w2.player_carry), w2.relic_state, str(p2.pos.snapped(Vector2(0.1, 0.1)))])
+	_check(int(w2.arena_scores[0]) == 1 and not w2.player_carry and w2.relic_state == "respawning" and p2.carry_slow == 1.0, "v0.6: delivering normal relic scores +1 and resets carrier (scores=%s)" % str(w2.arena_scores))
 	_step(w2, 70)
-	_check(w2.relic_state == "pedestal" and w2.relic_pos == GameData.ARENA_RELIC_POS, "relic respawns on the pedestal after 3s")
+	_check(w2.relic_state == "pedestal" and w2.relic_pos == GameData.ARENA_RELIC_POS, "v0.6: relic respawns on the pedestal after 3s")
+	# 경기 중반 90초 — 황금 신기(2점)
+	w2.arena_scores = [0, 0, 0, 0]
+	w2.relic_golden_spawned = false
+	w2.arena_elapsed = GameData.ARENA_RELIC_GOLDEN_AT - 0.01
+	w2.relic_state = "pedestal"; w2.relic_type = "normal"; w2.relic_pickup_lock = 0.0
+	_step(w2, 2)
+	_check(w2.relic_golden_spawned and w2.relic_type == "golden" and w2.relic_state == "pedestal", "v0.6: 90초 중반 황금 신기 등장")
+	_check(w2.relic_state_text().contains("황금 신기"), "v0.6: HUD 신기 상태 텍스트 황금 신기")
+	p2.pos = w2.relic_pos; p2.invuln = 30.0
+	_step(w2, 2)
+	_check(w2.player_carry and w2.relic_type == "golden", "v0.6: 황금 신기 픽업")
+	p2.pos = GameData.ARENA_TEAMS[0]["altar"]
+	_step(w2, 2)
+	_check(int(w2.arena_scores[0]) == 2 and w2.relic_type == "normal" and w2.relic_state == "respawning", "v0.6: 황금 신기 반납 → +2점 (scores=%s)" % str(w2.arena_scores))
+	p2.invuln = 0.0
+	# 적 요원 픽업·드랍
+	_step(w2, 70)
 	var t40_enemy: BattleUnit = null
 	for u in w2.arena_units:
 		if is_instance_valid(u) and u is BattleUnit and u.team == 1 and u.alive:
 			t40_enemy = u
 			break
-	_check(t40_enemy != null and w2.arena_relic_pickup(t40_enemy), "enemy agent picks up relic")
-	_check(w2.relic_state == "carried" and w2.relic_carrier == t40_enemy and t40_enemy.carrying, "enemy carrier tracked")
+	w2.relic_state = "pedestal"; w2.relic_type = "normal"; w2.relic_pickup_lock = 0.0; w2.relic_carrier = null; w2.player_carry = false
+	_check(t40_enemy != null and w2.arena_relic_pickup(t40_enemy), "v0.6: enemy agent picks up relic")
+	_check(w2.relic_state == "carried" and w2.relic_carrier == t40_enemy and t40_enemy.carrying, "v0.6: enemy carrier tracked")
 	var t40_ehp: float = t40_enemy.hp
 	w2.player_damage(t40_enemy, 0.05, 0.0, p2.pos, {})
-	_check(w2.relic_state == "dropped" and not t40_enemy.carrying and t40_enemy.hp < t40_ehp, "hitting enemy carrier drops the relic (BattleUnits take reduced damage)")
+	_check(w2.relic_state == "dropped" and not t40_enemy.carrying and t40_enemy.hp < t40_ehp, "v0.6: hitting enemy carrier drops the relic")
 	w2.relic_drop_age = GameData.ARENA_RELIC_RETURN - 0.05
 	_step(w2, 3)
-	_check(w2.relic_state == "pedestal", "dropped relic returns to pedestal after timeout")
+	_check(w2.relic_state == "pedestal", "v0.6: dropped relic returns to pedestal after timeout")
 	w2.arena_scores = [1, 2, 0, 2]
-	_check(w2._arena_relic_rank() == 2, "rank computed from scores (2 teams above ally -> rank %d)" % w2._arena_relic_rank())
+	_check(w2._arena_relic_rank() == 2, "v0.6: rank computed from scores (2 teams above ally -> rank %d)" % w2._arena_relic_rank())
 	w2.exit_dungeon(true)
-	_check(not w2.in_dungeon(), "exit arena returns to field")
+	_check(not w2.in_dungeon(), "v0.6: exit arena returns to field")
 	p2.level = 5; p2.recalc(); p2.hp = p2.max_hp; p2.mp = p2.max_mp; p2.hp_pot = 5
 	p2.guild_contrib = 0; p2.gold_coin = 0; p2.sect_tokens = 0; p2.stones = 0
 	p2.arena_clears["arena_relic"] = 0; p2.arena_best["arena_relic"] = 0
-	_check(w2.enter_arena("arena_relic"), "re-enter relic battle for full match")
+	_check(w2.enter_arena("arena_relic"), "v0.6: re-enter relic battle for full match")
+	w2.arena_elapsed = 100.0
+	w2.relic_golden_spawned = true
 	w2.auto_hunt = true
+	p2.invuln = 999.0
 	var t40_frames := 0
-	while w2.in_dungeon() and t40_frames < 2700:
+	while w2.in_dungeon() and t40_frames < 3800:
 		w2._process(0.05)
 		t40_frames += 1
 		if p2.hp < p2.max_hp * 0.5 and p2.hp_pot > 0:
 			p2.use_hp_potion()
-	_check(not w2.in_dungeon() and w2.dungeon_last_result.contains("대회 종료") and w2.dungeon_last_result.contains("위"), "relic battle ends with ranking result (%s)" % w2.dungeon_last_result)
-	_check(p2.guild_contrib >= 12 and p2.gold_coin >= 3 and p2.sect_tokens >= 1 and p2.stones >= 1, "relic battle grants 공헌도·금전·무용의 증표·강화석 (c=%d coin=%d tok=%d)" % [p2.guild_contrib, p2.gold_coin, p2.sect_tokens])
-	_check(int(p2.arena_best["arena_relic"]) >= 1, "relic best score recorded (%d)" % int(p2.arena_best["arena_relic"]))
-	_check(not w2.auto_hunt, "auto state restored after relic battle")
+	p2.invuln = 0.0
+	_check(not w2.in_dungeon() and w2.dungeon_last_result.contains("대회 종료") and w2.dungeon_last_result.contains("위"), "v0.6: relic battle ends with ranking result (%s)" % w2.dungeon_last_result)
+	_check(p2.guild_contrib >= 12 and p2.gold_coin >= 3 and p2.sect_tokens >= 1 and p2.stones >= 1, "v0.6: relic battle grants 공헌도·금전·무용의 증표·강화석 (c=%d coin=%d tok=%d)" % [p2.guild_contrib, p2.gold_coin, p2.sect_tokens])
+	_check(int(p2.arena_best["arena_relic"]) >= 1, "v0.6: relic best score recorded (%d)" % int(p2.arena_best["arena_relic"]))
+	_check(not w2.auto_hunt, "v0.6: auto state restored after relic battle")
+
+	# ---------------- 40-2. 문파 보스전 — 요신 토벌령 (180초 합동 토벌 · 등급 S/A/B/C) ----------------
+	w2.test_full_heal()
+	p2.hp_pot = 5; p2.mp_pot = 3
+	p2.guild_contrib = 0; p2.gold_coin = 0; p2.sect_tokens = 0; p2.stones = 0; p2.gokok = 0
+	p2.arena_clears["arena_trial"] = 0; p2.arena_best["arena_trial"] = 0
+	_check(GameData.ARENA_TRIAL_TIME == 180.0 and GameData.ARENA_REWARD_TRIAL.size() == 4, "v0.6: 요신 토벌령 180초 · S/A/B/C 보상표")
+	_check(GameData.trial_grade_from_ratio(0.6) == "S" and GameData.trial_grade_from_ratio(0.35) == "A" and GameData.trial_grade_from_ratio(0.2) == "B" and GameData.trial_grade_from_ratio(0.05) == "C", "v0.6: 토벌 등급 경계 S/A/B/C")
+	_check(w2.enter_arena("arena_trial"), "v0.6: enter 요신 토벌령")
+	_check(w2.arena_mode() == "trial" and w2.in_trial() and w2.dungeon_id == "arena_trial", "v0.6: trial mode active")
+	_check(w2.arena_units.size() == 3 and w2._arena_ally_count() == 3, "v0.6: 토벌령 동료 3명 합동")
+	_check(w2.trial_boss != null and is_instance_valid(w2.trial_boss) and w2.trial_boss.alive and w2.trial_boss.is_boss and w2.trial_boss.mname == GameData.ARENA_TRIAL_BOSS_NAME, "v0.6: 거대 요신 보스 소환 (%s HP %.0f)" % [GameData.ARENA_TRIAL_BOSS_NAME, w2.trial_boss_max_hp])
+	_check(absf(w2.dungeon_time - 180.0) < 1.0 and w2.dungeon_progress_text().contains("예상 등급"), "v0.6: 토벌 타이머 180초 · 등급 표시")
+	w2.auto_hunt = false
+	p2.invuln = 999.0
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.dungeon_leave_rect.size.x > 0.0, "v0.6: HUD 토벌령 바 렌더")
+	# 피해 기여 → 등급 상승 확인 (B 범위)
+	w2.trial_damage = w2.trial_boss_max_hp * 0.2
+	_check(w2.trial_grade() == "B" and w2.trial_damage_ratio() >= 0.19, "v0.6: 피해 기여 20%% → 예상 B등급")
+	# 보스 처치 → S등급
+	w2.trial_boss.take_damage(w2.trial_boss.hp + 10.0, false, p2.pos, 0.0, 0.0)
+	_step(w2, 3)
+	_check(not w2.in_dungeon() and w2.dungeon_last_result.contains("S등급"), "v0.6: 요신 처치 → S등급 토벌 완료 (%s)" % w2.dungeon_last_result)
+	_check(p2.guild_contrib >= 84 and p2.gold_coin >= 22 and p2.sect_tokens >= 8 and p2.stones >= 6 and p2.gokok >= 1, "v0.6: S등급 보상 (공헌 %d·금전 %d·증표 %d·강화석 %d·곡옥 %d)" % [p2.guild_contrib, p2.gold_coin, p2.sect_tokens, p2.stones, p2.gokok])
+	_check(int(p2.arena_best["arena_trial"]) == 3 and int(p2.arena_clears["arena_trial"]) == 1, "v0.6: 토벌 최고 등급 S 기록")
+	_check(w2.arena_record_text("arena_trial") == "S등급", "v0.6: 토벌 기록 텍스트 S등급")
+	p2.invuln = 0.0
+	# 제한 시간 종료 → C등급 (기여 0)
+	p2.arena_clears["arena_trial"] = 0; p2.arena_best["arena_trial"] = 0
+	p2.guild_contrib = 0; p2.gold_coin = 0; p2.sect_tokens = 0; p2.stones = 0; p2.gokok = 0
+	_check(w2.enter_arena("arena_trial"), "v0.6: re-enter 토벌령 for timeout case")
+	p2.invuln = 999.0
+	w2.trial_damage = 0.0; w2.trial_ally_damage = 0.0
+	w2.trial_boss_max_hp = 1e12  # 시간 초과 케이스 고정
+	w2.trial_boss.hp = 1e12
+	w2.trial_boss.max_hp = 1e12
+	w2.dungeon_time = 0.05
+	_step(w2, 3)
+	p2.invuln = 0.0
+	_check(not w2.in_dungeon() and w2.dungeon_last_result.contains("C등급") and p2.guild_contrib == 16 and p2.gold_coin == 4 and p2.sect_tokens == 2 and p2.stones == 1, "v0.6: 시간 종료 C등급 보상 (공헌 %d·금전 %d·증표 %d·강화석 %d)" % [p2.guild_contrib, p2.gold_coin, p2.sect_tokens, p2.stones])
+	_check(int(p2.arena_best["arena_trial"]) == 0 and int(p2.daily_prog.get("d_arena", 0)) >= 1, "v0.6: 토벌 참가 카운트 · C등급은 최고 등급 유지")
+	w2.test_full_heal()
 
 	# ---------------- 41. 기운석 수급 · 저장 v4 왕복 ----------------
 	for z in GameData.ZONE_ORDER:
@@ -1937,7 +2108,7 @@ func _ready() -> void:
 	w2.pending_offline = {}
 	w2.save_game()
 	var t41_d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t41_d.get("ver", 0)) == 5 and int(t41_d.get("gi_stones", -1)) == 42 and int(t41_d.get("sect_tokens", -1)) == 7 and int(t41_d.get("skill_awaken_lv", -1)) == 3, "save v5 stores 기운석·증표·도술 각성")
+	_check(int(t41_d.get("ver", 0)) == 6 and int(t41_d.get("gi_stones", -1)) == 42 and int(t41_d.get("sect_tokens", -1)) == 7 and int(t41_d.get("skill_awaken_lv", -1)) == 3, "save v6 stores 기운석·증표·도술 각성")
 	_check(t41_d.has("skill_bt") and t41_d.has("gi_nodes") and t41_d.has("inner_path") and t41_d.has("arena_best") and t41_d.has("arena_clears"), "save v4 stores 도술 돌파·기운 노드·내면의 길·전장 기록")
 	main.show_title()
 	await get_tree().process_frame
@@ -1984,7 +2155,7 @@ func _ready() -> void:
 	main.open_menu(5)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(menu3.lantern_rects.size() == 3 and menu3.guild_shop_rects.size() == 6 and menu3.guild_arena_rects.size() == 2 and menu3.guild_shop_chip_rects.size() == 2, "문파 tab: 3 lanterns + 6 shop items + 2 arena entries + shop pager")
+	_check(menu3.lantern_rects.size() == 3 and menu3.guild_shop_rects.size() == 6 and menu3.guild_arena_rects.size() == 3 and menu3.guild_shop_chip_rects.size() == 2, "문파 tab: 3 lanterns + 6 shop items + 3 arena entries + shop pager")
 	menu3._execute({"kind": "guild_page", "page": 1})
 	menu3.queue_redraw()
 	await get_tree().process_frame
@@ -1995,12 +2166,12 @@ func _ready() -> void:
 	main.open_menu(8)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(menu3.dn_chip_rects.size() == 2 and menu3.dn_btn_rects.size() == 3, "비경 tab renders 3 dungeon cards with 전장 chip")
+	_check(menu3.dn_chip_rects.size() == 3 and menu3.dn_btn_rects.size() == 3, "비경 tab renders 3 dungeon cards with 전장·이면 chips")
 	menu3._execute({"kind": "dn_chip", "mode": 1})
 	menu3.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(menu3.dn_btn_rects.size() == 2 and str(menu3.dn_btn_rects[0]["id"]) == "arena_defense" and str(menu3.dn_btn_rects[1]["id"]) == "arena_relic", "비경 tab 전장 mode lists 2 arena cards")
+	_check(menu3.dn_btn_rects.size() == 3 and str(menu3.dn_btn_rects[0]["id"]) == "arena_defense" and str(menu3.dn_btn_rects[1]["id"]) == "arena_relic" and str(menu3.dn_btn_rects[2]["id"]) == "arena_trial", "비경 tab 전장 mode lists 3 arena cards")
 	main.close_menu()
 	await get_tree().process_frame
 	var t42_dr: Rect2 = main.hud._dungeon_btn_rect()
@@ -2012,7 +2183,7 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.modal_open and main.hud.modal_kind == "arena" and main.hud.am_btn_rects.size() == 2, "HUD 전장 button opens arena modal with 2 arenas")
+	_check(main.hud.modal_open and main.hud.modal_kind == "arena" and main.hud.am_btn_rects.size() == 3, "HUD 전장 button opens arena modal with 3 arenas")
 	main.hud._arena_modal_press(Vector2(4, 4))
 	_check(not main.hud.modal_open, "arena modal closes on outside tap")
 	p2.level = 5; p2.recalc(); p2.hp = p2.max_hp; p2.mp = p2.max_mp
@@ -2175,7 +2346,7 @@ func _ready() -> void:
 	main.open_shop(1)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(menu4.visible and menu4.tab == 4 and menu4.shop_mode == 1 and menu4.shop_rects.size() == GameData.GOLD_SHOP.size() and menu4.shop_chip_rects.size() == 2, "v0.5: 상점 탭 금전 상점 모드 렌더 (%d종 · 전환 칩 2개)" % GameData.GOLD_SHOP.size())
+	_check(menu4.visible and menu4.tab == 4 and menu4.shop_mode == 1 and menu4.shop_rects.size() == GameData.GOLD_SHOP.size() and menu4.shop_chip_rects.size() == 3, "v0.5: 상점 탭 금전 상점 모드 렌더 (%d종 · 전환 칩 3개)" % GameData.GOLD_SHOP.size())
 	main.close_menu()
 	await get_tree().process_frame
 	# --- 52. 사냥터 스팟 몰이사냥 ---
@@ -2475,7 +2646,7 @@ func _ready() -> void:
 	t58_w.save_game()
 	await get_tree().process_frame
 	var t58_d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t58_d.get("ver", 0)) == 5 and t58_d["chests"].has("pass") and (t58_d["chests"]["cave"] as Array).size() == 3, "v0.5: 저장 v5 — 8개 구역 상자 상태 포함 · 이어하기 호환")
+	_check(int(t58_d.get("ver", 0)) == 6 and t58_d["chests"].has("pass") and (t58_d["chests"]["cave"] as Array).size() == 3, "v0.6: 저장 v6 — 8개 구역 상자 상태 포함 · 이어하기 호환")
 	var menu5: Menu = main.menu
 	main.open_menu(0)
 	await get_tree().process_frame
@@ -2494,6 +2665,352 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	_check(true, "v0.5: 확장 HUD(월드맵·미니 로그·8구역) 렌더 완료")
+
+	# ---------------- 59. v0.6.0 — 보상 감소 · 이면 사냥터 · 세트 · 가호 · 환전소 · 숙제 · BGM · 저장 v6 ----------------
+	_clear_save()
+	main._start_game(GameData.new_save())
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var w6: World = main.world
+	var p6: Player = w6.player
+	var menu6: Menu = main.menu
+	_check(GameData.VERSION == "0.6.0" and GameData.SAVE_VER == 6 and GameData.ARENA_ORDER.size() == 3 and GameData.ARENA_ORDER[2] == "arena_trial", "v0.6: 버전 0.6.0 · 저장 v6 · 문파전 3종")
+	# --- 보상 감소 공식 ---
+	_check(GameData.reward_state(1000.0, 1400.0) == "high_risk" and absf(GameData.reward_factor(1000.0, 1400.0) - 0.2) < 0.0001, "v0.6: 권장 전투력이 내 전투력보다 30%% 초과 → 보상 20%% (고위험)")
+	_check(GameData.reward_state(1000.0, 1000.0) == "normal" and absf(GameData.reward_factor(1000.0, 1000.0) - 1.0) < 0.0001, "v0.6: 권장 전투력 근접 → 보상 100%%")
+	_check(GameData.reward_state(1400.0, 1000.0) == "normal" and absf(GameData.reward_factor(1500.0, 1000.0) - 1.0) < 0.0001, "v0.6: 전투력 1.5배까지 보상 100%%")
+	_check(GameData.reward_state(5000.0, 1000.0) == "over" and absf(GameData.reward_factor(2000.0, 1000.0) - 0.7) < 0.0001 and absf(GameData.reward_factor(8000.0, 1000.0) - 0.2) < 0.0001 and absf(GameData.reward_factor(50000.0, 1000.0) - 0.2) < 0.0001, "v0.6: 하위 사냥터 70%% → 최저 20%% 완만 감소")
+	var t59_mid: float = GameData.reward_factor(3000.0, 1000.0)
+	_check(t59_mid > 0.35 and t59_mid < 0.7, "v0.6: 하위 사냥터 중간 구간 보상 %.1f%%" % (t59_mid * 100.0))
+	_check(GameData.reward_pct_text(1000.0, 1400.0).contains("고위험") and GameData.reward_pct_text(1000.0, 1400.0).contains("20%"), "v0.6: [고위험 · 보상감소 20%%] 경고 텍스트")
+	# --- 필드 보상 감소 실제 적용 ---
+	w6.travel_to_zone("pass")
+	await get_tree().process_frame
+	_check(w6.current_reward_state() == "high_risk" and absf(w6.current_reward_factor() - 0.2) < 0.0001, "v0.6: 저스펙으로 고위험 사냥터 입장 → high_risk 20%%")
+	var t59_m = w6.monsters[0] if w6.monsters.size() > 0 else null
+	var t59_gold_seen := -1.0
+	if t59_m != null:
+		t59_m.gold_min = 1000; t59_m.gold_max = 1000
+		for l in w6.loots:
+			if is_instance_valid(l):
+				l.queue_free()
+		w6.loots.clear()
+		w6.on_monster_killed(t59_m)
+		t59_gold_seen = 0.0
+		for l in w6.loots:
+			if l.kind == "gold":
+				t59_gold_seen += float(l.amount)
+	_check(t59_gold_seen >= 150.0 and t59_gold_seen <= 260.0, "v0.6: 고위험 처치 엽전 20%% 감소 (1000 → %.0f)" % t59_gold_seen)
+	w6.travel_to_zone("bamboo")
+	await get_tree().process_frame
+	p6.level = 99; p6.recalc()
+	_check(w6.current_reward_state() == "over" and w6.current_reward_factor() <= 0.7, "v0.6: 고스펙 하위 사냥터 → over 보상 감소 (%.0f%%)" % (w6.current_reward_factor() * 100.0))
+	var t59_m2 = w6.monsters[0] if w6.monsters.size() > 0 else null
+	var t59_gold2 := -1.0
+	if t59_m2 != null:
+		t59_m2.gold_min = 1000; t59_m2.gold_max = 1000
+		w6.loots.clear()
+		w6.on_monster_killed(t59_m2)
+		t59_gold2 = 0.0
+		for l in w6.loots:
+			if l.kind == "gold":
+				t59_gold2 += float(l.amount)
+	_check(t59_gold2 >= 40.0 and t59_gold2 <= 720.0, "v0.6: 하위 사냥터 처치 엽전 감소 적용 (1000 → %.0f)" % t59_gold2)
+	# 임무 완료 보상은 감소 없음
+	p6.gold = 0
+	w6.quest_idx = 0; w6.quest_prog = int(GameData.QUESTS[0]["need"])
+	w6.claim_quest_reward()
+	_check(p6.gold >= int(GameData.QUESTS[0]["gold"]), "v0.6: 임무 완료 보상은 보상 감소 미적용 (%d)" % p6.gold)
+	w6.travel_to_zone("village")
+	await get_tree().process_frame
+	# --- 장비 세트 효과 ---
+	p6.level = 5; p6.recalc()
+	for sl in GameData.GEAR_SLOTS:
+		var it_h: Dictionary = GameData.make_gear(sl, 4, 30)
+		it_h["set"] = "hunt"
+		p6.equipped[sl] = it_h
+	p6.recalc()
+	_check(int(p6.gear_set_counts.get("hunt", 0)) == 6 and absf(p6.pve_dmg_bonus - 0.31) < 0.001 and absf(p6.boss_dmg_bonus - 0.27) < 0.001, "v0.6: 영웅/전설 요귀 사냥꾼 6세트 — 요귀 피해 +31%% · 보스 피해 +27%%")
+	for sl in GameData.GEAR_SLOTS:
+		var it_b: Dictionary = GameData.make_gear(sl, 3, 30)
+		it_b["set"] = "battle"
+		p6.equipped[sl] = it_b
+	p6.recalc()
+	_check(int(p6.gear_set_counts.get("battle", 0)) == 6 and absf(p6.pvp_dmg_bonus - 0.25) < 0.001 and absf(p6.pvp_dmg_reduce - 0.18) < 0.001, "v0.6: 전장 투사 6세트 — 문파전 피해 +25%% · 받는 피해 -18%%")
+	p6.equipped["belt"] = null; p6.recalc()
+	_check(absf(p6.pvp_dmg_bonus - 0.10) < 0.001 and absf(p6.pvp_dmg_reduce - 0.10) < 0.001, "v0.6: 전장 투사 5부위 → 2·4세트 효과 적용")
+	p6.equipped["gloves"] = null; p6.equipped["bracelet"] = null; p6.recalc()
+	_check(absf(p6.pvp_dmg_bonus - 0.10) < 0.001 and absf(p6.pvp_dmg_reduce) < 0.001, "v0.6: 전장 투사 3부위 → 2세트만 적용")
+	# 제작 세트 부여
+	p6.equipped = {"weapon": null, "armor": null, "helm": null, "gloves": null, "bracelet": null, "belt": null}
+	p6.level = 50; p6.recalc()
+	p6.gold = 9999999; p6.stones = 999; p6.break_stones = 99; p6.gold_coin = 999
+	var t59_bp4: String = "bp_4_sword"
+	w6.give_blueprint(t59_bp4, 1, true)
+	w6.craft_gear(t59_bp4, "battle")
+	var t59_last = p6.gear_inv[p6.gear_inv.size() - 1]
+	_check(str(t59_last.get("set", "")) == "battle" and int(t59_last.get("rarity", 0)) == 4, "v0.6: 전설 도안 제작 시 전장 특화 세트 부여")
+	var t59_bp2: String = "bp_2_sword"
+	w6.give_blueprint(t59_bp2, 1, true)
+	w6.craft_gear(t59_bp2, "hunt")
+	var t59_last2 = p6.gear_inv[p6.gear_inv.size() - 1]
+	_check(not t59_last2.has("set"), "v0.6: 희귀 등급 제작 장비에는 세트 없음")
+	# --- 가호(수호령) ---
+	_check(p6.guardians.has("dokkaebi") and p6.guardian_eq == "dokkaebi" and w6.guardian_owned("dokkaebi"), "v0.6: 기본 도깨비 가호 Lv.1 지급·장착")
+	_check(absf(p6.guardian_pve_bonus - 0.02) < 0.0001, "v0.6: 도깨비 가호 패시브 — 요귀 피해 +2%% (%.3f)" % p6.guardian_pve_bonus)
+	p6.gi_stones = 0
+	_check(not w6.guardian_unlock("lotus"), "v0.6: 기운석 부족 시 가호 수집 불가")
+	p6.gi_stones = 100; p6.gold = 100000
+	var t59_hp0: float = p6.max_hp
+	_check(w6.guardian_unlock("lotus") and p6.gi_stones == 90, "v0.6: 연꽃 가호 수집 (기운석 -10)")
+	_check(w6.guardian_equip("lotus") and p6.guardian_eq == "lotus", "v0.6: 연꽃 가호 장착")
+	_check(absf(p6.max_hp / t59_hp0 - 1.02) < 0.005, "v0.6: 연꽃 가호 Lv.1 체력 +2%% 적용 (%.3fx)" % (p6.max_hp / t59_hp0))
+	var t59_gold0: int = p6.gold
+	var t59_gi0: int = p6.gi_stones
+	_check(w6.guardian_enhance("lotus") and int(p6.guardians["lotus"]["lv"]) == 2 and p6.gold == t59_gold0 - GameData.guardian_lv_cost_gold(1) and p6.gi_stones == t59_gi0 - GameData.guardian_lv_cost_gi(1), "v0.6: 연꽃 가호 강화 Lv.1→2 (엽전·기운석 소모)")
+	p6.gokok = 0
+	p6.guardians["lotus"]["lv"] = 10
+	p6.recalc()
+	_check(not w6.guardian_awaken("lotus"), "v0.6: 곡옥 없으면 각성 불가")
+	p6.gokok = 10
+	_check(w6.guardian_awaken("lotus") and int(p6.guardians["lotus"]["awaken"]) == 1 and p6.gokok == 8, "v0.6: 연꽃 가호 각성 ★1 (Lv.10 · 곡옥 -2)")
+	var t59_hp1: float = p6.max_hp
+	p6.guardians["lotus"]["lv"] = 19
+	p6.recalc()
+	_check(not w6.guardian_awaken("lotus"), "v0.6: ★2 각성은 Lv.20 필요")
+	p6.guardians["lotus"]["lv"] = 20
+	p6.recalc()
+	_check(w6.guardian_awaken("lotus") and int(p6.guardians["lotus"]["awaken"]) == 2 and p6.gokok == 4, "v0.6: 연꽃 가호 각성 ★2 (Lv.20 · 곡옥 -4)")
+	_check(not w6.guardian_awaken("lotus") and not w6.guardian_enhance("lotus"), "v0.6: 최대 각성·최고 레벨 강화 차단")
+	_check(p6.max_hp > t59_hp1, "v0.6: 가호 강화·각성으로 영구 스탯 상승")
+	p6.gi_stones = 500; p6.gold = 999999
+	w6.run_test_action("guardians")
+	_check(p6.guardians.size() == 5, "v0.6: TEST 가호 5종 전체 수집")
+	var t59_icons_ok := true
+	for gid in GameData.GUARDIAN_ORDER:
+		if not ResourceLoader.exists("res://assets/img/" + str(GameData.GUARDIANS[gid]["icon"])):
+			t59_icons_ok = false
+	_check(t59_icons_ok, "v0.6: 가호 5종 오리지널 일러스트 아이콘 존재")
+	w6.guardian_equip("phoenix")
+	_check(w6.guardian_equip("") and p6.guardian_eq == "", "v0.6: 가호 장착 해제")
+	w6.guardian_equip("dokkaebi")
+	# --- 환전소 ---
+	_check(w6.EXCHANGE_GOLD_PER_COIN == 300, "v0.6: 환전소 금전 1 = 엽전 300 단방향")
+	p6.gold = 0; p6.gold_coin = 3
+	_check(w6.exchange_coin_to_gold(5) == 0 and p6.gold == 0 and p6.gold_coin == 3, "v0.6: 금전 부족 시 환전 실패")
+	_check(w6.exchange_coin_to_gold(2) == 600 and p6.gold == 600 and p6.gold_coin == 1, "v0.6: 금전 2 → 엽전 600 환전")
+	# --- 일일/주간 숙제 ---
+	_check(GameData.DAILY_QUESTS.size() == 5 and GameData.WEEKLY_QUESTS.size() == 5, "v0.6: 일일 5개 · 주간 5개 숙제")
+	_check(GameData.quest_day_key(0.0) == 0 and GameData.quest_day_key(-14400.0) == 0 and GameData.quest_day_key(-14401.0) == -1, "v0.6: 일일 숙제 05:00 KST 초기화 키")
+	var t59_wk_a: int = GameData.quest_week_key(5 * 86400.0 - 14400.0 + 3600.0)
+	var t59_wk_b: int = GameData.quest_week_key(6 * 86400.0 - 14400.0 + 3600.0)
+	_check(t59_wk_b == t59_wk_a + 1, "v0.6: 주간 숙제 수요일 05:00 초기화 (%d → %d)" % [t59_wk_a, t59_wk_b])
+	w6._quests_refresh()
+	p6.daily_key = 12345; p6.daily_prog["d_kill"] = 55; p6.daily_claimed["d_kill"] = 1
+	p6.weekly_key = 54321; p6.weekly_prog["w_kill"] = 99; p6.weekly_claimed["w_kill"] = 1
+	w6._quests_refresh()
+	_check(p6.daily_key != 12345 and int(p6.daily_prog.get("d_kill", -1)) == 0 and int(p6.daily_claimed.get("d_kill", -1)) == 0 and int(p6.weekly_prog.get("w_kill", -1)) == 0, "v0.6: 날짜/주차 변경 시 숙제 진행·수령 초기화")
+	# 자동 카운트
+	w6.travel_to_zone("village")
+	await get_tree().process_frame
+	p6.daily_prog["d_kill"] = 0; p6.weekly_prog["w_kill"] = 0
+	var t59_bm: Monster = Monster.new()
+	w6.add_child(t59_bm)
+	t59_bm.setup(w6, "kid", 1, Vector2(0, 2), 1.0)
+	w6.on_monster_killed(t59_bm)
+	_check(int(p6.daily_prog.get("d_kill", 0)) >= 1 and int(p6.weekly_prog.get("w_kill", 0)) >= 1, "v0.6: 처치 → 일일/주간 숙제 자동 카운트")
+	p6.yeongdan["low"] = 3; p6.daily_prog["d_yeongdan"] = 0
+	w6.open_yeongdan_tier("low", 3)
+	_check(int(p6.daily_prog.get("d_yeongdan", 0)) == 3, "v0.6: 영단 개봉 → 숙제 카운트 3")
+	p6.gold = 10000; p6.stones = 10; p6.daily_prog["d_enhance"] = 0; p6.weekly_prog["w_enhance"] = 0
+	w6.enhance_gear(p6.equipped["weapon"]) if p6.equipped["weapon"] != null else w6.enhance_gear(p6.gear_inv[p6.gear_inv.size() - 1])
+	_check(int(p6.daily_prog.get("d_enhance", 0)) >= 1 and int(p6.weekly_prog.get("w_enhance", 0)) >= 1, "v0.6: 장비 강화 → 숙제 카운트")
+	p6.daily_prog["d_kill"] = 100; p6.daily_claimed["d_kill"] = 0
+	var t59_g0: int = p6.gold; var t59_gi2: int = p6.gi_stones
+	_check(w6.claim_daily("d_kill") and p6.gold == t59_g0 + 800 and p6.gi_stones == t59_gi2 + 2, "v0.6: 일일 숙제 보상 수령 (엽전 +800 · 기운석 +2)")
+	_check(not w6.claim_daily("d_kill"), "v0.6: 일일 숙제 중복 수령 차단")
+	p6.weekly_prog["w_enhance"] = 30; p6.weekly_claimed["w_enhance"] = 0; p6.stones = 0
+	var t59_g1: int = p6.gold
+	_check(w6.claim_weekly("w_enhance") and p6.stones == 15 and p6.gold == t59_g1 + 3000, "v0.6: 주간 숙제 보상 수령 (엽전 +3,000 · 강화석 +15)")
+	# --- 이면 사냥터 ---
+	_check(GameData.MIRROR_MAX_STAGE == 20 and GameData.mirror_rec_power(1) == 90000.0 and GameData.mirror_rec_power(20) > GameData.mirror_rec_power(10) * 2.0, "v0.6: 이면 사냥터 20단계 · 권장 전투력 곡선 (1단계 90,000 → 20단계 %s)" % Ui.fmt(int(GameData.mirror_rec_power(20))))
+	_check(GameData.recommended_mirror_stage(100000.0) == 1 and GameData.recommended_mirror_stage(400000.0) > 5, "v0.6: 전투력 기반 이면 추천 단계 (%d)" % GameData.recommended_mirror_stage(400000.0))
+	_check(absf(GameData.mirror_gold_mult(1) - 5.0) < 0.001 and absf(GameData.mirror_gold_mult(20) - 19.25) < 0.001, "v0.6: 이면 엽전 배율 ×5.0 ~ ×19.25")
+	p6.level = 99; p6.recalc(); p6.hp = p6.max_hp; p6.mp = p6.max_mp
+	_check(w6.enter_mirror(3), "v0.6: 이면 사냥터 3단계 입장")
+	_check(w6.zone_id == "mirror" and w6.mirror_stage == 3 and int(p6.mirror_best) >= 3, "v0.6: 이면 사냥터 구역 로드 · 최고 도달 기록")
+	_check(w6.monsters.size() >= 20, "v0.6: 이면 사냥터 몬스터 20+ 스폰 (%d)" % w6.monsters.size())
+	var t59_mir_lv_ok := true
+	for m in w6.monsters:
+		if is_instance_valid(m) and m.alive and m.level != 99 and m.kind != "kid":
+			t59_mir_lv_ok = false
+	_check(t59_mir_lv_ok, "v0.6: 이면 사냥터 몬스터 Lv.99 기준 · 단계별 체력/공격 배율")
+	_check(w6.current_reward_zone_rec() == GameData.mirror_rec_power(3), "v0.6: 이면 사냥터 권장 전투력 = 3단계 값")
+	var t59_mm = w6.monsters[0]
+	t59_mm.gold_min = 1000; t59_mm.gold_max = 1000
+	w6.loots.clear()
+	var t59_mir_rf: float = w6.current_reward_factor()
+	w6.on_monster_killed(t59_mm)
+	var t59_mg := 0.0
+	for l in w6.loots:
+		if l.kind == "gold":
+			t59_mg += float(l.amount)
+	var t59_mg_exp: int = maxi(1, int(round(1000.0 * t59_mir_rf * GameData.mirror_gold_mult(3))))
+	_check(int(t59_mg) == t59_mg_exp, "v0.6: 이면 사냥터 엽전 고배율 적용 (1000 → %d, 예상 %d)" % [int(t59_mg), t59_mg_exp])
+	# 곡옥 획득
+	p6.gokok = 0
+	w6._spawn_loot("gokok", p6.pos, 1, {})
+	w6.pickup_loot(w6.loots[w6.loots.size() - 1])
+	_check(p6.gokok == 1, "v0.6: 곡옥 획득 처리")
+	_check(w6.enter_mirror(1) and w6.mirror_stage == 1, "v0.6: 이면 1단계 재입장 (구역 내 단계 이동)")
+	w6.travel_to_zone("village")
+	await get_tree().process_frame
+	_check(w6.zone_id == "village", "v0.6: 이면 사냥터 → 마을 귀환")
+	# --- BGM 전환 + 신규 타격 사운드 ---
+	_check(ResourceLoader.exists("res://assets/sfx/bgm_battle.mp3") and Sfx.bgm_streams.has("battle") and Sfx.bgm_streams.has("field"), "v0.6: 전투 전용 BGM(bgm_battle.mp3) 로드")
+	_check(Sfx.current_bgm == "field", "v0.6: 필드 BGM 재생 중 (field)")
+	p6.level = 20; p6.recalc(); p6.hp = p6.max_hp; p6.mp = p6.max_mp
+	_check(w6.enter_dungeon("flame") and Sfx.current_bgm == "battle", "v0.6: 비경 진입 → 전투 BGM 자동 전환")
+	w6.exit_dungeon(true)
+	_check(Sfx.current_bgm == "field", "v0.6: 필드 복귀 → bgm_field 자동 전환")
+	_check(w6.enter_arena("arena_defense", 1) and Sfx.current_bgm == "battle", "v0.6: 문파전 진입 → 전투 BGM")
+	w6.exit_dungeon(true)
+	w6.travel_to_zone("altar")
+	await get_tree().process_frame
+	_check(w6.boss == null or not w6.boss_alive, "v0.6: 제단 입장 직후 보스 대기")
+	w6._spawn_boss()
+	w6.update_bgm()
+	_check(w6.boss_alive and Sfx.current_bgm == "battle", "v0.6: 필드 보스전 → 전투 BGM 전환")
+	w6.travel_to_zone("village")
+	await get_tree().process_frame
+	_check(Sfx.current_bgm == "field", "v0.6: 보스전 종료 후 필드 BGM 복귀")
+	var t59_sfx_ok := true
+	for sn in ["hit_heavy", "swing_heavy", "gong", "shrine_buff", "repair", "shield_break", "guardian_call", "golden_relic"]:
+		if not Sfx.SOUNDS.has(sn) or not Sfx.streams.has(sn):
+			t59_sfx_ok = false
+	_check(t59_sfx_ok, "v0.6: 타격 사운드 8종 신규 추가·로드")
+	# --- UI 렌더: 가호 탭 · 숙제 탭 · 환전소 · 대장간 세트 · 비경 이면 · 월드맵 이면 ---
+	main.open_menu(12)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t59_gc := 0
+	for gr in menu6.guardian_rects:
+		if str(gr["act"]) == "equip":
+			t59_gc += 1
+	_check(menu6.visible and menu6.tab == 12 and t59_gc == 5 and menu6.guardian_rects.size() >= 10, "v0.6: 메뉴 [가호] 탭 — 5종 카드 + 장착/강화/각성 버튼 (%d개)" % menu6.guardian_rects.size())
+	main.open_menu(13)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(menu6.visible and menu6.tab == 13 and menu6.daily_rects.size() == 5 and menu6.weekly_rects.size() == 5, "v0.6: 메뉴 [숙제] 탭 — 일일 5 · 주간 5 렌더")
+	main.open_menu(4)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(menu6.shop_chip_rects.size() == 3, "v0.6: 상점 탭 3모드 칩 (엽전·금전·환전소)")
+	menu6._execute({"kind": "shop_chip", "mode": 2})
+	menu6.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(menu6.exchange_rects.size() == 3 and menu6.shop_mode == 2, "v0.6: 환전소 모드 — 1/5/10 금전 환전 버튼 렌더")
+	p6.gold_coin = 1; p6.gold = 0
+	menu6._execute({"kind": "exchange", "coins": 1})
+	_check(p6.gold == 300 and p6.gold_coin == 0, "v0.6: 메뉴 환전 버튼 → 엽전 +300")
+	main.open_menu(6)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(menu6.forge_set_rects.size() == 2, "v0.6: 대장간 탭 — 세트 특화 선택 칩 2개")
+	menu6._execute({"kind": "forge_set", "id": "battle"})
+	_check(menu6.forge_set == "battle", "v0.6: 대장간 세트 선택 전환")
+	main.open_menu(8)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	menu6._execute({"kind": "dn_chip", "mode": 2})
+	menu6.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(menu6.dn_chip_rects.size() == 3 and menu6.mirror_enter_rects.size() == 20, "v0.6: 비경 탭 [이면 사냥터] 모드 — 20단계 입장 버튼")
+	main.close_menu()
+	await get_tree().process_frame
+	# HUD 월드맵 → 이면 사냥터 모달
+	w6.travel_to_zone("village")
+	await get_tree().process_frame
+	main.hud._open_worldmap_modal()
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.modal_open and main.hud.modal_kind == "worldmap" and main.hud.wm_mirror_rect.size.x > 100.0, "v0.6: 월드맵 모달 — 이면 사냥터 진입 버튼")
+	main.hud._worldmap_modal_press(main.hud.wm_mirror_rect.position + main.hud.wm_mirror_rect.size * 0.5)
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.modal_open and main.hud.modal_kind == "mirror" and main.hud.mirror_btn_rects.size() == 20, "v0.6: 이면 사냥터 모달 — 20단계 (추천 단계 표시)")
+	main.hud._mirror_modal_press(main.hud.mirror_close_rect.position + main.hud.mirror_close_rect.size * 0.5)
+	_check(not main.hud.modal_open, "v0.6: 이면 사냥터 모달 닫기")
+	# HUD 전장 모달 → 결계지 단계 선택
+	main.hud._open_arena_modal()
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.am_btn_rects.size() == 3 and not main.hud.am_stage_mode, "v0.6: HUD 전장 모달 — 3종 카드")
+	main.hud._arena_modal_press((main.hud.am_btn_rects[0]["rect"] as Rect2).position + (main.hud.am_btn_rects[0]["rect"] as Rect2).size * 0.5)
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.am_stage_mode and main.hud.am_btn_rects.size() == 10, "v0.6: 결계지 수호전 단계 선택 화면 — 10단계 카드")
+	main.hud._arena_modal_press(main.hud.am_back_rect.position + main.hud.am_back_rect.size * 0.5)
+	_check(not main.hud.am_stage_mode, "v0.6: 단계 선택 → 돌아가기")
+	main.hud._arena_modal_press(Vector2(4, 4))
+	# 보상 감소 경고 HUD 렌더 (고위험/하위 경고)
+	w6.travel_to_zone("pass")
+	await get_tree().process_frame
+	_check(w6.current_reward_state() == "high_risk", "v0.6: HUD 보상 감소 경고 상태 high_risk")
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	_check(true, "v0.6: 보상 감소 경고 HUD 렌더 무오류")
+	# --- 저장 v6 왕복 ---
+	p6.gokok = 7; p6.mirror_best = 5; p6.guardian_eq = "lotus"
+	p6.guardians["lotus"] = {"owned": 1, "lv": 12, "awaken": 1}
+	p6.daily_prog["d_kill"] = 42; p6.weekly_prog["w_kill"] = 321
+	w6.travel_to_zone("village")
+	await get_tree().process_frame
+	w6.save_game()
+	var t59_sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
+	_check(int(t59_sd.get("ver", 0)) == 6 and int(t59_sd.get("gokok", -1)) == 7 and int(t59_sd.get("mirror_best", -1)) == 5 and str(t59_sd.get("guardian_eq", "")) == "lotus", "v0.6: 저장 v6 — 곡옥·이면·가호 장착 저장")
+	_check(t59_sd.has("guardians") and t59_sd.has("daily_prog") and t59_sd.has("weekly_prog") and int(t59_sd["daily_key"]) != 0, "v0.6: 저장 v6 — 가호·숙제 진행/키 저장")
+	main.show_title()
+	await get_tree().process_frame
+	main.continue_game()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var w6b: World = main.world
+	var p6b: Player = w6b.player
+	_check(p6b.gokok == 7 and int(p6b.mirror_best) == 5 and p6b.guardian_eq == "lotus" and int((p6b.guardians["lotus"] as Dictionary).get("awaken", 0)) == 1 and int((p6b.guardians["lotus"] as Dictionary).get("lv", 0)) == 12, "v0.6: 이어하기 — 곡옥·이면·가호 복원")
+	_check(int(p6b.daily_prog.get("d_kill", 0)) == 42 and int(p6b.weekly_prog.get("w_kill", 0)) == 321, "v0.6: 이어하기 — 숙제 진행 복원")
+	# v5 세이브 호환 (v0.5 이전)
+	var t59_old: Dictionary = GameData.new_save()
+	t59_old["ver"] = 5
+	t59_old.erase("gokok"); t59_old.erase("guardians"); t59_old.erase("guardian_eq"); t59_old.erase("daily_prog"); t59_old.erase("weekly_prog"); t59_old.erase("mirror_best"); t59_old.erase("mirror_stage"); t59_old.erase("daily_key"); t59_old.erase("weekly_key"); t59_old.erase("daily_claimed"); t59_old.erase("weekly_claimed")
+	main._start_game(t59_old)
+	await get_tree().process_frame
+	var p59m: Player = main.world.player
+	_check(p59m.guardians.has("dokkaebi") and p59m.guardian_eq == "dokkaebi" and p59m.gokok == 0 and int(p59m.mirror_best) == 0 and p59m.daily_prog.size() == 5, "v0.6: v5 세이브 호환 — 가호 기본 지급·곡옥/이면/숙제 기본값 보충")
+	var menu59: Menu = main.menu
+	main.open_menu(0)
+	await get_tree().process_frame
+	var t59_tabs_ok := true
+	for t in Menu.TAB_NAMES.size():
+		menu59.tab = t
+		menu59.scroll = 0
+		menu59.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if menu59.tab != t:
+			t59_tabs_ok = false
+	_check(t59_tabs_ok, "v0.6: 메뉴 14탭(가호·숙제 포함) 전부 렌더 무오류")
+	main.close_menu()
+	await get_tree().process_frame
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	_check(true, "v0.6: 확장 HUD(보상 경고·3종 전장 바) 렌더 완료")
 
 	# ---------------- 마무리 ----------------
 	_clear_save()

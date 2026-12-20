@@ -111,6 +111,36 @@ var arena_wave_n := 0
 var arena_spawn_t := 0.0
 var arena_scores := [0, 0, 0, 0]
 var arena_defense_kills := 0
+# v0.6.0 — 문파전 대보강(1~10단계 결계지 · 대형 유물 쟁탈전 · 요신 토벌령)
+var arena_defense_stage := 1
+var arena_elapsed := 0.0
+var arena_elite_spawned := false
+var arena_boss_spawned := false
+var arena_sanctum_t := [0.0, 0.0]
+var arena_sanctum_count := [0, 0]
+var arena_repair_t := 0.0
+var arena_repair_pos := Vector2.ZERO
+var arena_repair_active := false
+var arena_repair_node: Node3D = null
+var arena_lantern_shield := 0.0
+var arena_lantern_shield_max := 0.0
+var arena_lantern_last_hit_t := 0.0
+var arena_repair_channel := 0.0
+var arena_buff_atk_t := 0.0
+var arena_buff_heal_t := 0.0
+var relic_type := "normal"
+var relic_golden_spawned := false
+var relic_golden_pending := false
+var relic_shrine_cd := [0.0, 0.0]
+var relic_shrine_speed_t := 0.0
+var relic_shrine_shield_t := 0.0
+var trial_boss: Monster = null
+var trial_boss_max_hp := 0.0
+var trial_damage := 0.0
+var trial_ally_damage := 0.0
+var mirror_stage := 1
+var bgm_check_t := 0.0
+var quests_check_t := 0.0
 var relic_state := "none"
 var relic_pos := Vector2.ZERO
 var relic_carrier = null
@@ -184,6 +214,8 @@ func setup(p_game, save: Dictionary) -> void:
 	if st.has("pos") and st["pos"] is Array and st["pos"].size() >= 2:
 		player.pos = Vector2(float(st["pos"][0]), float(st["pos"][1]))
 	_guild_refresh_week()
+	_quests_refresh(true)
+	mirror_stage = clampi(int(st.get("mirror_stage", 1)), 1, GameData.MIRROR_MAX_STAGE)
 	_load_market_from_save(st)
 	load_zone(zone_id, true)
 
@@ -257,6 +289,33 @@ func _reset_arena_state() -> void:
 	arena_spawn_t = 0.0
 	arena_scores = [0, 0, 0, 0]
 	arena_defense_kills = 0
+	arena_elapsed = 0.0
+	arena_elite_spawned = false
+	arena_boss_spawned = false
+	arena_sanctum_t = [0.0, 0.0]
+	arena_sanctum_count = [0, 0]
+	arena_repair_t = 0.0
+	arena_repair_pos = Vector2.ZERO
+	arena_repair_active = false
+	if arena_repair_node != null and is_instance_valid(arena_repair_node):
+		arena_repair_node.queue_free()
+	arena_repair_node = null
+	arena_lantern_shield = 0.0
+	arena_lantern_shield_max = 0.0
+	arena_lantern_last_hit_t = 0.0
+	arena_repair_channel = 0.0
+	arena_buff_atk_t = 0.0
+	arena_buff_heal_t = 0.0
+	relic_type = "normal"
+	relic_golden_spawned = false
+	relic_golden_pending = false
+	relic_shrine_cd = [0.0, 0.0]
+	relic_shrine_speed_t = 0.0
+	relic_shrine_shield_t = 0.0
+	trial_boss = null
+	trial_boss_max_hp = 0.0
+	trial_damage = 0.0
+	trial_ally_damage = 0.0
 	relic_state = "none"
 	relic_pos = Vector2.ZERO
 	relic_carrier = null
@@ -274,11 +333,16 @@ func _reset_arena_state() -> void:
 func is_arena() -> bool:
 	return dungeon_id != "" and GameData.DUNGEONS.has(dungeon_id) and bool(GameData.DUNGEONS[dungeon_id].get("arena", false))
 
-## "defense" | "relic" | ""
+## "defense" | "relic" | "trial" | ""
 func arena_mode() -> String:
 	if not is_arena():
 		return ""
-	return "defense" if str(GameData.DUNGEONS[dungeon_id]["kind"]) == "arena_defense" else "relic"
+	var k: String = str(GameData.DUNGEONS[dungeon_id]["kind"])
+	if k == "arena_defense":
+		return "defense"
+	if k == "arena_relic":
+		return "relic"
+	return "trial"
 
 func in_defense() -> bool:
 	return arena_mode() == "defense"
@@ -286,10 +350,13 @@ func in_defense() -> bool:
 func in_relic() -> bool:
 	return arena_mode() == "relic"
 
-## 현재 구역의 플레이 영역 (비경·전장은 기존 PLAY_RECT, 필드는 확장된 zone_rect)
+func in_trial() -> bool:
+	return arena_mode() == "trial"
+
+## 현재 구역의 플레이 영역 (비경·전장은 PLAY_RECT/확장 전장 ARENA_PLAY_RECT, 필드는 확장된 zone_rect)
 func play_rect() -> Rect2:
 	if in_dungeon():
-		return GameData.PLAY_RECT
+		return GameData.ARENA_PLAY_RECT if in_relic() else GameData.PLAY_RECT
 	return GameData.zone_rect(zone_id)
 
 func load_zone(zid: String, initial: bool = false) -> void:
@@ -311,6 +378,7 @@ func load_zone(zid: String, initial: bool = false) -> void:
 		"cave": _build_cave()
 		"ruins": _build_ruins()
 		"pass": _build_pass()
+		"mirror": _build_pass()
 	_build_spots(zd)
 	_build_portal(zd)
 	_build_chests(zd)
@@ -338,6 +406,7 @@ func load_zone(zid: String, initial: bool = false) -> void:
 		hud.toast("◆ %s ◆  %s" % [zd["name"], zd["sub"]], Ui.GOLD)
 	if hud != null:
 		hud.banner(str(zd["name"]), str(zd["sub"]))
+	update_bgm()
 
 func travel_to_zone(zid: String) -> bool:
 	if not GameData.ZONES.has(zid):
@@ -362,7 +431,7 @@ func travel_to_zone(zid: String) -> bool:
 func _build_ground(zd: Dictionary) -> void:
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	var pr: Rect2 = GameData.PLAY_RECT if in_dungeon() else GameData.zone_rect(zone_id)
+	var pr: Rect2 = play_rect()
 	pm.size = Vector2(maxf(70.0, pr.size.x + 6.0), maxf(70.0, pr.size.x + 6.0))
 	pm.subdivide_width = 1
 	pm.subdivide_depth = 1
@@ -379,7 +448,7 @@ func _build_ground(zd: Dictionary) -> void:
 func _build_backdrop(zd: Dictionary) -> void:
 	var mi := MeshInstance3D.new()
 	var qm := QuadMesh.new()
-	var pr: Rect2 = GameData.PLAY_RECT if in_dungeon() else GameData.zone_rect(zone_id)
+	var pr: Rect2 = play_rect()
 	var qw: float = maxf(64.0, pr.size.x + 26.0)
 	var qh: float = qw * 9.0 / 16.0
 	qm.size = Vector2(qw, qh)
@@ -968,6 +1037,8 @@ func _build_portal(zd: Dictionary) -> void:
 	portal_node.add_child(lbl)
 
 func _build_chests(zd: Dictionary) -> void:
+	if not chests_state.has(zone_id) or not GameData.CHEST_REWARDS.has(zone_id) or (zd.get("chests", []) as Array).is_empty():
+		return
 	var states: Array = chests_state[zone_id]
 	var rewards: Array = GameData.CHEST_REWARDS[zone_id]
 	for i in zd["chests"].size():
@@ -1059,6 +1130,8 @@ func _spawn_monster(zone: Dictionary) -> Monster:
 
 ## v0.5.0 — 구역 권장 레벨 구간으로 몬스터 레벨 보정 (플레이어 레벨을 구간 안으로 클램프)
 func _zone_monster_level(zd: Dictionary) -> int:
+	if bool(zd.get("mirror", false)):
+		return 99
 	var lv_min: int = int(zd.get("lv_min", 1))
 	var lv_max: int = int(zd.get("lv_max", 99))
 	return clampi(maxi(1, player.level), lv_min, lv_max)
@@ -1095,6 +1168,11 @@ func _spawn_spot(zid: String, si: int) -> int:
 	var c: Vector2 = spot["center"]
 	var rad: float = float(spot.get("radius", 2.4))
 	var lvl: int = _zone_monster_level(zd)
+	var hp_mul := 1.0
+	var atk_mul := 1.0
+	if bool(zd.get("mirror", false)):
+		hp_mul = 1.0 + 0.55 * float(mirror_stage - 1)
+		atk_mul = 1.0 + 0.16 * float(mirror_stage - 1)
 	var pr: Rect2 = GameData.zone_rect(zid)
 	var made := 0
 	for k in need:
@@ -1104,7 +1182,7 @@ func _spawn_spot(zid: String, si: int) -> int:
 		p.x = clampf(p.x, pr.position.x + 1.2, pr.end.x - 1.2)
 		p.y = clampf(p.y, pr.position.y + 1.2, pr.end.y - 1.2)
 		var m := Monster.new()
-		m.setup(self, str(spot["kind"]), lvl, p, 1.0)
+		m.setup(self, str(spot["kind"]), lvl, p, hp_mul, atk_mul)
 		m.spot_index = si
 		add_child(m)
 		monsters.append(m)
@@ -1230,6 +1308,16 @@ func _tick(delta: float) -> void:
 	_prune_metrics()
 	market_tick(delta)
 	player.update(delta)
+
+	# v0.6.0 전투 BGM 자동 전환(비경·문파전·보스전 ↔ 필드) 및 숙제 일일/주간 초기화 체크
+	bgm_check_t -= delta
+	if bgm_check_t <= 0.0:
+		bgm_check_t = 0.3
+		update_bgm()
+	quests_check_t -= delta
+	if quests_check_t <= 0.0:
+		quests_check_t = 5.0
+		_quests_refresh()
 
 	# 타겟 해제
 	if target_monster != null:
@@ -1900,6 +1988,13 @@ func player_damage(m: Monster, mult: float, crit_chance: float, from_pos: Vector
 	if bool(opts.get("ult", false)):
 		base *= player.ult_mult
 	base *= m.status_dmg_mult()
+	# v0.6.0 — 장비 세트 효과 · 가호 패시브 (사냥/보스/문파전 피해 보너스)
+	if m is BattleUnit:
+		base *= 1.0 + player.pvp_dmg_bonus
+	else:
+		base *= 1.0 + player.pve_dmg_bonus + player.guardian_pve_bonus
+		if m.is_boss:
+			base *= 1.0 + player.boss_dmg_bonus
 	if is_crit:
 		base *= player.crit_mult
 	var eff_def: float = maxf(0.0, m.defense * 0.75 - player.accuracy)
@@ -1911,6 +2006,8 @@ func player_damage(m: Monster, mult: float, crit_chance: float, from_pos: Vector
 	var final := int(round(dmg))
 	if m.is_boss:
 		player.add_guild_weekly_damage(float(final))
+		if in_trial():
+			trial_damage += float(final)
 	m.take_damage(float(final), is_crit, from_pos, 9.0 if m.is_boss else 14.0, 0.0)
 	var hit_pos := m.pos + Vector2(0.0, -m.height * 0.5)
 	if is_crit:
@@ -1925,6 +2022,9 @@ func player_damage(m: Monster, mult: float, crit_chance: float, from_pos: Vector
 		fx.popup(m.pos + Vector2(0, -m.height - 0.2), str(final), Color(1.0, 0.98, 0.92), 26, false)
 		fx.sparks(hit_pos, Color(1.0, 0.95, 0.85), 5, 4.5, 0.16, false)
 		Sfx.play("hit", -7.0, randf_range(0.9, 1.15))
+		# v0.6.0 타격 사운드 보강 — 묵직한 타격 (보스·높은 피해·확률)
+		if m.is_boss or final >= 150 or randf() < 0.22:
+			Sfx.play("hit_heavy", -7.0, randf_range(0.92, 1.08))
 	if str(opts.get("status", "")) != "":
 		m.apply_status(str(opts["status"]), float(opts.get("status_t", 3.0)), player.atk * 0.45)
 	if in_relic() and m is BattleUnit and m.alive and (m as BattleUnit).carrying:
@@ -2049,6 +2149,9 @@ func _auto_hunt(delta: float) -> void:
 		return
 	if in_relic():
 		_auto_relic(delta)
+		return
+	if in_defense():
+		_auto_defense(delta)
 		return
 	# 자동 물약: 유저가 설정한 체력 임계치(%)
 	var auto_pct: int = player.potion_auto_pct
@@ -2393,6 +2496,16 @@ func on_monster_killed(m: Monster) -> void:
 		_set_target(null)
 	_quest_on_kill(m)
 	_codex_on_kill(m)
+	_quests_bump_kill(m)
+	# v0.6.0 — 전투력 기반 보상 감소(고위험 20% · 하위 사냥터 70%→20%) + 이면 사냥터 고배율 엽전
+	var rf: float = 1.0
+	var gold_mult: float = 1.0
+	var in_mirror: bool = (not in_dungeon()) and zone_id == "mirror"
+	if not in_dungeon():
+		rf = current_reward_factor()
+		gold_mult = rf
+		if in_mirror:
+			gold_mult *= GameData.mirror_gold_mult(mirror_stage)
 	if in_dungeon():
 		dungeon_kills += 1
 		if in_defense():
@@ -2411,7 +2524,7 @@ func on_monster_killed(m: Monster) -> void:
 	else:
 		if m.is_boss:
 			give_blueprint(GameData.random_blueprint_id(0.6), 1)
-		elif randf() < (0.14 if m.is_elite else 0.025):
+		elif randf() < (0.14 if m.is_elite else 0.025) * rf:
 			give_blueprint(GameData.random_blueprint_id(0.0), 1)
 	_push_ev("kills", 1.0)
 	_push_ev("exp", m.exp_val)
@@ -2441,11 +2554,17 @@ func on_monster_killed(m: Monster) -> void:
 	fx.popup(pos + Vector2(0, -m.height - 0.55), "EXP +%d" % int(m.exp_val), Color(0.62, 0.86, 1.0), 19)
 
 	var total_gold: int = randi_range(m.gold_min, m.gold_max)
+	if gold_mult != 1.0:
+		total_gold = maxi(1, int(round(float(total_gold) * gold_mult)))
 	if m.is_boss:
 		for k in 5:
-			_spawn_loot("gold", pos, int(total_gold / 5), {})
+			_spawn_loot("gold", pos, maxi(1, int(total_gold / 5)), {})
 		# 보스는 금전(거래소·도안 재료)을 추가로 떨군다
-		_spawn_loot("goldcoin", pos, randi_range(3, 5) + int(player.level / 4.0), {})
+		var gc_amt: int = randi_range(3, 5) + int(player.level / 4.0)
+		if rf < 1.0:
+			gc_amt = maxi(0, int(round(float(gc_amt) * rf)))
+		if gc_amt > 0:
+			_spawn_loot("goldcoin", pos, gc_amt, {})
 	else:
 		var piles: int = 1 if total_gold < 14 else 2
 		for k in piles:
@@ -2455,33 +2574,52 @@ func on_monster_killed(m: Monster) -> void:
 		_spawn_loot("hp", pos, 2, {})
 		_spawn_loot("mp", pos, 2, {})
 		for k in 3:
-			_spawn_loot("gear", pos, 0, GameData.roll_gear(player.level + 1, 0.35))
-		_spawn_loot("talisman", pos, 0, GameData.make_talisman(GameData.TAL_SET_ORDER[randi() % GameData.TAL_SET_ORDER.size()], 2 + (1 if randf() < 0.4 else 0), player.level + 2))
-		var ensured: Dictionary = GameData.make_gear(GameData.GEAR_SLOTS[randi() % GameData.GEAR_SLOTS.size()], 2 + (1 if randf() < 0.35 else 0), player.level + 2)
-		_spawn_loot("gear", pos, 0, ensured)
-		# 보스 확정 드랍: 영단(중급·상급) · 돌파석 · 강화석
-		_spawn_loot("yeongdan", pos, 2, {"tier": "mid"})
-		_spawn_loot("yeongdan", pos, 1, {"tier": "high"})
-		_spawn_loot("breakstone", pos, 1, {})
-		_spawn_loot("stone", pos, 6, {})
-		_spawn_loot("gistone", pos, randi_range(2, 3), {})
+			if rf >= 1.0 or randf() < rf:
+				_spawn_loot("gear", pos, 0, GameData.roll_gear(player.level + 1, 0.35))
+		if rf >= 1.0 or randf() < rf:
+			_spawn_loot("talisman", pos, 0, GameData.make_talisman(GameData.TAL_SET_ORDER[randi() % GameData.TAL_SET_ORDER.size()], 2 + (1 if randf() < 0.4 else 0), player.level + 2))
+		if rf >= 1.0 or randf() < rf:
+			var ensured: Dictionary = GameData.make_gear(GameData.GEAR_SLOTS[randi() % GameData.GEAR_SLOTS.size()], 2 + (1 if randf() < 0.35 else 0), player.level + 2)
+			_spawn_loot("gear", pos, 0, ensured)
+		# 보스 확정 드랍: 영단(중급·상급) · 돌파석 · 강화석 (보상 감소 시 수량 감소)
+		var n_mid: int = maxi(0, int(round(2.0 * rf)))
+		var n_high: int = maxi(0, int(round(1.0 * rf)))
+		if n_mid > 0:
+			_spawn_loot("yeongdan", pos, n_mid, {"tier": "mid"})
+		if n_high > 0:
+			_spawn_loot("yeongdan", pos, n_high, {"tier": "high"})
+		var n_brk: int = maxi(0, int(round(1.0 * rf)))
+		if n_brk > 0:
+			_spawn_loot("breakstone", pos, n_brk, {})
+		_spawn_loot("stone", pos, maxi(1, int(round(6.0 * rf))), {})
+		var n_gi: int = maxi(0, int(round(2.5 * rf)))
+		if n_gi > 0:
+			_spawn_loot("gistone", pos, n_gi, {})
 	else:
-		if randf() < 0.20:
+		if randf() < 0.20 * rf:
 			_spawn_loot("hp", pos, 1, {})
-		if randf() < 0.14:
+		if randf() < 0.14 * rf:
 			_spawn_loot("mp", pos, 1, {})
-		if randf() < 0.30:
+		if randf() < 0.30 * rf:
 			_spawn_loot("gear", pos, 0, GameData.roll_gear(player.level, 0.0))
-		if randf() < (0.22 if m.is_elite else 0.08):
+		if randf() < (0.22 if m.is_elite else 0.08) * rf:
 			_spawn_loot("talisman", pos, 0, GameData.roll_talisman(player.level, 0.1))
 		# 영단(요괴 구슬) · 강화석 드랍
-		if randf() < (0.58 if m.is_elite else 0.32):
+		if randf() < (0.58 if m.is_elite else 0.32) * rf:
 			_spawn_loot("yeongdan", pos, 1, {"tier": "low" if randf() < (0.55 if m.is_elite else 0.9) else "mid"})
-		if randf() < (0.55 if m.is_elite else 0.30):
+		if randf() < (0.55 if m.is_elite else 0.30) * rf:
 			_spawn_loot("stone", pos, randi_range(1, 2 if m.is_elite else 1), {})
 		# v0.4.0 기운석 드랍 (사냥)
-		if randf() < (0.24 if m.is_elite else 0.08):
+		if randf() < (0.24 if m.is_elite else 0.08) * rf:
 			_spawn_loot("gistone", pos, randi_range(1, 2 if m.is_elite else 1), {})
+		# v0.6.0 이면 사냥터 — 고배율 기운석 · 곡옥 · 상급 영단 수급
+		if in_mirror:
+			if randf() < (0.20 + 0.02 * float(mirror_stage)) * rf:
+				_spawn_loot("gistone", pos, randi_range(1, 2 + int(mirror_stage / 5.0)), {})
+			if randf() < (0.03 + 0.006 * float(mirror_stage)) * rf:
+				_spawn_loot("gokok", pos, 1, {})
+			if randf() < 0.25 * rf:
+				_spawn_loot("yeongdan", pos, 1, {"tier": "high" if mirror_stage >= 8 else "mid"})
 
 func _spawn_loot(kind: String, pos: Vector2, amount: int, item: Dictionary) -> void:
 	var l := Loot.new()
@@ -2529,6 +2667,11 @@ func pickup_loot(l: Loot) -> void:
 			Sfx.play("talisman", -6.0, 1.35)
 			if hud != null:
 				hud.toast("기운석 +%d — 메뉴 [기운]에서 별자리 노드·내면의 길에 사용" % l.amount, Color(0.55, 0.94, 0.88))
+		"gokok":
+			player.gokok += l.amount
+			Sfx.play("guardian_call", -7.0, 1.35)
+			if hud != null:
+				hud.toast("곡옥 +%d — 가호 각성·초월 성장에 사용" % l.amount, Color(1.0, 0.86, 0.45))
 		"yeongdan":
 			var tier: String = str(l.item.get("tier", "low"))
 			player.yeongdan[tier] = int(player.yeongdan.get(tier, 0)) + l.amount
@@ -3198,6 +3341,7 @@ func _load_dungeon_stage(did: String) -> void:
 		"tower": _build_fog()
 		"arena_defense": _build_battlefield_defense()
 		"arena_relic": _build_battlefield_relic()
+		"arena_trial": _build_battlefield_trial()
 	if bool(dd.get("arena", false)):
 		cam_rig.position = Vector3(player.pos.x, 0.0, player.pos.y)
 		return
@@ -3219,7 +3363,7 @@ func _load_dungeon_stage(did: String) -> void:
 	stage.add_child(ring)
 	cam_rig.position = Vector3(player.pos.x, 0.0, player.pos.y)
 
-func enter_dungeon(did: String) -> bool:
+func enter_dungeon(did: String, stage: int = -1) -> bool:
 	if not GameData.DUNGEONS.has(did):
 		return false
 	if in_dungeon():
@@ -3246,9 +3390,11 @@ func enter_dungeon(did: String) -> bool:
 	quest_auto_tap = false
 	player.pos = Vector2(0.0, 4.4)
 	if did == "arena_relic":
-		player.pos = Vector2(-7.8, 2.6)
+		player.pos = Vector2(-9.4, 4.4)
 	elif did == "arena_defense":
 		player.pos = Vector2(0.0, 3.2)
+	elif did == "arena_trial":
+		player.pos = Vector2(0.0, 4.2)
 	player.move_input = Vector2.ZERO
 	player.auto_move = Vector2.ZERO
 	player.vel = Vector2.ZERO
@@ -3259,8 +3405,14 @@ func enter_dungeon(did: String) -> bool:
 	auto_target = null
 	auto_roam_t = 0.0
 	_load_dungeon_stage(did)
+	if did == "arena_defense":
+		arena_defense_stage = clampi(stage if stage > 0 else GameData.recommended_defense_stage(player.power()), 1, GameData.ARENA_DEFENSE_MAX_STAGE)
 	if bool(dd.get("arena", false)):
 		_start_arena(did)
+	# v0.6.0 — 가호 패시브(봉황): 비경·문파전 시작 시 궁극 게이지 충전
+	if in_dungeon() and player.guardian_arena_gauge > 0.0:
+		player.add_ult_gauge(player.guardian_arena_gauge)
+	update_bgm()
 	if hud != null:
 		hud.banner(str(dd["name"]), str(dd["sub"]), dd["accent"])
 		hud.toast("◆ %s 입장 ◆ %s" % [str(dd["name"]), str(dd["desc"])], dd["accent"])
@@ -3269,11 +3421,11 @@ func enter_dungeon(did: String) -> bool:
 	fx.ring(player.pos, 1.4, dd["accent"], 0.6, 0.2, 2.4)
 	return true
 
-## 문파 전장 입장 (결계지 수호전 · 유물 쟁탈전)
-func enter_arena(did: String) -> bool:
+## 문파 전장 입장 (결계지 수호전[1~10단계] · 유물 쟁탈전 · 요신 토벌령)
+func enter_arena(did: String, stage: int = -1) -> bool:
 	if not GameData.ARENA_ORDER.has(did):
 		return false
-	return enter_dungeon(did)
+	return enter_dungeon(did, stage)
 
 func exit_dungeon(_abandoned: bool = true) -> void:
 	if not in_dungeon():
@@ -3425,6 +3577,8 @@ func _tick_dungeon(delta: float) -> void:
 		_tick_arena_defense(delta)
 	elif kind == "arena_relic":
 		_tick_arena_relic(delta)
+	elif kind == "arena_trial":
+		_tick_arena_trial(delta)
 
 func _on_tower_floor_clear() -> void:
 	var dd: Dictionary = GameData.DUNGEONS["tower"]
@@ -3524,32 +3678,36 @@ func _finish_dungeon(success: bool) -> void:
 			if dungeon_cleared > int(player.dungeon_best.get("tower", 0)):
 				player.dungeon_best["tower"] = dungeon_cleared
 		"arena_defense":
-			var rw_d: Dictionary = GameData.ARENA_REWARD_DEFENSE
+			var sd: Dictionary = GameData.defense_stage(arena_defense_stage)
 			var pct: float = arena_lantern_pct()
 			if success:
-				var contrib: int = int(rw_d["win_contrib"]) + int(floor(pct * float(rw_d["win_contrib_pct"])))
-				var coin: int = int(rw_d["win_coin"]) + int(floor(pct * float(rw_d["win_coin_pct"])))
-				var tokens: int = int(rw_d["win_token"])
-				var stn: int = int(rw_d["win_stones"])
+				var contrib: int = int(sd["contrib"]) + int(floor(pct * float(sd["contrib"]) * 0.5))
+				var coin: int = int(sd["coin"]) + int(floor(pct * float(sd["coin"]) * 0.5))
+				var tokens: int = int(sd["token"])
+				var stn: int = int(sd["stones"])
+				var exp_d: int = int(sd["exp"]) + int(floor(pct * float(sd["exp"]) * 0.5))
 				player.guild_contrib += contrib
 				player.gold_coin += coin
 				player.sect_tokens += tokens
 				player.stones += stn
+				player.gain_exp(float(exp_d))
 				player.arena_clears["arena_defense"] = int(player.arena_clears.get("arena_defense", 0)) + 1
 				if int(player.arena_best.get("arena_defense", 0)) < int(player.arena_clears["arena_defense"]):
 					player.arena_best["arena_defense"] = int(player.arena_clears["arena_defense"])
-				parts = ["석등 잔존 %d%%" % int(round(pct * 100.0)), "공헌도 +%d" % contrib, "금전 +%d" % coin, "무용의 증표 +%d" % tokens, "강화석 +%d" % stn]
-				status_override = "수호 성공!"
+				if arena_defense_stage > int(player.arena_best.get("arena_defense_stage", 0)):
+					player.arena_best["arena_defense_stage"] = arena_defense_stage
+				parts = ["석등 잔존 %d%%" % int(round(pct * 100.0)), "공헌도 +%d" % contrib, "금전 +%d" % coin, "무용의 증표 +%d" % tokens, "강화석 +%d" % stn, "EXP +%d" % exp_d]
+				status_override = "수호 성공! (%d단계)" % arena_defense_stage
 			else:
-				var contrib2: int = int(rw_d["lose_contrib"])
-				var coin2d: int = int(rw_d["lose_coin"])
-				var tok2: int = int(rw_d["lose_token"])
-				var stn2: int = int(rw_d["lose_stones"])
+				var contrib2: int = maxi(8, int(floor(float(sd["contrib"]) / 3.0)))
+				var coin2d: int = maxi(2, int(floor(float(sd["coin"]) / 2.0)))
+				var tok2: int = 1
+				var stn2: int = 1
 				player.guild_contrib += contrib2
 				player.gold_coin += coin2d
 				player.sect_tokens += tok2
 				player.stones += stn2
-				parts = ["석등 파괴 · 참여 보상", "공헌도 +%d" % contrib2, "금전 +%d" % coin2d, "무용의 증표 +%d" % tok2, "강화석 +%d" % stn2]
+				parts = ["석등 파괴 · 참여 보상 (%d단계)" % arena_defense_stage, "공헌도 +%d" % contrib2, "금전 +%d" % coin2d, "무용의 증표 +%d" % tok2, "강화석 +%d" % stn2]
 				status_override = "석등 파괴"
 		"arena_relic":
 			var rank: int = _arena_relic_rank()
@@ -3571,6 +3729,41 @@ func _finish_dungeon(success: bool) -> void:
 				player.arena_best["arena_relic"] = my_score
 			parts = ["%d위 · 여명 %d점 (청람 %d · 적화 %d · 묵야 %d)" % [rank + 1, my_score, int(arena_scores[1]), int(arena_scores[2]), int(arena_scores[3])], "공헌도 +%d" % c3, "금전 +%d" % coin3, "무용의 증표 +%d" % tok3, "강화석 +%d" % stn3]
 			status_override = "대회 종료!" if rank == 0 else "대회 종료"
+		"arena_trial":
+			var grade: String = trial_grade()
+			var rw_t: Dictionary = GameData.ARENA_REWARD_TRIAL[grade]
+			var c_t: int = int(rw_t["contrib"])
+			var coin_t: int = int(rw_t["coin"])
+			var tok_t: int = int(rw_t["token"])
+			var stn_t: int = int(rw_t["stones"])
+			var exp_t: int = int(rw_t["exp"])
+			var gok_t: int = int(rw_t["gokok"])
+			player.guild_contrib += c_t
+			player.gold_coin += coin_t
+			player.sect_tokens += tok_t
+			player.stones += stn_t
+			player.gokok += gok_t
+			player.gain_exp(float(exp_t))
+			player.arena_clears["arena_trial"] = int(player.arena_clears.get("arena_trial", 0)) + 1
+			var grank: int = int(GameData.ARENA_TRIAL_GRADE_RANK.get(grade, 0))
+			if grank > int(player.arena_best.get("arena_trial", 0)):
+				player.arena_best["arena_trial"] = grank
+			parts = ["%s등급 토벌" % grade, "공헌도 +%d" % c_t, "금전 +%d" % coin_t, "무용의 증표 +%d" % tok_t, "강화석 +%d" % stn_t, "EXP +%d" % exp_t]
+			if gok_t > 0:
+				parts.append("곡옥 +%d" % gok_t)
+			if int(rw_t["bp_count"]) > 0:
+				var bp_rar: int = int(rw_t["bp_rarity"])
+				var bpid_t: String = GameData.random_blueprint_id(0.8 if bp_rar >= 4 else 0.4, bp_rar)
+				if give_blueprint(bpid_t, int(rw_t["bp_count"]), true):
+					parts.append("도안 상자: %s" % str(GameData.blueprint_def(bpid_t).get("bp_name", bpid_t)))
+			status_override = "토벌 완료! (%s등급)" % grade
+	# v0.6.0 숙제 카운트 (비경/문파전)
+	if str(did).begins_with("arena_"):
+		_quests_bump("d_arena", 1)
+		_quests_bump("w_arena", 1)
+	else:
+		_quests_bump("d_dungeon", 1)
+		_quests_bump("w_dungeon", 1)
 	var status_txt: String = "완료!" if success else ("제한 시간 종료" if did != "tower" else "도전 종료")
 	if status_override != "":
 		status_txt = status_override
@@ -3607,9 +3800,12 @@ func dungeon_progress_text() -> String:
 		"tower":
 			return "도전 층 %d · 처치 %d · 최고 기록 %d층" % [maxi(1, dungeon_floor), dungeon_kills, player.tower_best]
 		"arena_defense":
-			return "웨이브 %d · 처치 %d · 남은 요괴 %d · 동료 %d명" % [arena_wave_n, arena_defense_kills, _defense_enemy_count(), _arena_ally_count()]
+			return "%d단계 · 웨이브 %d · 처치 %d · 남은 요괴 %d · 동료 %d명" % [arena_defense_stage, arena_wave_n, arena_defense_kills, _defense_enemy_count(), _arena_ally_count()]
 		"arena_relic":
 			return "여명 %d · 청람 %d · 적화 %d · 묵야 %d (먼저 %d점)" % [int(arena_scores[0]), int(arena_scores[1]), int(arena_scores[2]), int(arena_scores[3]), GameData.ARENA_RELIC_SCORE]
+		"arena_trial":
+			return "요신 %d%% · 예상 등급 %s · 동료 %d명" % [int(round(trial_damage_ratio() * 100.0)), trial_grade(), _arena_ally_count()]
+	return ""
 	return ""
 
 func _arena_ally_count() -> int:
@@ -3620,13 +3816,14 @@ func _arena_ally_count() -> int:
 	return n
 
 func relic_state_text() -> String:
+	var kind_txt: String = "황금 신기" if relic_type == "golden" else "여명 신기"
 	match relic_state:
-		"pedestal": return "여명 신기 — 중앙 점령석"
-		"dropped": return "여명 신기 — 낙하 지점 (%d초 후 귀환)" % maxi(0, int(ceil(GameData.ARENA_RELIC_RETURN - relic_drop_age)))
+		"pedestal": return "%s — 중앙 점령석" % kind_txt
+		"dropped": return "%s — 낙하 지점 (%d초 후 귀환)" % [kind_txt, maxi(0, int(ceil(GameData.ARENA_RELIC_RETURN - relic_drop_age)))]
 		"respawning": return "여명 신기 — 재생성 중 (%.1f초)" % maxf(0.0, relic_respawn_t)
 		"carried":
 			var ct: int = _relic_carrier_team()
-			return "여명 신기 — %s 운반 중" % str(GameData.ARENA_TEAMS[ct]["name"])
+			return "%s — %s 운반 중" % [kind_txt, str(GameData.ARENA_TEAMS[ct]["name"])]
 	return ""
 
 # =====================================================================
@@ -3645,30 +3842,55 @@ func _start_arena(did: String) -> void:
 	relic_node = keep_rn
 	relic_core = keep_rc
 	if did == "arena_defense":
+		var sd: Dictionary = GameData.defense_stage(arena_defense_stage)
 		arena_lantern_pos = GameData.ARENA_DEFENSE_POS
-		arena_lantern_max = GameData.ARENA_DEFENSE_LANTERN_BASE + GameData.ARENA_DEFENSE_LANTERN_PER_LV * float(player.level)
+		arena_lantern_max = float(sd["lantern"]) + GameData.ARENA_DEFENSE_LANTERN_PER_LV * float(player.level)
 		arena_lantern_hp = arena_lantern_max
+		arena_lantern_shield_max = arena_lantern_max * GameData.ARENA_LANTERN_SHIELD_PCT
+		arena_lantern_shield = arena_lantern_shield_max
+		arena_lantern_last_hit_t = 0.0
 		arena_spawn_t = GameData.ARENA_DEFENSE_START_DELAY
 		arena_wave_n = 0
 		arena_defense_kills = 0
-		arena_spawn_unit(0, "fighter", arena_lantern_pos + Vector2(-2.5, 1.4), -1.0)
-		arena_spawn_unit(0, "fighter", arena_lantern_pos + Vector2(2.5, 1.4), 1.0)
+		arena_elapsed = 0.0
+		arena_sanctum_t = [12.0, 18.0]
+		arena_sanctum_count = [0, 0]
+		arena_repair_t = 10.0
+		arena_repair_active = false
+		# v0.6.0 — 문파 동료 3명: 수호형 · 광역술사 · 치유형
+		arena_spawn_unit(0, "keeper", arena_lantern_pos + Vector2(-2.8, 1.4), -1.0)
+		arena_spawn_unit(0, "mage", arena_lantern_pos + Vector2(2.8, 1.4), 1.0)
+		arena_spawn_unit(0, "healer", arena_lantern_pos + Vector2(0.0, 2.2), 1.0)
 		if hud != null:
-			hud.toast("결계지 수호전 — 90초간 3방향 요괴 웨이브로부터 수호 석등을 지켜내세요! 동료 2명이 함께 싸웁니다", Color(0.7, 0.9, 1.0))
+			hud.toast("결계지 수호전 %s — 180초 사수! 성소 2곳 · 동료 3명 · 중간 정예 관문장 · 마지막 30초 거대 보스" % str(sd["name"]), Color(0.7, 0.9, 1.0))
+		Sfx.play("gong", -3.0, 1.0)
 	elif did == "arena_relic":
 		relic_state = "pedestal"
+		relic_type = "normal"
 		relic_pos = GameData.ARENA_RELIC_POS
 		arena_scores = [0, 0, 0, 0]
 		relic_carrier = null
 		relic_pickup_lock = 0.0
 		relic_drop_age = 0.0
+		relic_shrine_cd = [0.0, 0.0]
+		relic_shrine_speed_t = 0.0
+		relic_shrine_shield_t = 0.0
 		for t in 4:
 			var home: Vector2 = GameData.ARENA_TEAMS[t]["altar"]
-			arena_spawn_unit(t, "fighter", home + Vector2(1.0, -0.8), 1.0)
-			arena_spawn_unit(t, "runner", home + Vector2(-1.0, -0.8), -1.0)
+			arena_spawn_unit(t, "fighter", home + Vector2(1.2, -0.9), 1.0)
+			arena_spawn_unit(t, "runner", home + Vector2(-1.2, -0.9), -1.0)
 		_update_relic_node_pos(0.0)
 		if hud != null:
-			hud.toast("유물 쟁탈전 — 중앙 점령석의 여명 신기를 아군 제단에 반납하세요! 먼저 5점", Color(1.0, 0.86, 0.5))
+			hud.toast("유물 쟁탈전 — 180초 · 먼저 7점! 90초에 황금 신기(2점) 등장 · 외곽 신속의 제단/수호의 비석", Color(1.0, 0.86, 0.5))
+		Sfx.play("gong", -4.0, 1.05)
+	elif did == "arena_trial":
+		arena_spawn_unit(0, "keeper", Vector2(-2.6, 2.4), -1.0)
+		arena_spawn_unit(0, "mage", Vector2(2.6, 2.4), 1.0)
+		arena_spawn_unit(0, "healer", Vector2(0.0, 3.4), 1.0)
+		_spawn_trial_boss()
+		if hud != null:
+			hud.toast("요신 토벌령 — 180초간 동료 3명과 거대 요신을 합동 토벌! 등급 S/A/B/C", Color(1.0, 0.72, 0.45))
+		Sfx.play("gong", -2.0, 0.9)
 
 func arena_spawn_unit(team: int, role: String, pos: Vector2, side: float = 1.0) -> BattleUnit:
 	if not is_arena():
@@ -3777,6 +3999,9 @@ func _build_battlefield_defense() -> void:
 	_jangseung(Vector2(4.6, 5.6), 2.8, Color(0.36, 0.34, 0.42), Color(0.55, 0.85, 1.0))
 	_lantern(Vector2(-2.4, 2.2), Color(0.55, 0.85, 1.0), 2.0)
 	_lantern(Vector2(2.4, 2.2), Color(0.55, 0.85, 1.0), 2.0)
+	# v0.6.0 — 성소 2곳: 공격의 성소(좌하) · 회복의 성소(우하)
+	_arena_altar(GameData.ARENA_SANCTUM_POS[0], Color(1.0, 0.58, 0.28), "공격의 성소")
+	_arena_altar(GameData.ARENA_SANCTUM_POS[1], Color(0.45, 0.95, 0.68), "회복의 성소")
 	# 푸른 보름달
 	_add_sphere(stage, 3.0, Vector3(14.0, 15.5, -27.0), Color(0.72, 0.86, 1.0), 0.85)
 
@@ -3808,10 +4033,41 @@ func _arena_altar(pos: Vector2, col: Color, label_txt: String) -> void:
 	lbl.position = Vector3(0, 3.0, 0)
 	root.add_child(lbl)
 
+func _arena_shrine(pos: Vector2, col: Color, label_txt: String) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, 0.0, pos.y)
+	stage.add_child(root)
+	_add_cyl(root, 1.9, 2.2, 0.26, Vector3(0, 0.13, 0), Color(col.r * 0.3, col.g * 0.3, col.b * 0.3), 14)
+	_add_cyl(root, 0.8, 1.05, 0.5, Vector3(0, 0.45, 0), Color(0.44, 0.42, 0.4), 10)
+	_add_box(root, Vector3(0.8, 1.5, 0.8), Vector3(0, 1.45, 0), Color(0.52, 0.5, 0.47), 0.0, 0.15)
+	_add_prism(root, Vector3(1.5, 0.7, 1.5), Vector3(0, 2.4, 0), Color(0.3, 0.3, 0.34))
+	_add_sphere(root, 0.36, Vector3(0, 2.95, 0), col, 1.8)
+	var l := OmniLight3D.new()
+	l.light_color = col
+	l.light_energy = 1.4
+	l.omni_range = 8.5
+	l.position = Vector3(0, 2.6, 0)
+	root.add_child(l)
+	var lbl := Label3D.new()
+	lbl.text = label_txt
+	lbl.font = Ui.sans()
+	lbl.font_size = 20
+	lbl.outline_size = 8
+	lbl.modulate = col.lightened(0.25)
+	lbl.outline_modulate = Color(0.03, 0.03, 0.05)
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.fixed_size = true
+	lbl.pixel_size = 0.0010
+	lbl.position = Vector3(0, 3.9, 0)
+	root.add_child(lbl)
+
 func _build_battlefield_relic() -> void:
-	# 4색 제단 마당
-	_add_cyl(stage, 4.4, 4.8, 0.14, Vector3(0, 0.07, -0.6), Color(0.42, 0.38, 0.36), 28)
-	_add_cyl(stage, 7.4, 7.8, 0.08, Vector3(0, 0.04, -0.6), Color(0.3, 0.27, 0.26), 32)
+	# v0.6.0 확장 4색 제단 마당 (36×20)
+	_add_cyl(stage, 5.4, 5.8, 0.14, Vector3(0, 0.07, -0.6), Color(0.42, 0.38, 0.36), 30)
+	_add_cyl(stage, 9.6, 10.2, 0.08, Vector3(0, 0.04, -0.6), Color(0.3, 0.27, 0.26), 36)
+	for i in 28:
+		var a0 := TAU * float(i) / 28.0
+		_add_box(stage, Vector3(1.0, 0.035, 0.12), Vector3(cos(a0) * 7.8, 0.1, -0.6 + sin(a0) * 7.8), Color(0.62, 0.54, 0.4), -a0, 0.35)
 	for i in 4:
 		var tm: Dictionary = GameData.ARENA_TEAMS[i]
 		var ac: Color = tm["color"]
@@ -3819,7 +4075,7 @@ func _build_battlefield_relic() -> void:
 		_arena_altar(ap, ac, str(tm["name"]))
 		var dirv: Vector2 = GameData.ARENA_RELIC_POS - ap
 		var mid: Vector2 = (ap + GameData.ARENA_RELIC_POS) * 0.5
-		var blen: float = clampf(dirv.length() - 2.4, 1.0, 12.0)
+		var blen: float = clampf(dirv.length() - 2.4, 1.0, 16.0)
 		_add_box(stage, Vector3(blen, 0.045, 1.2), Vector3(mid.x, 0.06, mid.y), Color(ac.r * 0.26, ac.g * 0.26, ac.b * 0.28), -atan2(dirv.y, dirv.x), 0.35)
 	# 중앙 점령석
 	var croot := Node3D.new()
@@ -3890,17 +4146,93 @@ func _build_battlefield_relic() -> void:
 	rlbl.pixel_size = 0.0010
 	rlbl.position = Vector3(0, 3.5, 0)
 	relic_node.add_child(rlbl)
-	# 주변 장식
-	for p in [Vector2(-12.2, 0.0), Vector2(12.2, 0.0), Vector2(0.0, 7.2), Vector2(0.0, -7.6), Vector2(-12.4, -1.8), Vector2(12.4, 1.8)]:
+	# v0.6.0 — 외곽 버프 거점: 신속의 제단(상단) · 수호의 비석(하단)
+	_arena_shrine(GameData.ARENA_SHRINE_SPEED_POS, Color(0.45, 0.85, 1.0), "신속의 제단")
+	_arena_shrine(GameData.ARENA_SHRINE_SHIELD_POS, Color(0.72, 0.95, 0.75), "수호의 비석")
+	# 주변 장식 (확장 외곽)
+	for p in [Vector2(-16.8, 8.8), Vector2(16.8, 8.8), Vector2(-16.8, -8.8), Vector2(16.8, -8.8), Vector2(-17.0, 0.0), Vector2(17.0, 0.0)]:
 		_pine(p, 4.6)
-	for p in [Vector2(-12.4, -5.8), Vector2(12.4, 5.8), Vector2(-6.0, 6.8), Vector2(6.0, -6.9)]:
+	for p in [Vector2(-15.8, 2.6), Vector2(15.8, -2.6), Vector2(-8.6, 9.0), Vector2(8.6, 9.0), Vector2(-8.6, -9.2), Vector2(8.6, -9.2)]:
 		_rock(p, 1.0, Color(0.4, 0.36, 0.34))
-	_jangseung(Vector2(0.0, 5.6), 2.9, Color(0.36, 0.28, 0.24), Color(1.0, 0.8, 0.42))
-	for sx in [-2.6, 2.6]:
+	_jangseung(Vector2(4.8, 7.8), 2.9, Color(0.36, 0.28, 0.24), Color(1.0, 0.8, 0.42))
+	_jangseung(Vector2(-4.8, -8.6), 2.9, Color(0.36, 0.28, 0.24), Color(1.0, 0.8, 0.42))
+	for sx in [-3.2, 3.2]:
 		_add_cyl(stage, 0.5, 0.68, 1.2, Vector3(sx, 0.6, 1.8), Color(0.22, 0.2, 0.2), 10)
 		_add_sphere(stage, 0.4, Vector3(sx, 1.45, 1.8), Color(1.0, 0.55, 0.2), 1.4, Vector3(1.0, 1.3, 1.0))
 	# 붉은 달
-	_add_sphere(stage, 3.0, Vector3(-14.0, 15.0, -27.0), Color(1.0, 0.35, 0.3), 0.9)
+	_add_sphere(stage, 3.0, Vector3(-14.0, 15.0, -32.0), Color(1.0, 0.35, 0.3), 0.9)
+
+func _build_battlefield_trial() -> void:
+	# 요신 토벌령 — 붉은 제단 원형 투기장
+	_add_cyl(stage, 4.2, 4.8, 0.16, Vector3(0, 0.08, -1.4), Color(0.32, 0.2, 0.18), 28)
+	_add_cyl(stage, 7.6, 8.2, 0.1, Vector3(0, 0.05, -1.4), Color(0.24, 0.16, 0.16), 34)
+	for i in 16:
+		var a := TAU * float(i) / 16.0
+		_add_box(stage, Vector3(1.1, 0.04, 0.14), Vector3(cos(a) * 6.0, 0.12, -1.4 + sin(a) * 6.0), Color(0.95, 0.5, 0.28), -a, 0.7)
+	for i in 6:
+		var a2 := TAU * float(i) / 6.0 + 0.26
+		var pp := Vector2(cos(a2) * 9.6, -1.4 + sin(a2) * 0.72 * 9.6)
+		_add_cyl(stage, 0.42, 0.58, 3.6, Vector3(pp.x, 1.8, pp.y), Color(0.3, 0.24, 0.22), 8)
+		_add_sphere(stage, 0.3, Vector3(pp.x, 3.85, pp.y), Color(1.0, 0.52, 0.28), 1.5)
+	_jangseung(Vector2(-5.4, 4.8), 3.0, Color(0.4, 0.26, 0.22), Color(1.0, 0.7, 0.4))
+	_jangseung(Vector2(5.4, 4.8), 3.0, Color(0.4, 0.26, 0.22), Color(1.0, 0.7, 0.4))
+	_lantern(Vector2(-3.4, 0.4), Color(1.0, 0.6, 0.35), 2.2)
+	_lantern(Vector2(3.4, 0.4), Color(1.0, 0.6, 0.35), 2.2)
+	for p in [Vector2(-11.6, -5.8), Vector2(11.6, -5.8), Vector2(-11.4, 5.6), Vector2(11.4, 5.6), Vector2(-6.4, -7.0), Vector2(6.4, -7.0)]:
+		_pine(p, 4.8)
+	for p in [Vector2(-9.2, 1.4), Vector2(9.2, 1.4), Vector2(-8.8, -5.2), Vector2(8.8, -5.2)]:
+		_rock(p, 1.0, Color(0.42, 0.34, 0.32))
+	_add_sphere(stage, 3.0, Vector3(13.0, 15.0, -27.0), Color(1.0, 0.4, 0.3), 0.9)
+
+# =====================================================================
+#  v0.6.0 — 요신 토벌령
+# =====================================================================
+
+func _spawn_trial_boss() -> void:
+	var raw_lv: int = maxi(1, player.level)
+	var m := Monster.new()
+	m.setup(self, GameData.ARENA_TRIAL_BOSS_KIND, _legacy_curve_level(raw_lv), Vector2(0.0, -2.4), GameData.ARENA_TRIAL_BOSS_HP_MULT + 0.35 * float(player.level))
+	add_child(m)
+	monsters.append(m)
+	m.mname = GameData.ARENA_TRIAL_BOSS_NAME
+	m.is_boss = true
+	m.aggro = true
+	m.scale = Vector3.ONE * 1.25
+	trial_boss = m
+	trial_boss_max_hp = m.max_hp
+	trial_damage = 0.0
+	trial_ally_damage = 0.0
+	for c in m.get_children():
+		if c is Label3D:
+			(c as Label3D).text = m.mname
+	fx.ring(m.pos, 2.6, Color(1.0, 0.5, 0.28), 0.8, 0.4, 3.0)
+	fx.glow(m.pos, 5.5, Color(1.0, 0.4, 0.2), 0.8)
+	fx.pillar(m.pos, 1.8, Color(1.0, 0.55, 0.3), 0.8, 8.0)
+	fx.popup(m.pos + Vector2(0, -7.2), "%s 강림!" % m.mname, Color(1.0, 0.62, 0.4), 38, true)
+	add_shake(1.2)
+	Sfx.play("boss_roar", 0.0)
+
+func trial_damage_ratio() -> float:
+	if trial_boss_max_hp <= 0.0:
+		return 0.0
+	if trial_boss != null and is_instance_valid(trial_boss) and not trial_boss.alive:
+		return 1.0
+	return clampf((trial_damage + trial_ally_damage) / trial_boss_max_hp, 0.0, 1.0)
+
+func trial_grade() -> String:
+	if trial_boss != null and is_instance_valid(trial_boss) and not trial_boss.alive:
+		return "S"
+	return GameData.trial_grade_from_ratio(trial_damage_ratio())
+
+func _tick_arena_trial(delta: float) -> void:
+	dungeon_time = maxf(0.0, dungeon_time - delta)
+	if trial_boss == null or not is_instance_valid(trial_boss) or not trial_boss.alive:
+		if dungeon_time > 0.0:
+			dungeon_cleared = 1
+			_finish_dungeon(true)
+		return
+	if dungeon_time <= 0.0:
+		_finish_dungeon(false)
 
 func _update_relic_node_pos(delta: float) -> void:
 	if relic_node == null or not is_instance_valid(relic_node):
@@ -3930,20 +4262,30 @@ func _update_relic_node_pos(delta: float) -> void:
 		base_pos = relic_pos
 		core_y = 2.35 + sin(relic_anim_t * 2.2) * 0.16
 	relic_node.position = Vector3(base_pos.x, 0.0, base_pos.y)
+	var golden: bool = relic_type == "golden"
 	if relic_core != null and is_instance_valid(relic_core):
 		relic_core.position = Vector3(0, core_y, 0)
-		relic_core.scale = Vector3.ONE * sc
+		relic_core.scale = Vector3.ONE * sc * (1.28 if golden else 1.0)
+		var cm := relic_core.material_override
+		if cm is StandardMaterial3D:
+			var gc: Color = Color(1.0, 0.78, 0.2) if golden else Color(1.0, 0.86, 0.42)
+			(cm as StandardMaterial3D).albedo_color = gc
+			(cm as StandardMaterial3D).emission = gc
 	var orb := relic_node.get_node_or_null("orbit")
 	if orb != null:
 		orb.position = Vector3(0, core_y, 0)
-		orb.rotation.z += delta * 2.2
-		orb.scale = Vector3.ONE * sc
+		orb.rotation.z += delta * (4.0 if golden else 2.2)
+		orb.scale = Vector3.ONE * sc * (1.2 if golden else 1.0)
 	var rl := relic_node.get_node_or_null("RelicLight")
 	if rl != null:
 		rl.position = Vector3(0, core_y, 0)
+		if rl is OmniLight3D:
+			(rl as OmniLight3D).light_color = Color(1.0, 0.76, 0.22) if golden else Color(1.0, 0.86, 0.45)
 	var lbl := relic_node.get_child(relic_node.get_child_count() - 1)
 	if lbl is Label3D:
 		(lbl as Label3D).position = Vector3(0, core_y + (2.2 if relic_state == "carried" else 1.2), 0)
+		(lbl as Label3D).text = "황금 신기" if golden else "여명 신기"
+		(lbl as Label3D).modulate = Color(1.0, 0.82, 0.28) if golden else Color(1.0, 0.9, 0.55)
 
 func _tick_arena_extras(delta: float) -> void:
 	# 유효 요원 정리
@@ -3957,6 +4299,8 @@ func _tick_arena_extras(delta: float) -> void:
 		if arena_lantern_core != null and is_instance_valid(arena_lantern_core):
 			var pulse: float = 1.0 + 0.06 * sin(relic_anim_t * 3.0)
 			arena_lantern_core.scale = arena_lantern_core.scale.lerp(Vector3.ONE * pulse, clampf(10.0 * delta, 0.0, 1.0))
+		if arena_repair_node != null and is_instance_valid(arena_repair_node) and arena_repair_active:
+			arena_repair_node.position.y = sin(relic_anim_t * 3.2) * 0.12
 		relic_anim_t += delta
 	elif in_relic():
 		if relic_state == "carried":
@@ -3964,20 +4308,57 @@ func _tick_arena_extras(delta: float) -> void:
 				relic_pos = player.pos
 			elif relic_carrier is BattleUnit and is_instance_valid(relic_carrier):
 				relic_pos = (relic_carrier as BattleUnit).pos
-			relic_anim_t += delta
+		relic_anim_t += delta
 	_update_relic_node_pos(delta)
+
+# =====================================================================
+#  v0.6.0 — 결계지 수호전: 180초 다단계(1~10) · 성소 2곳 · 보호막/수리 · 관문장/보스
+# =====================================================================
 
 func _tick_arena_defense(delta: float) -> void:
 	dungeon_time = maxf(0.0, dungeon_time - delta)
+	arena_elapsed += delta
 	if arena_lantern_hp <= 0.0:
 		_finish_dungeon(false)
 		return
+	var stage_i: int = arena_defense_stage
+	var sd: Dictionary = GameData.defense_stage(stage_i)
+	arena_buff_atk_t = maxf(0.0, arena_buff_atk_t - delta)
+	arena_buff_heal_t = maxf(0.0, arena_buff_heal_t - delta)
+	# 석등 보호막 재생 (4초 무피해 후 초당 8%)
+	arena_lantern_last_hit_t += delta
+	if arena_lantern_shield < arena_lantern_shield_max and arena_lantern_last_hit_t >= GameData.ARENA_LANTERN_SHIELD_REGEN_DELAY:
+		arena_lantern_shield = minf(arena_lantern_shield_max, arena_lantern_shield + arena_lantern_shield_max * GameData.ARENA_LANTERN_SHIELD_REGEN_PER_SEC * delta)
+	# 석등 근처 수리 채널 (초당 2% 회복)
+	if not player.dead and player.pos.distance_to(arena_lantern_pos) <= GameData.ARENA_LANTERN_REPAIR_RANGE:
+		arena_repair_channel += delta
+		if arena_repair_channel >= 1.0:
+			arena_repair_channel -= 1.0
+			var heal_hp: float = arena_lantern_max * GameData.ARENA_LANTERN_REPAIR_CHANNEL_PCT
+			arena_lantern_hp = minf(arena_lantern_max, arena_lantern_hp + heal_hp)
+			fx.popup(arena_lantern_pos + Vector2(randf_range(-0.8, 0.8), -4.4), "수리 +%d" % int(round(heal_hp)), Color(0.72, 0.95, 1.0), 20, false)
+			Sfx.play("repair", -9.0, 1.05)
+	else:
+		arena_repair_channel = 0.0
+	# 수리 영석 스폰 / 획득
+	arena_repair_t -= delta
+	if not arena_repair_active and arena_repair_t <= 0.0:
+		_spawn_repair_stone()
+	if arena_repair_active and not player.dead and player.pos.distance_to(arena_repair_pos) <= GameData.ARENA_REPAIR_RADIUS:
+		_collect_repair_stone()
+	# 성소 2곳 — 30초마다 자동 점령/발동 (영역 안에 있으면 지속 +4초)
+	for si in 2:
+		arena_sanctum_t[si] = float(arena_sanctum_t[si]) - delta
+		if float(arena_sanctum_t[si]) <= 0.0:
+			_trigger_sanctum(si)
+	# 웨이브 스폰
 	arena_spawn_t -= delta
 	if arena_spawn_t <= 0.0 and dungeon_time > 0.8:
 		var waves: Array = GameData.ARENA_DEFENSE_WAVES
-		var wks: Array = waves[mini(arena_wave_n, waves.size() - 1)]
-		var lv: int = maxi(1, player.level)
+		var wks: Array = waves[arena_wave_n % waves.size()]
+		var lv: int = maxi(1, player.level + 2 * (stage_i - 1))
 		var gate_start: int = arena_wave_n % 3
+		var hp_mul: float = float(sd["enemy"]) * (1.0 + 0.03 * float(arena_wave_n))
 		for si in wks.size():
 			var gate_i: int = (gate_start + si) % 3
 			var gp: Vector2 = GameData.ARENA_DEFENSE_GATES[gate_i]
@@ -3988,7 +4369,7 @@ func _tick_arena_defense(delta: float) -> void:
 			else:
 				sp.x = gp.x + (-0.4 if gate_i == 0 else 0.4)
 				sp.y = clampf(gp.y + (float(si) - float(wks.size() - 1) * 0.5) * 1.2, -4.6, 3.6)
-			var m: Monster = _spawn_dungeon_monster(str(wks[si]), sp, lv, 1.0 + 0.035 * float(arena_wave_n))
+			var m: Monster = _spawn_dungeon_monster(str(wks[si]), sp, lv, hp_mul)
 			m.siege_mode = true
 			m.aggro = true
 		arena_wave_n += 1
@@ -3997,15 +4378,162 @@ func _tick_arena_defense(delta: float) -> void:
 		fx.ring(GameData.ARENA_DEFENSE_GATES[gate_start], 1.3, gcol, 0.5, 0.22, 2.6)
 		fx.pillar(GameData.ARENA_DEFENSE_GATES[gate_start], 0.9, gcol, 0.5, 4.2)
 		Sfx.play("boss_roar", -8.0, 1.35)
-		if hud != null and (arena_wave_n == 1 or arena_wave_n % 3 == 0):
-			hud.toast("결계지 수호전 — 웨이브 %d! 3방향 관문에서 요괴가 몰려옵니다" % arena_wave_n, Color(0.72, 0.9, 1.0))
+		if hud != null and (arena_wave_n == 1 or arena_wave_n % 5 == 0):
+			hud.toast("결계지 수호전 %d단계 — 웨이브 %d! 3방향 관문에서 요괴가 몰려옵니다" % [stage_i, arena_wave_n], Color(0.72, 0.9, 1.0))
+	# 중간 정예 관문장 (경과 90초)
+	if not arena_elite_spawned and arena_elapsed >= GameData.ARENA_DEFENSE_ELITE_AT:
+		arena_elite_spawned = true
+		_spawn_defense_elite(stage_i, sd)
+	# 마지막 30초 — 거대 문파 보스 난입
+	if not arena_boss_spawned and dungeon_time <= GameData.ARENA_DEFENSE_BOSS_AT:
+		arena_boss_spawned = true
+		_spawn_defense_boss(stage_i, sd)
 	if dungeon_time <= 0.0 and arena_lantern_hp > 0.0:
 		dungeon_cleared = 1
 		_finish_dungeon(true)
 
+func _spawn_defense_elite(stage_i: int, sd: Dictionary) -> void:
+	var gate_i: int = stage_i % 3
+	var gp: Vector2 = GameData.ARENA_DEFENSE_GATES[gate_i]
+	var lv: int = maxi(1, player.level + 2 * (stage_i - 1))
+	var m: Monster = _spawn_dungeon_monster(GameData.ARENA_DEFENSE_ELITE_KIND, gp + Vector2(0.0, 0.6), lv + 1, float(sd["enemy"]) * 3.2)
+	m.is_elite = true
+	m.mname = str(GameData.ARENA_DEFENSE_ELITE_NAMES[(stage_i - 1) % GameData.ARENA_DEFENSE_ELITE_NAMES.size()])
+	m.siege_mode = true
+	m.aggro = true
+	for c in m.get_children():
+		if c is Label3D:
+			(c as Label3D).text = m.mname
+	fx.ring(m.pos, 2.0, Color(1.0, 0.55, 0.3), 0.7, 0.3, 2.8)
+	fx.pillar(m.pos, 1.4, Color(1.0, 0.6, 0.3), 0.6, 6.5)
+	fx.popup(m.pos + Vector2(0, -4.8), "%s 강림!" % m.mname, Color(1.0, 0.68, 0.4), 30, true)
+	add_shake(0.8)
+	Sfx.play("gong", -3.0, 1.1)
+	if hud != null:
+		hud.toast("중간 보스 — [%s]가 관문을 돌파합니다! 석등을 지키세요" % m.mname, Color(1.0, 0.68, 0.42))
+
+func _spawn_defense_boss(stage_i: int, sd: Dictionary) -> void:
+	var lv: int = maxi(1, player.level + 2 * (stage_i - 1))
+	var m: Monster = _spawn_dungeon_monster(GameData.ARENA_DEFENSE_BOSS_KIND, Vector2(0.0, -5.2), lv + 2, float(sd["enemy"]) * 1.6)
+	m.mname = GameData.ARENA_DEFENSE_BOSS_NAME
+	m.is_boss = true
+	m.siege_mode = true
+	m.aggro = true
+	for c in m.get_children():
+		if c is Label3D:
+			(c as Label3D).text = m.mname
+	fx.ring(m.pos, 2.6, Color(1.0, 0.35, 0.25), 0.9, 0.45, 3.2)
+	fx.glow(m.pos, 6.0, Color(1.0, 0.3, 0.2), 0.8)
+	fx.pillar(m.pos, 2.0, Color(1.0, 0.45, 0.25), 0.8, 8.5)
+	fx.popup(m.pos + Vector2(0, -7.6), "거대 문파 보스 난입!", Color(1.0, 0.5, 0.35), 38, true)
+	add_shake(1.4)
+	Sfx.play("gong", 0.0, 0.85)
+	Sfx.play("boss_roar", -1.0, 0.9)
+	if hud != null:
+		hud.toast("마지막 30초! [%s] 난입 — 석등을 사수하세요!" % m.mname, Color(1.0, 0.5, 0.35))
+		hud.flash_screen(Color(1.0, 0.4, 0.3, 0.25), 0.3)
+
+func _trigger_sanctum(si: int) -> void:
+	arena_sanctum_t[si] = GameData.ARENA_SANCTUM_PERIOD
+	arena_sanctum_count[si] = int(arena_sanctum_count[si]) + 1
+	var pos: Vector2 = GameData.ARENA_SANCTUM_POS[si]
+	var in_aura: bool = not player.dead and player.pos.distance_to(pos) <= GameData.ARENA_SANCTUM_RADIUS + 0.5
+	var bonus: float = 4.0 if in_aura else 0.0
+	if si == 0:
+		var dur: float = GameData.ARENA_SANCTUM_ATK_TIME + bonus
+		arena_buff_atk_t = dur
+		player.buff_atk = maxf(player.buff_atk, GameData.ARENA_SANCTUM_ATK_BUFF)
+		player.buff_t = maxf(player.buff_t, dur)
+		fx.ring(pos, 3.4, Color(1.0, 0.58, 0.28), 0.7, 0.3, 2.8)
+		fx.pillar(pos, 1.5, Color(1.0, 0.62, 0.3), 0.6, 6.5)
+		fx.popup(pos + Vector2(0, -3.8), "공격의 성소 발동!", Color(1.0, 0.72, 0.38), 28, true)
+		if hud != null:
+			hud.toast("공격의 성소 — 아군 전체 공격력 +%d%% (%d초%s)" % [int(GameData.ARENA_SANCTUM_ATK_BUFF * 100.0), int(dur), " · 점령 보너스" if in_aura else ""], Color(1.0, 0.7, 0.4))
+		Sfx.play("shrine_buff", -2.0, 1.0)
+	else:
+		var dur2: float = GameData.ARENA_SANCTUM_ATK_TIME + bonus
+		arena_buff_heal_t = dur2
+		var heal_l: float = arena_lantern_max * GameData.ARENA_SANCTUM_HEAL_LANTERN_PCT
+		arena_lantern_hp = minf(arena_lantern_max, arena_lantern_hp + heal_l)
+		arena_lantern_shield = arena_lantern_shield_max
+		if not player.dead:
+			player.heal_amount(player.max_hp * 0.20, false)
+		for u in arena_units:
+			if is_instance_valid(u) and u is BattleUnit and u.alive and u.team == 0:
+				u.hp = minf(u.max_hp, u.hp + u.max_hp * GameData.ARENA_SANCTUM_HEAL_ALLY_PCT)
+				fx.ring(u.pos, 1.1, Color(0.55, 0.95, 0.7), 0.4, 0.18, 2.2)
+		fx.ring(pos, 3.4, Color(0.45, 0.95, 0.68), 0.7, 0.3, 2.8)
+		fx.pillar(pos, 1.5, Color(0.5, 0.95, 0.7), 0.6, 6.5)
+		fx.popup(pos + Vector2(0, -3.8), "회복의 성소 발동!", Color(0.6, 0.98, 0.76), 28, true)
+		if hud != null:
+			hud.toast("회복의 성소 — 석등 +%d%% · 보호막 회복 · 아군 전체 치유" % int(GameData.ARENA_SANCTUM_HEAL_LANTERN_PCT * 100.0), Color(0.6, 0.98, 0.76))
+		Sfx.play("shrine_buff", -2.0, 1.15)
+
+func _spawn_repair_stone() -> void:
+	arena_repair_t = GameData.ARENA_REPAIR_PERIOD
+	var pts: Array = [Vector2(-6.4, 0.4), Vector2(6.4, 0.4), Vector2(0.0, -3.6), Vector2(-3.6, 4.0), Vector2(3.6, 4.0)]
+	arena_repair_pos = pts[randi() % pts.size()]
+	arena_repair_active = true
+	if arena_repair_node != null and is_instance_valid(arena_repair_node):
+		arena_repair_node.queue_free()
+	var root := Node3D.new()
+	root.position = Vector3(arena_repair_pos.x, 0.0, arena_repair_pos.y)
+	if stage != null:
+		stage.add_child(root)
+	else:
+		add_child(root)
+	_add_cyl(root, 0.24, 0.38, 0.9, Vector3(0, 0.45, 0), Color(0.5, 0.85, 1.0), 8, 1.2)
+	_add_sphere(root, 0.22, Vector3(0, 1.1, 0), Color(0.75, 0.96, 1.0), 1.8)
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.55, 0.88, 1.0)
+	l.light_energy = 1.3
+	l.omni_range = 5.0
+	l.position = Vector3(0, 1.2, 0)
+	root.add_child(l)
+	arena_repair_node = root
+	fx.ring(arena_repair_pos, 1.2, Color(0.55, 0.88, 1.0), 0.5, 0.2, 2.2)
+	Sfx.play("repair", -5.0, 1.2)
+	if hud != null:
+		hud.toast("수리 영석 등장! 밟으면 수호 석등 +%d%% · 보호막 완충" % int(GameData.ARENA_REPAIR_HEAL_PCT * 100.0), Color(0.65, 0.9, 1.0))
+
+func _collect_repair_stone() -> void:
+	arena_repair_active = false
+	arena_repair_t = GameData.ARENA_REPAIR_PERIOD
+	if arena_repair_node != null and is_instance_valid(arena_repair_node):
+		arena_repair_node.queue_free()
+	arena_repair_node = null
+	var heal_amt: float = arena_lantern_max * GameData.ARENA_REPAIR_HEAL_PCT
+	arena_lantern_hp = minf(arena_lantern_max, arena_lantern_hp + heal_amt)
+	arena_lantern_shield = arena_lantern_shield_max
+	var pos: Vector2 = arena_repair_pos
+	fx.ring(pos, 1.6, Color(0.6, 0.92, 1.0), 0.5, 0.22, 2.4)
+	fx.popup(arena_lantern_pos + Vector2(0, -4.6), "석등 수리 +%d!" % int(round(heal_amt)), Color(0.7, 0.95, 1.0), 26, true)
+	Sfx.play("repair", -3.0, 1.0)
+	if hud != null:
+		hud.toast("수리 영석 획득 — 수호 석등 +%d%% · 보호막 완충!" % int(GameData.ARENA_REPAIR_HEAL_PCT * 100.0), Color(0.65, 0.92, 1.0))
+
 func _tick_arena_relic(delta: float) -> void:
 	dungeon_time = maxf(0.0, dungeon_time - delta)
+	arena_elapsed += delta
 	relic_pickup_lock = maxf(0.0, relic_pickup_lock - delta)
+	relic_shrine_speed_t = maxf(0.0, relic_shrine_speed_t - delta)
+	relic_shrine_shield_t = maxf(0.0, relic_shrine_shield_t - delta)
+	for si in 2:
+		relic_shrine_cd[si] = maxf(0.0, float(relic_shrine_cd[si]) - delta)
+		if float(relic_shrine_cd[si]) <= 0.0 and not player.dead:
+			var spos: Vector2 = GameData.ARENA_SHRINE_SPEED_POS if si == 0 else GameData.ARENA_SHRINE_SHIELD_POS
+			if player.pos.distance_to(spos) <= GameData.ARENA_SHRINE_RADIUS:
+				_trigger_relic_shrine(si)
+	# 경기 중반(90초) — 중앙에 황금 신기(2점) 1회 등장
+	if not relic_golden_spawned and arena_elapsed >= GameData.ARENA_RELIC_GOLDEN_AT:
+		relic_golden_spawned = true
+		if relic_state == "pedestal":
+			relic_type = "golden"
+			_announce_golden_relic()
+		else:
+			relic_golden_pending = true
+			if hud != null:
+				hud.toast("황금 신기 출현 예고 — 현재 신기 반납 후 중앙에 2점짜리 황금 신기가 나타납니다!", Color(1.0, 0.8, 0.3))
 	if relic_state == "respawning":
 		relic_respawn_t -= delta
 		if relic_respawn_t <= 0.0:
@@ -4013,7 +4541,7 @@ func _tick_arena_relic(delta: float) -> void:
 	elif relic_state == "dropped":
 		relic_drop_age += delta
 		if relic_drop_age > GameData.ARENA_RELIC_RETURN:
-			_arena_relic_reset("여명 신기가 중앙 점령석으로 돌아갔습니다")
+			_arena_relic_reset("%s 중앙 점령석으로 돌아갔습니다" % ("황금 신기가" if relic_type == "golden" else "여명 신기가"))
 	if not player.dead and not player_carry and relic_pickup_lock <= 0.0 and (relic_state == "pedestal" or relic_state == "dropped"):
 		if player.pos.distance_to(relic_pos) < 1.6:
 			arena_relic_pickup("player")
@@ -4024,6 +4552,40 @@ func _tick_arena_relic(delta: float) -> void:
 	if _arena_relic_max_score() >= GameData.ARENA_RELIC_SCORE or dungeon_time <= 0.0:
 		dungeon_cleared = _arena_relic_max_score()
 		_finish_dungeon(true)
+
+func _announce_golden_relic() -> void:
+	fx.ring(relic_pos, 2.2, Color(1.0, 0.8, 0.25), 0.8, 0.35, 3.0)
+	fx.pillar(relic_pos, 1.4, Color(1.0, 0.82, 0.3), 0.7, 7.5)
+	fx.glow(relic_pos, 4.0, Color(1.0, 0.8, 0.3), 0.7)
+	fx.popup(relic_pos + Vector2(0, -4.0), "황금 신기 등장! (2점)", Color(1.0, 0.82, 0.3), 32, true)
+	add_shake(0.6)
+	Sfx.play("golden_relic", -1.0, 1.0)
+	if hud != null:
+		hud.toast("◆ 황금 신기 등장! ◆ 중앙 점령석 — 반납 시 2점!", Color(1.0, 0.84, 0.3))
+		hud.flash_screen(Color(1.0, 0.82, 0.3, 0.22), 0.3)
+
+func _trigger_relic_shrine(si: int) -> void:
+	relic_shrine_cd[si] = GameData.ARENA_SHRINE_CD
+	var pos: Vector2 = GameData.ARENA_SHRINE_SPEED_POS if si == 0 else GameData.ARENA_SHRINE_SHIELD_POS
+	if si == 0:
+		relic_shrine_speed_t = GameData.ARENA_SHRINE_BUFF_TIME
+		fx.ring(pos, 2.6, Color(0.45, 0.85, 1.0), 0.6, 0.28, 2.6)
+		fx.pillar(pos, 1.2, Color(0.5, 0.88, 1.0), 0.55, 5.5)
+		fx.popup(pos + Vector2(0, -3.4), "신속의 가호! 이동속도 +%d%%" % int(GameData.ARENA_SHRINE_SPEED_BONUS * 100.0), Color(0.6, 0.9, 1.0), 24, true)
+		Sfx.play("shrine_buff", -3.0, 1.3)
+	else:
+		relic_shrine_shield_t = GameData.ARENA_SHRINE_BUFF_TIME
+		player.shield_hp = maxf(player.shield_hp, player.max_hp * 0.35)
+		player.shield_t = GameData.ARENA_SHRINE_BUFF_TIME
+		fx.ring(pos, 2.6, Color(0.72, 0.95, 0.75), 0.6, 0.28, 2.6)
+		fx.pillar(pos, 1.2, Color(0.75, 0.97, 0.8), 0.55, 5.5)
+		fx.popup(pos + Vector2(0, -3.4), "수호의 가호! 보호막 + 피해 감소", Color(0.75, 0.97, 0.8), 24, true)
+		Sfx.play("shrine_buff", -3.0, 1.05)
+
+func player_speed_mult() -> float:
+	if in_relic() and relic_shrine_speed_t > 0.0:
+		return 1.0 + GameData.ARENA_SHRINE_SPEED_BONUS
+	return 1.0
 
 func _arena_relic_max_score() -> int:
 	var m := 0
@@ -4050,6 +4612,8 @@ func arena_relic_pickup(who) -> bool:
 		return false
 	if relic_pickup_lock > 0.0:
 		return false
+	var rname: String = "황금 신기" if relic_type == "golden" else "여명 신기"
+	var rcol: Color = Color(1.0, 0.8, 0.25) if relic_type == "golden" else Color(1.0, 0.86, 0.42)
 	if who is BattleUnit:
 		var u = who
 		if not is_instance_valid(u) or not u.alive or u.carrying:
@@ -4058,9 +4622,9 @@ func arena_relic_pickup(who) -> bool:
 		relic_state = "carried"
 		relic_carrier = u
 		relic_pos = u.pos
-		fx.ring(u.pos, 1.2, Color(1.0, 0.86, 0.42), 0.45, 0.2, 2.2)
-		fx.popup(u.pos + Vector2(0, -3.4), "여명 신기 획득!", GameData.ARENA_TEAMS[u.team]["color"], 22, true)
-		Sfx.play("talisman", -4.0, 1.15)
+		fx.ring(u.pos, 1.2, rcol, 0.45, 0.2, 2.2)
+		fx.popup(u.pos + Vector2(0, -3.4), "%s 획득!" % rname, GameData.ARENA_TEAMS[u.team]["color"] if relic_type != "golden" else rcol, 22, true)
+		Sfx.play("golden_relic" if relic_type == "golden" else "talisman", -4.0, 1.15)
 		return true
 	# 플레이어("player")
 	if player.dead or player_carry:
@@ -4070,13 +4634,14 @@ func arena_relic_pickup(who) -> bool:
 	relic_carrier = "player"
 	relic_pos = player.pos
 	player.carry_slow = GameData.ARENA_RELIC_SPEED
-	fx.ring(player.pos, 1.4, Color(1.0, 0.86, 0.42), 0.5, 0.22, 2.4)
+	fx.ring(player.pos, 1.4, rcol, 0.5, 0.22, 2.4)
 	fx.pillar(player.pos, 0.9, Color(1.0, 0.86, 0.45), 0.5, 5.0)
-	fx.popup(player.pos + Vector2(0, -4.2), "여명 신기 획득!", Color(1.0, 0.88, 0.45), 30, true)
-	Sfx.play("talisman", -1.0, 1.2)
+	fx.popup(player.pos + Vector2(0, -4.2), "%s 획득!" % rname, Color(1.0, 0.88, 0.45), 30, true)
+	Sfx.play("golden_relic" if relic_type == "golden" else "talisman", -1.0, 1.2)
 	if hud != null:
 		hud.flash_screen(Color(1.0, 0.86, 0.42, 0.24), 0.25)
-		hud.toast("여명 신기 획득! 아군 제단으로 운반하세요 (이동속도 %d%% · 피격 시 드랍)" % int(GameData.ARENA_RELIC_SPEED * 100.0), Color(1.0, 0.86, 0.45))
+		var sc_txt: String = "반납 시 2점!" if relic_type == "golden" else "반납 시 1점"
+		hud.toast("%s 획득! 아군 제단으로 운반하세요 (%s · 이속 %d%% · 피격 시 드랍)" % [rname, sc_txt, int(GameData.ARENA_RELIC_SPEED * 100.0)], Color(1.0, 0.86, 0.45))
 	return true
 
 func arena_relic_drop(carrier) -> void:
@@ -4102,7 +4667,7 @@ func arena_relic_drop(carrier) -> void:
 	fx.popup(drop_pos + Vector2(0, -3.0), "신기 드랍!", Color(1.0, 0.68, 0.42), 28, true)
 	Sfx.play("slam", -4.0, 1.2)
 	if carrier is String and hud != null:
-		hud.toast("피격으로 여명 신기를 떨어뜨렸습니다! 다시 주우세요", Color(1.0, 0.68, 0.45))
+		hud.toast("피격으로 %s를 떨어뜨렸습니다! 다시 주우세요" % ("황금 신기" if relic_type == "golden" else "여명 신기"), Color(1.0, 0.68, 0.45))
 
 func arena_relic_deliver(team: int) -> void:
 	if relic_state != "carried":
@@ -4110,7 +4675,9 @@ func arena_relic_deliver(team: int) -> void:
 	var team_i: int = clampi(team, 0, 3)
 	if _relic_carrier_team() != team_i:
 		return
-	arena_scores[team_i] = int(arena_scores[team_i]) + 1
+	var was_golden: bool = relic_type == "golden"
+	var add_score: int = GameData.ARENA_RELIC_GOLDEN_SCORE if was_golden else 1
+	arena_scores[team_i] = int(arena_scores[team_i]) + add_score
 	var tcol: Color = GameData.ARENA_TEAMS[team_i]["color"]
 	if relic_carrier is BattleUnit:
 		(relic_carrier as BattleUnit).carrying = false
@@ -4120,17 +4687,20 @@ func arena_relic_deliver(team: int) -> void:
 	relic_carrier = null
 	relic_state = "respawning"
 	relic_respawn_t = GameData.ARENA_RELIC_RESPAWN
+	if was_golden:
+		relic_type = "normal"
+		relic_golden_pending = false
 	var altar: Vector2 = GameData.ARENA_TEAMS[team_i]["altar"]
 	fx.ring(altar, 1.4, tcol, 0.6, 0.28, 2.8)
 	fx.glow(altar, 3.2, tcol, 0.6)
 	fx.pillar(altar, 1.2, tcol, 0.6, 6.0)
-	fx.popup(altar + Vector2(0, -3.8), "%s +1점!" % str(GameData.ARENA_TEAMS[team_i]["name"]), tcol.lightened(0.2), 30, true)
-	Sfx.play("levelup", -2.0, 1.15 if team_i == 0 else 0.85)
+	fx.popup(altar + Vector2(0, -3.8), "%s +%d점%s!" % [str(GameData.ARENA_TEAMS[team_i]["name"]), add_score, " (황금)" if was_golden else ""], tcol.lightened(0.2), 30, true)
+	Sfx.play("golden_relic" if was_golden else "levelup", -2.0, 1.15 if team_i == 0 else 0.85)
 	if team_i == 0:
 		add_shake(0.6)
 		if hud != null:
 			hud.flash_screen(Color(tcol.r, tcol.g, tcol.b, 0.28), 0.3)
-			hud.toast("◆ 여명 문파 득점! (%d점) ◆ 아군 제단에 여명 신기를 바쳤습니다" % int(arena_scores[0]), tcol)
+			hud.toast("◆ 여명 문파 득점! (%d점) ◆ %s반납 완료" % [int(arena_scores[0]), "황금 신기 " if was_golden else ""], tcol)
 	else:
 		if hud != null:
 			hud.toast("%s 득점 (%d점) — 여명 %d : 청람 %d : 적화 %d : 묵야 %d" % [str(GameData.ARENA_TEAMS[team_i]["name"]), int(arena_scores[team_i]), int(arena_scores[0]), int(arena_scores[1]), int(arena_scores[2]), int(arena_scores[3])], tcol)
@@ -4141,6 +4711,11 @@ func _arena_relic_respawn() -> void:
 	relic_carrier = null
 	relic_pickup_lock = 0.0
 	relic_drop_age = 0.0
+	if relic_golden_pending:
+		relic_golden_pending = false
+		relic_type = "golden"
+		_announce_golden_relic()
+		return
 	fx.ring(relic_pos, 1.6, Color(1.0, 0.85, 0.42), 0.6, 0.24, 2.6)
 	fx.pillar(relic_pos, 1.0, Color(1.0, 0.86, 0.45), 0.6, 6.0)
 	if hud != null:
@@ -4174,28 +4749,36 @@ func on_battle_unit_killed(unit: BattleUnit) -> void:
 	var team: int = unit.team
 	var role: String = unit.role
 	var side: float = unit.guard_side
-	var resp: float = 7.0 if in_defense() else 5.5
-	var spawn_pos: Vector2 = arena_lantern_pos + Vector2(side * 2.5, 0.9)
+	var resp: float = 7.0 if (in_defense() or in_trial()) else 5.5
+	var spawn_pos: Vector2 = arena_lantern_pos + Vector2(side * 4.2, 1.2)
 	if in_relic():
 		var home: Vector2 = GameData.ARENA_TEAMS[team]["altar"]
-		spawn_pos = home + Vector2(side * 1.0, -0.8)
+		spawn_pos = home + Vector2(side * 1.2, -0.9)
+	elif in_trial():
+		spawn_pos = Vector2(side * 2.6, 2.6)
 	_later(resp, self, "_arena_respawn_unit", [team, role, spawn_pos, side])
 
 func _arena_respawn_unit(team: int, role: String, pos: Vector2, side: float) -> void:
 	if not is_arena():
 		return
-	if in_defense() and team != 0:
+	if (in_defense() or in_trial()) and team != 0:
 		return
 	var u: BattleUnit = arena_spawn_unit(team, role, pos, side)
-	if u != null and team == 0 and in_defense() and hud != null:
+	if u != null and team == 0 and (in_defense() or in_trial()) and hud != null:
 		hud.toast("문파 동료가 가호로 다시 합류했습니다!", Color(1.0, 0.86, 0.5))
 
-## AI 요원 간의 공격 적중
-func arena_unit_hit(attacker: BattleUnit, target: Monster) -> void:
+## AI 요원 간의 공격 적중 (v0.6.0 — mult · 성소 공격 버프 · 수호의 비석 피해 감소 · 토벌 피해 집계)
+func arena_unit_hit(attacker: BattleUnit, target: Monster, mult: float = 1.0) -> void:
 	if target == null or not is_instance_valid(target) or not target.alive:
 		return
-	var dmg: float = maxf(1.0, attacker.atk * randf_range(0.9, 1.1) - target.defense * 0.5)
+	var dmg: float = maxf(1.0, attacker.atk * mult * randf_range(0.9, 1.1) - target.defense * 0.5)
+	if attacker.team == 0 and arena_buff_atk_t > 0.0:
+		dmg *= 1.0 + GameData.ARENA_SANCTUM_ATK_BUFF
+	if target is BattleUnit and (target as BattleUnit).team == 0 and attacker.team != 0 and relic_shrine_shield_t > 0.0:
+		dmg *= 1.0 - GameData.ARENA_SHRINE_SHIELD_REDUCE
 	target.take_damage(dmg, false, attacker.pos, 2.2 if not target.is_boss else 0.0, 0.0)
+	if in_trial() and target.is_boss:
+		trial_ally_damage += dmg
 	fx.popup(target.pos + Vector2(0, -target.height - 0.2), str(int(round(dmg))), attacker.team_color.lightened(0.25), 20, false)
 	fx.sparks(target.pos, attacker.team_color, 4, 3.6, 0.16, false)
 	Sfx.play("hit", -9.0, randf_range(0.95, 1.15))
@@ -4206,6 +4789,25 @@ func damage_lantern(dmg: float) -> void:
 	if arena_lantern_hp <= 0.0:
 		return
 	var d: float = maxf(1.0, dmg * 0.75)
+	arena_lantern_last_hit_t = 0.0
+	var shield_was_active: bool = arena_lantern_shield > 0.0
+	# v0.6.0 — 석등 보호막이 먼저 피해를 흡수
+	if arena_lantern_shield > 0.0:
+		var absorbed: float = minf(arena_lantern_shield, d)
+		arena_lantern_shield -= absorbed
+		d -= absorbed
+		fx.popup(arena_lantern_pos + Vector2(randf_range(-0.6, 0.6), -4.6), "보호막 -%d" % int(round(absorbed)), Color(0.55, 0.85, 1.0), 20, false)
+		if arena_lantern_shield <= 0.0:
+			fx.ring(arena_lantern_pos, 2.0, Color(0.55, 0.85, 1.0), 0.5, 0.25, 2.6)
+			fx.sparks(arena_lantern_pos + Vector2(0, 0.9), Color(0.65, 0.9, 1.0), 18, 6.0, 0.24, true)
+			fx.popup(arena_lantern_pos + Vector2(0, -5.6), "보호막 파괴!", Color(0.6, 0.88, 1.0), 26, true)
+			Sfx.play("shield_break", -3.0, 1.0)
+		if d <= 0.0:
+			Sfx.play("slam", -11.0, 1.5)
+			add_shake(0.12)
+			return
+	elif shield_was_active:
+		pass
 	arena_lantern_hp = maxf(0.0, arena_lantern_hp - d)
 	fx.popup(arena_lantern_pos + Vector2(randf_range(-0.6, 0.6), -4.6), "-%d" % int(round(d)), Color(1.0, 0.55, 0.45), 22, false)
 	fx.sparks(arena_lantern_pos + Vector2(randf_range(-0.6, 0.6), 0.9), Color(0.6, 0.85, 1.0), 6, 4.0, 0.2, true)
@@ -4224,8 +4826,21 @@ func damage_lantern(dmg: float) -> void:
 		if arena_lantern_core != null and is_instance_valid(arena_lantern_core):
 			arena_lantern_core.visible = false
 
+func heal_lantern(amount: float, show: bool = true) -> float:
+	if arena_lantern_hp <= 0.0 or amount <= 0.0:
+		return 0.0
+	var before: float = arena_lantern_hp
+	arena_lantern_hp = minf(arena_lantern_max, arena_lantern_hp + amount)
+	var got: float = arena_lantern_hp - before
+	if show and got > 0.5:
+		fx.popup(arena_lantern_pos + Vector2(randf_range(-0.8, 0.8), -4.2), "+%d" % int(round(got)), Color(0.62, 0.95, 0.75), 20, false)
+	return got
+
 func arena_lantern_pct() -> float:
 	return clampf(arena_lantern_hp / maxf(arena_lantern_max, 1.0), 0.0, 1.0)
+
+func arena_lantern_shield_pct() -> float:
+	return clampf(arena_lantern_shield / maxf(arena_lantern_shield_max, 1.0), 0.0, 1.0)
 
 func _defense_enemy_count() -> int:
 	var n := 0
@@ -4245,7 +4860,7 @@ func _revive_arena_player() -> void:
 	player.mp = player.max_mp * 0.6
 	player.invuln = 2.0
 	player.sprite.rotation.z = 0.0
-	player.pos = Vector2(-8.0, 2.6) if in_relic() else Vector2(0.0, 3.2)
+	player.pos = Vector2(-9.4, 4.4) if in_relic() else Vector2(0.0, 3.2)
 	fx.ring(player.pos, 1.8, Ui.GOLD, 0.6, 0.22, 2.6)
 	fx.pillar(player.pos, 1.0, Ui.GOLD, 0.5, 5.0)
 	fx.popup(player.pos + Vector2(0, -4.2), "분신의 가호!", Ui.GOLD, 30, true)
@@ -4271,6 +4886,78 @@ func _try_arena_auto_attack(t: Monster, dist: float, dirn: Vector2) -> void:
 	_try_arena_ult(false)
 	_auto_use_skills(t, dist, dirn)
 	if dist <= player.attack_range() - 0.4 and player.atk_cd <= 0.0:
+		do_basic_attack(dirn)
+
+## 결계지 수호전 AUTO — 석등 주변 방어 · 수리 영석 회수 · 성소/동료 지원
+func _auto_defense(delta: float) -> void:
+	player.auto_move = Vector2.ZERO
+	if player.dead:
+		return
+	var auto_pct: int = player.potion_auto_pct
+	if auto_pct > 0 and player.hp < player.max_hp * float(auto_pct) / 100.0 and player.hp_pot > 0:
+		player.use_hp_potion()
+	if player.mp < player.max_mp * 0.22 and player.mp_pot > 0:
+		player.use_mp_potion()
+	if player.dodge_cd <= 0.0 and player.dodge_t <= 0.0:
+		for tp in telegraphs:
+			if float(tp["t"]) <= 0.24 and float(tp["t"]) > 0.0:
+				if player.pos.distance_to(tp["pos"]) <= float(tp["radius"]) + 0.35:
+					var away: Vector2 = (player.pos - tp["pos"])
+					if away.length() < 0.05:
+						away = Vector2(randf_range(-1, 1), randf_range(-1, 1))
+					player.try_dodge(away.normalized())
+					break
+	if dash_t > 0.0:
+		return
+	auto_think -= delta
+	if auto_think <= 0.0:
+		auto_think = 0.15
+		var best: Monster = null
+		var bs := 1e9
+		for m in monsters:
+			if is_instance_valid(m) and m.alive and not m.is_ally and not (m is BattleUnit):
+				var dm: float = m.pos.distance_to(player.pos)
+				if dm < 12.0:
+					var near_l: float = m.pos.distance_to(arena_lantern_pos)
+					var sc: float = dm + near_l * 0.35
+					if m.is_boss:
+						sc -= 2.0
+					if sc < bs:
+						bs = sc
+						best = m
+		auto_target = best
+		_set_target(best)
+	# 수리 영석이 근처면 회수 우선
+	if arena_repair_active and player.pos.distance_to(arena_repair_pos) < 9.0 and arena_lantern_hp < arena_lantern_max * 0.85:
+		var dr: Vector2 = arena_repair_pos - player.pos
+		if dr.length() > 0.3:
+			player.auto_move = dr.normalized()
+			if absf(dr.x) > 0.1:
+				player.facing = 1 if dr.x > 0.0 else -1
+			return
+	var t: Monster = auto_target
+	if t != null and (not is_instance_valid(t) or not t.alive):
+		t = null
+		auto_target = null
+		_set_target(null)
+	# 석등에서 너무 멀어지지 않게 (석등 반경 10m 밖 적은 무시하고 석등 곁으로 복귀)
+	if t == null or t.pos.distance_to(arena_lantern_pos) > 10.0:
+		var back: Vector2 = (arena_lantern_pos + Vector2(1.8, 1.6)) - player.pos
+		if back.length() > 0.6:
+			player.auto_move = back.normalized()
+		_try_arena_ult(true)
+		return
+	var d2: float = t.pos.distance_to(player.pos)
+	var dirn: Vector2 = (t.pos - player.pos).normalized()
+	player.aim = dirn
+	if absf(dirn.x) > 0.1:
+		player.facing = 1 if dirn.x > 0.0 else -1
+	_try_arena_ult(false)
+	_auto_use_skills(t, d2, dirn)
+	var reach: float = player.attack_range() - 0.55
+	if d2 > reach:
+		player.auto_move = dirn
+	elif player.atk_cd <= 0.0:
 		do_basic_attack(dirn)
 
 func _auto_relic(delta: float) -> void:
@@ -4340,6 +5027,24 @@ func _auto_relic(delta: float) -> void:
 			if absf(dr.x) > 0.1:
 				player.facing = 1 if dr.x > 0.0 else -1
 		return
+	# 2-1) v0.6.0 — 신기 대기 시간에 외곽 버프 거점(신속의 제단 / 수호의 비석) 점령
+	if relic_state == "respawning" or relic_pickup_lock > 0.0:
+		for shi in 2:
+			if float(relic_shrine_cd[shi]) <= 0.0:
+				var shp: Vector2 = GameData.ARENA_SHRINE_SPEED_POS if shi == 0 else GameData.ARENA_SHRINE_SHIELD_POS
+				if player.pos.distance_to(shp) < 7.0:
+					var dsh: Vector2 = shp - player.pos
+					if t != null:
+						var dtc: float = t.pos.distance_to(player.pos)
+						if dtc < 3.2:
+							var dirc: Vector2 = (t.pos - player.pos).normalized()
+							player.aim = dirc
+							_try_arena_auto_attack(t, dtc, dirc)
+					if dsh.length() > 0.5:
+						player.auto_move = dsh.normalized()
+						if absf(dsh.x) > 0.1:
+							player.facing = 1 if dsh.x > 0.0 else -1
+					return
 	# 3) 신기 없음 → 적 요원과 교전
 	if t == null:
 		var dc: Vector2 = Vector2(0.0, 0.6) - player.pos
@@ -4362,8 +5067,311 @@ func _auto_relic(delta: float) -> void:
 			do_basic_attack(dirn)
 
 # =====================================================================
-#  v0.3.0 — 대장간(제작 도안 · 장비 제작)
+#  v0.6.0 — 보상 감소 · 이면 사냥터 · 가호 · 환전소 · 일일/주간 숙제 · 전투 BGM
 # =====================================================================
+
+func update_bgm(force: bool = false) -> void:
+	var kind := "field"
+	if in_dungeon() or zone_id == "mirror" or boss_alive:
+		kind = "battle"
+	Sfx.set_bgm(kind)
+
+func current_reward_zone_rec() -> float:
+	if zone_id == "mirror":
+		return GameData.mirror_rec_power(mirror_stage)
+	var zd: Dictionary = GameData.ZONES.get(zone_id, {})
+	return float(zd.get("rec_power", 0.0))
+
+func current_reward_factor() -> float:
+	if in_dungeon() or zone_id == "village":
+		return 1.0
+	return GameData.reward_factor(player.power(), current_reward_zone_rec())
+
+func current_reward_state() -> String:
+	if in_dungeon() or zone_id == "village":
+		return "normal"
+	return GameData.reward_state(player.power(), current_reward_zone_rec())
+
+## 이면 사냥터 입장 (1~20단계 · 전투력 상한 없음)
+func enter_mirror(stage: int) -> bool:
+	if in_dungeon():
+		if hud != null:
+			hud.toast("비경·문파전에서는 이면 사냥터에 입장할 수 없습니다 — 먼저 나가주세요")
+		return false
+	if player.dead:
+		return false
+	mirror_stage = clampi(stage, 1, GameData.MIRROR_MAX_STAGE)
+	player.mirror_stage = mirror_stage
+	if mirror_stage > player.mirror_best:
+		player.mirror_best = mirror_stage
+	zone_id = "mirror"
+	player.pos = GameData.ZONES["mirror"]["spawn_point"]
+	player.move_input = Vector2.ZERO
+	player.auto_move = Vector2.ZERO
+	player.vel = Vector2.ZERO
+	auto_target = null
+	auto_roam_t = 0.0
+	guide_chest = Vector2.INF
+	load_zone("mirror")
+	Sfx.play("portal", -1.5)
+	fx.ring(player.pos, 1.4, Color(0.78, 0.55, 1.0), 0.6, 0.2, 2.4)
+	if hud != null:
+		var rec: float = GameData.mirror_rec_power(mirror_stage)
+		var w: String = GameData.reward_pct_text(player.power(), rec)
+		hud.toast("◆ 이면 사냥터 %d단계 ◆ 권장 전투력 %s · 엽전 ×%.2f%s" % [mirror_stage, Ui.fmt(int(rec)), GameData.mirror_gold_mult(mirror_stage), ("  " + w) if w != "" else ""], Color(0.82, 0.62, 1.0))
+	save_game()
+	return true
+
+func exit_mirror() -> void:
+	if zone_id == "mirror":
+		travel_to_zone("village")
+
+func arena_record_text(did: String) -> String:
+	if did == "arena_trial":
+		var rank: int = clampi(arena_record("arena_trial"), 0, 3)
+		return "%s등급" % str(GameData.ARENA_TRIAL_RANK_GRADE[rank])
+	var dd: Dictionary = GameData.DUNGEONS.get(did, {})
+	return "%d %s" % [arena_record(did), str(dd.get("record_unit", ""))]
+
+## 가호(수호령) — 수집(해금) · 장착 · 강화 · 각성
+func guardian_state(id: String) -> Dictionary:
+	if not GameData.GUARDIANS.has(id):
+		return {}
+	if not player.guardians.has(id):
+		return {"owned": 0, "lv": 0, "awaken": 0}
+	return player.guardians[id]
+
+func guardian_owned(id: String) -> bool:
+	return player.guardians.has(id) and int((player.guardians[id] as Dictionary).get("owned", 0)) == 1
+
+func guardian_unlock(id: String) -> bool:
+	if not GameData.GUARDIANS.has(id) or guardian_owned(id):
+		return false
+	var cost: int = int(GameData.GUARDIAN_UNLOCK_GI.get(id, 99))
+	if player.gi_stones < cost:
+		if hud != null:
+			hud.toast("기운석이 부족합니다 — 가호 [%s] 수집에 기운석 %d 필요" % [str(GameData.GUARDIANS[id]["name"]), cost], Color(0.95, 0.6, 0.5))
+		Sfx.play("click", -8.0)
+		return false
+	player.gi_stones -= cost
+	player.guardians[id] = {"owned": 1, "lv": 1, "awaken": 0}
+	if player.guardian_eq == "":
+		player.guardian_eq = id
+	player.recalc()
+	if hud != null:
+		hud.toast("가호 수집 완료 — [%s] %s (기운석 -%d)" % [str(GameData.GUARDIANS[id]["name"]), "장착됨" if player.guardian_eq == id else "메뉴 [가호]에서 장착", cost], GameData.GUARDIANS[id]["color"])
+		hud.bag_pulse = 1.0
+	Sfx.play("guardian_call", -2.0, 1.0)
+	save_game()
+	return true
+
+func guardian_equip(id: String) -> bool:
+	if id == "":
+		player.guardian_eq = ""
+		player.recalc()
+		save_game()
+		if hud != null:
+			hud.toast("가호 장착 해제", Ui.TEXT_DIM)
+		return true
+	if not guardian_owned(id):
+		return false
+	if player.guardian_eq == id:
+		return false
+	player.guardian_eq = id
+	player.recalc()
+	Sfx.play("guardian_call", -4.0, 1.15)
+	if hud != null:
+		hud.toast("가호 장착: [%s]" % str(GameData.GUARDIANS[id]["name"]), GameData.GUARDIANS[id]["color"])
+	save_game()
+	return true
+
+func guardian_enhance(id: String) -> bool:
+	if not guardian_owned(id):
+		return false
+	var st: Dictionary = player.guardians[id]
+	var lv: int = int(st["lv"])
+	if lv >= GameData.GUARDIAN_MAX_LV:
+		if hud != null:
+			hud.toast("이미 최고 레벨(Lv.%d)입니다 — 각성으로 한계를 돌파하세요" % GameData.GUARDIAN_MAX_LV, Ui.GOLD)
+		return false
+	var cg: int = GameData.guardian_lv_cost_gold(lv)
+	var cgi: int = GameData.guardian_lv_cost_gi(lv)
+	if player.gold < cg or player.gi_stones < cgi:
+		if hud != null:
+			hud.toast("가호 강화 재료 부족 — 엽전 %s · 기운석 %d 필요" % [Ui.fmt(cg), cgi], Color(0.95, 0.6, 0.5))
+		Sfx.play("click", -8.0)
+		return false
+	player.gold -= cg
+	player.gi_stones -= cgi
+	st["lv"] = lv + 1
+	player.recalc()
+	Sfx.play("guardian_call", -3.0, 1.05 + 0.02 * float(lv))
+	if hud != null:
+		hud.toast("가호 강화 성공! [%s] Lv.%d (엽전 -%s · 기운석 -%d)" % [str(GameData.GUARDIANS[id]["name"]), lv + 1, Ui.fmt(cg), cgi], GameData.GUARDIANS[id]["color"])
+	save_game()
+	return true
+
+func guardian_awaken(id: String) -> bool:
+	if not guardian_owned(id):
+		return false
+	var st: Dictionary = player.guardians[id]
+	var lv: int = int(st["lv"])
+	var aw: int = int(st["awaken"])
+	if aw >= GameData.GUARDIAN_AWAKEN_MAX:
+		if hud != null:
+			hud.toast("이미 최대 각성(★%d) 상태입니다" % GameData.GUARDIAN_AWAKEN_MAX, Ui.GOLD)
+		return false
+	var need_lv: int = int(GameData.GUARDIAN_AWAKEN_LV[clampi(aw, 0, GameData.GUARDIAN_AWAKEN_LV.size() - 1)])
+	var cost: int = int(GameData.GUARDIAN_AWAKEN_COST_GOKOK[clampi(aw, 0, GameData.GUARDIAN_AWAKEN_COST_GOKOK.size() - 1)])
+	if lv < need_lv:
+		if hud != null:
+			hud.toast("각성 %d단계는 Lv.%d 이상 필요 (현재 Lv.%d)" % [aw + 1, need_lv, lv], Color(0.95, 0.6, 0.5))
+		Sfx.play("click", -8.0)
+		return false
+	if player.gokok < cost:
+		if hud != null:
+			hud.toast("곡옥이 부족합니다 — 각성에 곡옥 %d 필요 (이면 사냥터·토벌령·주간 숙제)" % cost, Color(0.95, 0.6, 0.5))
+		Sfx.play("click", -8.0)
+		return false
+	player.gokok -= cost
+	st["awaken"] = aw + 1
+	player.recalc()
+	Sfx.play("guardian_call", -1.0, 1.2)
+	if hud != null:
+		hud.toast("가호 각성 성공! [%s] ★%d (곡옥 -%d)" % [str(GameData.GUARDIANS[id]["name"]), aw + 1, cost], Color(1.0, 0.84, 0.4))
+		hud.flash_screen(Color(1.0, 0.84, 0.4, 0.22), 0.25)
+		hud.bag_pulse = 1.0
+	save_game()
+	return true
+
+## 환전소 — 금전 1 = 엽전 300 (단방향)
+const EXCHANGE_GOLD_PER_COIN := 300
+func exchange_coin_to_gold(coins: int) -> int:
+	coins = maxi(0, coins)
+	if coins <= 0 or player.gold_coin < coins:
+		if hud != null:
+			hud.toast("금전이 부족합니다 (보유 금전 %d)" % player.gold_coin, Color(0.95, 0.6, 0.5))
+		Sfx.play("click", -8.0)
+		return 0
+	player.gold_coin -= coins
+	var gained: int = coins * EXCHANGE_GOLD_PER_COIN
+	player.gold += gained
+	Sfx.play("coin", -2.0, 0.9)
+	if hud != null:
+		hud.toast("환전 완료 — 금전 -%d → 엽전 +%s (1:%d)" % [coins, Ui.fmt(gained), EXCHANGE_GOLD_PER_COIN], Ui.GOLD)
+	save_game()
+	return gained
+
+## 일일/주간 숙제 갱신 · 카운트 · 수령
+func _quests_refresh(_force: bool = false) -> void:
+	var now_u: float = Time.get_unix_time_from_system()
+	var dk: int = GameData.quest_day_key(now_u)
+	var wk: int = GameData.quest_week_key(now_u)
+	if player.daily_key != dk:
+		player.daily_key = dk
+		for q in GameData.DAILY_QUESTS:
+			player.daily_prog[str(q["id"])] = 0
+			player.daily_claimed[str(q["id"])] = 0
+	if player.weekly_key != wk:
+		player.weekly_key = wk
+		for q in GameData.WEEKLY_QUESTS:
+			player.weekly_prog[str(q["id"])] = 0
+			player.weekly_claimed[str(q["id"])] = 0
+
+func _quests_bump(id: String, n: int = 1) -> void:
+	if n <= 0:
+		return
+	_quests_refresh()
+	var qd: Dictionary = GameData.quest_def(GameData.DAILY_QUESTS, id)
+	if not qd.is_empty():
+		if int(player.daily_claimed.get(id, 0)) != 1:
+			player.daily_prog[id] = mini(int(qd["need"]), int(player.daily_prog.get(id, 0)) + n)
+		return
+	var qw: Dictionary = GameData.quest_def(GameData.WEEKLY_QUESTS, id)
+	if not qw.is_empty():
+		if int(player.weekly_claimed.get(id, 0)) != 1:
+			player.weekly_prog[id] = mini(int(qw["need"]), int(player.weekly_prog.get(id, 0)) + n)
+
+func _quests_bump_kill(m: Monster) -> void:
+	if in_dungeon() and is_arena():
+		return
+	_quests_bump("d_kill", 1)
+	_quests_bump("w_kill", 1)
+	if m.is_boss:
+		_quests_bump("w_boss", 1)
+
+func _grant_quest_reward(qd: Dictionary) -> String:
+	var parts: Array = []
+	if int(qd.get("gold", 0)) > 0:
+		player.gold += int(qd["gold"])
+		parts.append("엽전 +%s" % Ui.fmt(int(qd["gold"])))
+	if int(qd.get("gi", 0)) > 0:
+		player.gi_stones += int(qd["gi"])
+		parts.append("기운석 +%d" % int(qd["gi"]))
+	if int(qd.get("coin", 0)) > 0:
+		player.gold_coin += int(qd["coin"])
+		parts.append("금전 +%d" % int(qd["coin"]))
+	if int(qd.get("token", 0)) > 0:
+		player.sect_tokens += int(qd["token"])
+		parts.append("무용의 증표 +%d" % int(qd["token"]))
+	if int(qd.get("stones", 0)) > 0:
+		player.stones += int(qd["stones"])
+		parts.append("강화석 +%d" % int(qd["stones"]))
+	if int(qd.get("gokok", 0)) > 0:
+		player.gokok += int(qd["gokok"])
+		parts.append("곡옥 +%d" % int(qd["gokok"]))
+	return " · ".join(parts)
+
+func claim_daily(id: String) -> bool:
+	_quests_refresh()
+	var qd: Dictionary = GameData.quest_def(GameData.DAILY_QUESTS, id)
+	if qd.is_empty() or int(player.daily_claimed.get(id, 0)) == 1:
+		return false
+	if int(player.daily_prog.get(id, 0)) < int(qd["need"]):
+		return false
+	player.daily_claimed[id] = 1
+	var txt: String = _grant_quest_reward(qd)
+	Sfx.play("levelup", -4.0, 1.2)
+	if hud != null:
+		hud.toast("일일 숙제 보상 [%s] 수령 — %s" % [str(qd["name"]), txt], Ui.GOLD)
+	save_game()
+	return true
+
+func claim_weekly(id: String) -> bool:
+	_quests_refresh()
+	var qw: Dictionary = GameData.quest_def(GameData.WEEKLY_QUESTS, id)
+	if qw.is_empty() or int(player.weekly_claimed.get(id, 0)) == 1:
+		return false
+	if int(player.weekly_prog.get(id, 0)) < int(qw["need"]):
+		return false
+	player.weekly_claimed[id] = 1
+	var txt: String = _grant_quest_reward(qw)
+	Sfx.play("levelup", -2.0, 1.15)
+	if hud != null:
+		hud.toast("주간 숙제 보상 [%s] 수령 — %s" % [str(qw["name"]), txt], Ui.GOLD)
+		hud.bag_pulse = 1.0
+	save_game()
+	return true
+
+func test_give_guardians() -> int:
+	var n := 0
+	for gid in GameData.GUARDIAN_ORDER:
+		if not guardian_owned(gid):
+			player.guardians[gid] = {"owned": 1, "lv": 1, "awaken": 0}
+			n += 1
+	if player.guardian_eq == "":
+		player.guardian_eq = "dokkaebi"
+	player.recalc()
+	if hud != null:
+		hud.toast("TEST: 가호 5종 전체 수집 완료", Ui.GOLD)
+	Sfx.play("guardian_call", -3.0)
+	return n
+
+func test_give_gokok(amount: int = 5) -> int:
+	player.gokok += amount
+	if hud != null:
+		hud.toast("TEST: 곡옥 +%d" % amount, Ui.GOLD)
+	return amount
 
 func give_blueprint(bp_id: String, n: int = 1, silent: bool = false) -> bool:
 	var d: Dictionary = GameData.blueprint_def(bp_id)
@@ -4386,7 +5394,7 @@ func can_craft(bp_id: String) -> bool:
 	var c: Dictionary = d["cost"]
 	return player.gold >= int(c["gold"]) and player.stones >= int(c["stones"]) and player.break_stones >= int(c["break"]) and player.gold_coin >= int(c["coin"])
 
-func craft_gear(bp_id: String) -> bool:
+func craft_gear(bp_id: String, set_kind: String = "hunt") -> bool:
 	var d: Dictionary = GameData.blueprint_def(bp_id)
 	if d.is_empty():
 		return false
@@ -4411,6 +5419,9 @@ func craft_gear(bp_id: String) -> bool:
 		player.blueprints.erase(bp_id)
 	var ilvl: int = GameData.blueprint_ilvl(int(d["rarity"]), player.level)
 	var item: Dictionary = GameData.make_gear(str(d["slot"]), int(d["rarity"]), ilvl, str(d.get("weapon_type", "")), -1.0, true)
+	# v0.6.0 — 영웅/전설 제작 장비 세트 특화 (사냥 특화 / 전장 특화)
+	if int(d["rarity"]) >= 3 and GameData.GEAR_SETS.has(set_kind):
+		item["set"] = set_kind
 	give_gear(item)
 	if hud != null:
 		hud.banner("제작 완료!", "%s — %s" % [str(d["bp_name"]), GameData.gear_display_name(item)], GameData.RARITY_COLORS[int(d["rarity"])])
@@ -4822,6 +5833,8 @@ func enhance_gear(it: Dictionary) -> bool:
 		Sfx.play("levelup", -8.0, 1.2)
 		if hud != null:
 			hud.bag_pulse = 1.0
+	_quests_bump("d_enhance", 1)
+	_quests_bump("w_enhance", 1)
 	if _is_gear_in_inventory(it):
 		_check_gear_auto_equip_hint(it)
 	save_game()
@@ -5041,6 +6054,7 @@ func open_yeongdan_tier(tier: String, count: int = 1) -> Array:
 		Sfx.play("click", -8.0)
 		return []
 	player.yeongdan[tier] = have - count
+	_quests_bump("d_yeongdan", count)
 	var acc := {"gold": 0, "stones": 0, "break": 0, "shards": 0, "items": [], "talismans": []}
 	for i in count:
 		_roll_yeongdan(tier, acc)
@@ -5557,6 +6571,8 @@ func run_test_action(action: String) -> void:
 		"gistones": test_give_gistones()
 		"tokens": test_give_tokens()
 		"skillmax": test_skill_max()
+		"guardians": test_give_guardians()
+		"gokok": test_give_gokok()
 		_:
 			pass
 
@@ -5797,6 +6813,7 @@ func test_offline_2h() -> void:
 func save_game() -> void:
 	if player == null or player.dead or player.hp <= 0.0 or not pending_offline.is_empty():
 		return
+	player.mirror_stage = mirror_stage
 	var d: Dictionary = player.to_save()
 	d["zone"] = zone_id
 	var spos: Vector2 = field_pos if in_dungeon() else player.pos
@@ -5824,6 +6841,6 @@ static func read_save() -> Dictionary:
 	var txt := f.get_as_text()
 	f.close()
 	var parsed = JSON.parse_string(txt)
-	if parsed is Dictionary and int(parsed.get("ver", 0)) in [1, 2, 3, 4, 5] and parsed.has("deck"):
+	if parsed is Dictionary and int(parsed.get("ver", 0)) in [1, 2, 3, 4, 5, 6] and parsed.has("deck"):
 		return parsed
 	return {}

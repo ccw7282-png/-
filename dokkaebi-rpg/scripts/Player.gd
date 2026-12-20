@@ -44,6 +44,25 @@ var inner_path: Array = [{}, {}, {}, {}]
 var arena_clears := {"arena_defense": 0, "arena_relic": 0}
 var arena_best := {"arena_defense": 0, "arena_relic": 0}
 var carry_slow := 1.0
+# v0.6.0 — 곡옥 · 가호 · 숙제 · 이면 · 장비 세트
+var gokok := 0
+var mirror_best := 0
+var mirror_stage := 1
+var guardians := {}
+var guardian_eq := ""
+var daily_prog := {}
+var daily_claimed := {}
+var daily_key := 0
+var weekly_prog := {}
+var weekly_claimed := {}
+var weekly_key := 0
+var pve_dmg_bonus := 0.0
+var boss_dmg_bonus := 0.0
+var pvp_dmg_bonus := 0.0
+var pvp_dmg_reduce := 0.0
+var guardian_pve_bonus := 0.0
+var guardian_arena_gauge := 0.0
+var gear_set_counts := {}
 
 var unlocked: Array = []
 var deck: Array = []
@@ -410,6 +429,40 @@ func apply_save(save: Dictionary) -> void:
 	var sk: Dictionary = save.get("codex_kills", {})
 	for k in GameData.CODEX_ORDER:
 		codex_kills[k] = int(sk.get(k, 0))
+	# v0.6.0 — 곡옥 · 가호 · 숙제 · 이면
+	gokok = maxi(0, int(save.get("gokok", 0)))
+	mirror_best = clampi(int(save.get("mirror_best", 0)), 0, GameData.MIRROR_MAX_STAGE)
+	mirror_stage = clampi(int(save.get("mirror_stage", 1)), 1, GameData.MIRROR_MAX_STAGE)
+	guardians = {}
+	var gs = save.get("guardians", {})
+	if gs is Dictionary and not (gs as Dictionary).is_empty():
+		for gid in GameData.GUARDIAN_ORDER:
+			if (gs as Dictionary).has(gid) and gs[gid] is Dictionary and int((gs[gid] as Dictionary).get("owned", 0)) == 1:
+				var gd: Dictionary = gs[gid]
+				guardians[str(gid)] = {"owned": 1, "lv": clampi(int(gd.get("lv", 1)), 1, GameData.GUARDIAN_MAX_LV), "awaken": clampi(int(gd.get("awaken", 0)), 0, GameData.GUARDIAN_AWAKEN_MAX)}
+	else:
+		guardians = GameData.guardian_default_state()
+	guardian_eq = str(save.get("guardian_eq", "dokkaebi"))
+	if guardian_eq != "" and not guardians.has(guardian_eq):
+		guardian_eq = ""
+	daily_prog = {}
+	daily_claimed = {}
+	var dp_in = save.get("daily_prog", {})
+	var dc_in = save.get("daily_claimed", {})
+	for q in GameData.DAILY_QUESTS:
+		var qid: String = str(q["id"])
+		daily_prog[qid] = maxi(0, int((dp_in as Dictionary).get(qid, 0)) if dp_in is Dictionary else 0)
+		daily_claimed[qid] = 1 if (dc_in is Dictionary and int((dc_in as Dictionary).get(qid, 0)) == 1) else 0
+	weekly_prog = {}
+	weekly_claimed = {}
+	var wp_in = save.get("weekly_prog", {})
+	var wc_in = save.get("weekly_claimed", {})
+	for q in GameData.WEEKLY_QUESTS:
+		var qid2: String = str(q["id"])
+		weekly_prog[qid2] = maxi(0, int((wp_in as Dictionary).get(qid2, 0)) if wp_in is Dictionary else 0)
+		weekly_claimed[qid2] = 1 if (wc_in is Dictionary and int((wc_in as Dictionary).get(qid2, 0)) == 1) else 0
+	daily_key = int(save.get("daily_key", 0))
+	weekly_key = int(save.get("weekly_key", 0))
 	recalc()
 	var sh: float = float(save.get("hp", -1.0))
 	var sm: float = float(save.get("mp", -1.0))
@@ -439,6 +492,10 @@ func to_save() -> Dictionary:
 		"sect_tokens": sect_tokens, "gi_stones": gi_stones, "skill_bt": skill_bt.duplicate(true), "skill_awaken_lv": skill_awaken_lv,
 		"gi_nodes": gi_nodes.duplicate(), "inner_path": inner_path.duplicate(true),
 		"arena_clears": arena_clears.duplicate(), "arena_best": arena_best.duplicate(),
+		"gokok": gokok, "mirror_best": mirror_best, "mirror_stage": mirror_stage,
+		"guardians": guardians.duplicate(true), "guardian_eq": guardian_eq,
+		"daily_prog": daily_prog.duplicate(), "daily_claimed": daily_claimed.duplicate(), "daily_key": daily_key,
+		"weekly_prog": weekly_prog.duplicate(), "weekly_claimed": weekly_claimed.duplicate(), "weekly_key": weekly_key,
 		"hp": hp, "mp": mp,
 	}
 
@@ -650,12 +707,76 @@ func recalc() -> void:
 			"ult_pct": ult_mult += v / 100.0
 			"crit_dmg": inner_crit_dmg += v / 100.0
 	crit_mult += gi_crit_dmg + inner_crit_dmg
+	# ---- v0.6.0: 장비 세트 효과 (사냥 특화 / 전장 특화 2·4·6세트) ----
+	pve_dmg_bonus = 0.0
+	boss_dmg_bonus = 0.0
+	pvp_dmg_bonus = 0.0
+	pvp_dmg_reduce = 0.0
+	gear_set_counts = {}
+	for sl2 in GameData.GEAR_SLOTS:
+		var git = equipped.get(sl2, null)
+		if git != null and git is Dictionary and not git.is_empty():
+			var gset: String = str(git.get("set", ""))
+			if GameData.GEAR_SETS.has(gset) and int(git.get("rarity", 0)) >= 3:
+				gear_set_counts[gset] = int(gear_set_counts.get(gset, 0)) + 1
+	for gsk in GameData.GEAR_SET_ORDER:
+		var scnt: int = int(gear_set_counts.get(gsk, 0))
+		for tier in GameData.GEAR_SETS[gsk]["tiers"]:
+			if scnt >= int(tier["count"]):
+				pve_dmg_bonus += float(tier.get("pve", 0.0))
+				boss_dmg_bonus += float(tier.get("boss", 0.0))
+				pvp_dmg_bonus += float(tier.get("pvp", 0.0))
+				pvp_dmg_reduce += float(tier.get("reduce", 0.0))
+	# ---- v0.6.0: 가호(수호령) 영구 스탯 + 패시브 ----
+	guardian_pve_bonus = 0.0
+	guardian_arena_gauge = 0.0
+	var g_crit := 0.0
+	if guardian_eq != "" and guardians.has(guardian_eq):
+		var gdef: Dictionary = GameData.GUARDIANS.get(guardian_eq, {})
+		if not gdef.is_empty():
+			var gst: Dictionary = guardians[guardian_eq]
+			var glv: int = int(gst.get("lv", 1))
+			var gaw: int = int(gst.get("awaken", 0))
+			var plv: Dictionary = gdef["per_lv"]
+			var paw: Dictionary = gdef["awaken"]
+			for k in plv.keys():
+				var v: float = float(plv[k]) * float(glv) + float(paw.get(k, 0.0)) * float(gaw)
+				match str(k):
+					"atk_pct": atk_mult += v
+					"hp_pct": hp_mult += v
+					"def_pct": def_mult += v
+					"move_pct": move_mult += v
+					"dodge_cd_pct": dodge_cd_mult += v
+					"crit": g_crit += v
+					"crit_mult": crit_mult += v
+					"ult_mult": ult_mult += v
+					"ult_gain": ult_gain_mult += v
+					"acc": inner_acc += v
+			for k2 in paw.keys():
+				if not plv.has(k2):
+					var v2: float = float(paw[k2]) * float(gaw)
+					match str(k2):
+						"atk_pct": atk_mult += v2
+						"hp_pct": hp_mult += v2
+						"def_pct": def_mult += v2
+						"move_pct": move_mult += v2
+						"crit": g_crit += v2
+						"crit_mult": crit_mult += v2
+						"ult_mult": ult_mult += v2
+			var pscale: float = 1.0 + 0.25 * float(gaw)
+			match str(gdef.get("passive", "")):
+				"pve":
+					guardian_pve_bonus += float(gdef["passive_per"]) * float(glv) * pscale
+				"regen":
+					regen_pct += float(gdef["passive_per"]) * float(glv) * pscale
+				"arena_gauge":
+					guardian_arena_gauge = float(gdef["passive_per"]) * float(gaw)
 	max_hp = (float(b["max_hp"]) + e_hp + t_hp) * hp_mult
 	max_mp = float(b["max_mp"])
 	atk = (float(b["atk"]) + e_atk + t_atk) * atk_mult
 	defense = (float(b["def"]) + e_def + t_def) * def_mult
 	spd = float(b["spd"]) * move_mult
-	crit = float(b["crit"]) + e_crit + t_crit + codex_crit + zc_crit + tower_crit + gi_crit + inner_crit
+	crit = float(b["crit"]) + e_crit + t_crit + codex_crit + zc_crit + tower_crit + gi_crit + inner_crit + g_crit
 	accuracy = e_acc + gi_acc + inner_acc
 	range_bonus = e_rng
 	evasion = e_eva
@@ -727,7 +848,10 @@ func take_damage(dmg: float) -> float:
 			world.fx.popup(pos, "회피!", Color(0.65, 0.9, 1.0), 24)
 		Sfx.play("dash", -6.0, 1.3)
 		return 0.0
-	var reduced: float = maxf(1.0, dmg - (defense + buff_def) * 0.6)
+	var raw_dmg: float = dmg
+	if world != null and world.is_arena():
+		raw_dmg *= maxf(0.3, 1.0 - pvp_dmg_reduce)
+	var reduced: float = maxf(1.0, raw_dmg - (defense + buff_def) * 0.6)
 	if shield_hp > 0.0:
 		var absorbed: float = minf(shield_hp, reduced)
 		shield_hp -= absorbed
@@ -902,6 +1026,8 @@ func update(delta: float) -> void:
 	var want_move: bool = inp.length() > 0.08
 	# 부드러운 가속·감속(관성) — 여명 신기 운반 중이면 이속 감소(carry_slow)
 	var eff_spd: float = spd * carry_slow
+	if world != null and world.has_method("player_speed_mult"):
+		eff_spd *= world.player_speed_mult()
 	if want_move:
 		var target_vel: Vector2 = inp.limit_length(1.0) * eff_spd
 		vel = vel.lerp(target_vel, clampf(10.0 * delta, 0.0, 1.0))

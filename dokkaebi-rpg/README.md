@@ -1,11 +1,45 @@
 # 👹 도깨비전 : 여명록 (Dokkaebi Chronicle: Dawn Record)
 
-**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.5.0 (8구역 대확장 · NPC 8명 · 스팟 몰이사냥 · Lv.1~99 · +100 초월 강화)**
+**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.6.0 (문파전 3종 대보강 · 가호 5종 · 이면 사냥터 · 세트 장비 · 숙제 · 전투 BGM)**
 
 Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.5D(K-판타지) 액션 RPG입니다.
 3D 한옥 마을·대나무숲·안개 고개·혈월 제단 위에 **2D 빌보드 스프라이트**(`Sprite3D`)로 캐릭터·요괴·보스·상자를 올린
 **2.5D 하이브리드 비주얼**과, 무직업 4계열 도술 덱·각성비기(궁극기)·안개보 회피·후판정 보스전을 구현했습니다.
 세계관·명칭·스토리·아트·사운드는 **100% 오리지널 제작물**이며 특정 상용 게임의 고유 명사·이미지를 사용하지 않습니다.
+
+### 👹 v0.6.0 — 문파전 3종 대보강 · 가호(수호령) 5종 · 이면 사냥터 · 전투 BGM
+
+| 타이틀 (v0.6.0) | 월드맵 — 구역별 `[고위험·보상감소]` 경고 · 이면 사냥터 버튼 | 이면 사냥터 모달 (1~20단계 · 추천 단계 · 보상 배율) |
+|---|---|---|
+| ![title060](docs/screenshots_v0.6.0/01_title_v060.png) | ![wm060](docs/screenshots_v0.6.0/03_worldmap_modal_v060.png) | ![mirror060](docs/screenshots_v0.6.0/04_mirror_modal_v060.png) |
+
+| 이면 사냥터 1단계 필드 | 이면 사냥터 AUTO 전투 | HUD 보상 감소 경고 (`[고위험 · 보상감소 20%]`) |
+|---|---|---|
+| ![mirrorfield](docs/screenshots_v0.6.0/05_mirror_field_v060.png) | ![mirrorauto](docs/screenshots_v0.6.0/06_mirror_auto_battle_v060.png) | ![warn](docs/screenshots_v0.6.0/23_pass_highrisk_warning_v060.png) |
+
+| 문파 전장 모달 — 실시간 3종 | 결계지 수호전 — 1~10단계 선택 | 결계지 수호전 1단계 — 동료 3명 · 성소 2곳 · 보호막 |
+|---|---|---|
+| ![arena3](docs/screenshots_v0.6.0/07_arena_modal_3_v060.png) | ![stages](docs/screenshots_v0.6.0/08_defense_stage_modal_v060.png) | ![defstart](docs/screenshots_v0.6.0/09_defense_battle_start_v060.png) |
+
+| 결계지 수호전 — 웨이브 1 | 수호 버프 성소 발동 | 유물 쟁탈전 — 180초·7점·확장 전장 |
+|---|---|---|
+| ![defwave](docs/screenshots_v0.6.0/10_defense_battle_wave_v060.png) | ![sanctum](docs/screenshots_v0.6.0/11_defense_sanctum_buff_v060.png) | ![relic](docs/screenshots_v0.6.0/12_relic_start_v060.png) |
+
+| 유물 쟁탈전 난전 | 요신 토벌령 — 거대 요신 · 동료 3명 | 요신 토벌령 전투 (보스 HP·예상 등급) |
+|---|---|---|
+| ![relic2](docs/screenshots_v0.6.0/13_relic_battle_v060.png) | ![trial](docs/screenshots_v0.6.0/14_trial_start_v060.png) | ![trial2](docs/screenshots_v0.6.0/15_trial_battle_v060.png) |
+
+| 메뉴 [가호] 탭 — 5종 수집·장착·강화·각성 | 가호 강화 후 (TEST 가호 5종 수집) | 메뉴 [숙제] 탭 — 일일 5 · 주간 5 |
+|---|---|---|
+| ![guardian](docs/screenshots_v0.6.0/16_guardian_tab_v060.png) | ![guardian2](docs/screenshots_v0.6.0/22_guardian_enhanced_v060.png) | ![quest](docs/screenshots_v0.6.0/17_quest_tab_v060.png) |
+
+| 상점 — 환전소 (금전 1 = 엽전 300) | 대장간 — 세트 특화 선택 (요귀/전장) | 비경 탭 — 이면 사냥터 1~20단계 |
+|---|---|---|
+| ![exchange](docs/screenshots_v0.6.0/18_shop_exchange_v060.png) | ![forge](docs/screenshots_v0.6.0/19_forge_set_v060.png) | ![dgm](docs/screenshots_v0.6.0/20_dungeon_mirror_tab_v060.png) |
+
+| TEST 패널 (4열 27버튼 — 가호/곡옥 추가) | 월드맵 — 보상 감소 경고 뱃지 |
+|---|---|
+| ![test](docs/screenshots_v0.6.0/21_test_modal_v060.png) | ![wmwarn](docs/screenshots_v0.6.0/24_worldmap_warnings_v060.png) |
 
 ### 🌏 v0.5.0 — 한옥 마을·사냥터 대확장, NPC 8명, 스팟 몰이사냥, Lv.1~99 8구역
 
