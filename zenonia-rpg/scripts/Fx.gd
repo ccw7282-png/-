@@ -1,0 +1,290 @@
+class_name Fx
+extends Node2D
+## 이펙트/텔레그래프/투사체/드랍/포탈/NPC 렌더 (월드 좌표계, 최상단)
+
+var world = null
+var font: Font
+var font_b: Font
+var texts: Array = []       # {pos, text, color, t, life, scale, vy}
+var slashes: Array = []     # {pos, dir, color, radius, arc, t, life, kind}
+var beams: Array = []       # {p0, p1, color, width, t, life}
+var bolts: Array = []       # {pts, color, t, life}
+var particles: Array = []   # {pos, vel, color, size, t, life}
+var rings: Array = []       # {pos, color, r, r2, t, life, width}
+var time := 0.0
+
+func setup(p_world) -> void:
+	world = p_world
+	z_index = 2000
+	z_as_relative = false
+	font = load("res://assets/fonts/NotoSansKR.ttf")
+	font_b = font
+
+func spawn_text(pos: Vector2, text: String, color: Color = Color(1, 1, 1), scale: float = 1.0) -> void:
+	texts.append({"pos": pos, "text": text, "color": color, "t": 0.0, "life": 0.85, "scale": scale, "vx": randf_range(-18, 18)})
+	if texts.size() > 60: texts.pop_front()
+
+func spawn_slash(pos: Vector2, dir: Vector2, color: Color, radius: float, arc_deg: float = 130.0, kind: String = "slash") -> void:
+	slashes.append({"pos": pos, "dir": dir.angle(), "color": color, "radius": radius, "arc": deg_to_rad(arc_deg), "t": 0.0, "life": 0.24, "kind": kind})
+
+func spawn_beam(p0: Vector2, p1: Vector2, color: Color, width: float, life: float = 0.28) -> void:
+	beams.append({"p0": p0, "p1": p1, "color": color, "width": width, "t": 0.0, "life": life})
+
+func spawn_bolt(pts: Array, color: Color, life: float = 0.3) -> void:
+	bolts.append({"pts": pts, "color": color, "t": 0.0, "life": life})
+
+func spawn_particles(pos: Vector2, color: Color, n: int = 8, spd: float = 240.0, size: float = 5.0) -> void:
+	for _i in n:
+		var a := randf() * TAU
+		var v := Vector2.from_angle(a) * randf_range(spd * 0.4, spd)
+		particles.append({"pos": pos, "vel": v, "color": color, "size": randf_range(size * 0.5, size), "t": 0.0, "life": randf_range(0.25, 0.55)})
+	if particles.size() > 220: particles = particles.slice(particles.size() - 220)
+
+func spawn_ring(pos: Vector2, color: Color, r: float, r2: float, life: float = 0.4, width: float = 6.0) -> void:
+	rings.append({"pos": pos, "color": color, "r": r, "r2": r2, "t": 0.0, "life": life, "width": width})
+
+func _process(delta: float) -> void:
+	time += delta
+	for t in texts:
+		t["t"] += delta; t["pos"].y -= 46.0 * delta; t["pos"].x += float(t["vx"]) * delta
+	texts = texts.filter(func(t): return t["t"] < t["life"])
+	for s in slashes: s["t"] += delta
+	slashes = slashes.filter(func(s): return s["t"] < s["life"])
+	for b in beams: b["t"] += delta
+	beams = beams.filter(func(b): return b["t"] < b["life"])
+	for b in bolts: b["t"] += delta
+	bolts = bolts.filter(func(b): return b["t"] < b["life"])
+	for r in rings: r["t"] += delta
+	rings = rings.filter(func(r): return r["t"] < r["life"])
+	for p in particles:
+		p["t"] += delta; p["pos"] += p["vel"] * delta; p["vel"] *= (1.0 - 2.6 * delta)
+	particles = particles.filter(func(p): return p["t"] < p["life"])
+	queue_redraw()
+
+func _draw() -> void:
+	if world == null: return
+	_draw_gates()
+	_draw_npcs()
+	_draw_hazards()
+	_draw_telegraphs()
+	_draw_loots()
+	_draw_projectiles()
+	_draw_player_skill_fx()
+	_draw_effects()
+	_draw_texts()
+
+func _draw_gates() -> void:
+	for g in world.active_gates():
+		var pos: Vector2 = g["pos"]
+		var col: Color = g.get("color", Color(0.45, 0.8, 1.0))
+		if not bool(g.get("open", true)): col = Color(0.6, 0.3, 0.3)
+		var pulse := 0.5 + 0.5 * sin(time * 3.4 + pos.x * 0.01)
+		draw_set_transform(pos + Vector2(0, 18), 0.0, Vector2(1.0, 0.42))
+		draw_circle(Vector2.ZERO, 46.0 + pulse * 5.0, Color(col.r, col.g, col.b, 0.28))
+		draw_arc(Vector2.ZERO, 48.0, 0, TAU, 24, Color(col.r, col.g, col.b, 0.85), 4.0)
+		draw_arc(Vector2.ZERO, 34.0, time * 1.6, time * 1.6 + PI * 1.2, 16, Color(1, 1, 1, 0.5), 3.0)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var label: String = g["label"]
+		var tw: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+		draw_string_outline(font, pos + Vector2(-tw * 0.5, -40), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 5, Color(0.05, 0.04, 0.1, 0.9))
+		draw_string(font, pos + Vector2(-tw * 0.5, -40), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.92, 0.96, 1.0))
+
+func _draw_npcs() -> void:
+	for n in world.npcs:
+		var pos: Vector2 = n["pos"]
+		var col: Color = n.get("color", Color(1.0, 0.85, 0.4))
+		var bob := sin(time * 2.0 + pos.x * 0.02) * 2.0
+		draw_set_transform(pos + Vector2(0, 20), 0.0, Vector2(1.0, 0.4))
+		draw_circle(Vector2.ZERO, 26.0, Color(0, 0, 0, 0.32))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		# 몸통
+		draw_circle(pos + Vector2(0, 4 + bob), 20.0, col)
+		draw_arc(pos + Vector2(0, 4 + bob), 20.0, 0, TAU, 20, Color(0.08, 0.06, 0.14), 4.0)
+		draw_circle(pos + Vector2(0, -22 + bob), 15.0, Color(1.0, 0.86, 0.7))
+		draw_arc(pos + Vector2(0, -22 + bob), 15.0, 0, TAU, 18, Color(0.08, 0.06, 0.14), 4.0)
+		# 모자/표식
+		if n.get("kind", "") in ["smith", "shop", "elder", "tower", "hellguide"]:
+			draw_rect(Rect2(pos.x - 16, pos.y - 40 + bob, 32, 8), col.darkened(0.3))
+		draw_circle(pos + Vector2(-5, -23 + bob), 2.4, Color(0.1, 0.08, 0.16))
+		draw_circle(pos + Vector2(5, -23 + bob), 2.4, Color(0.1, 0.08, 0.16))
+		var label: String = n["name"]
+		var tw: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		draw_string_outline(font, pos + Vector2(-tw * 0.5, -48 + bob), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5, Color(0.05, 0.04, 0.1, 0.9))
+		draw_string(font, pos + Vector2(-tw * 0.5, -48 + bob), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.95, 0.75))
+		if n.get("mark", "") != "":
+			var mk: String = n["mark"]
+			var w2: float = font.get_string_size(mk, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			draw_string(font, pos + Vector2(-w2 * 0.5, 44), mk, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.95, 1.0, 0.85))
+
+func _draw_telegraphs() -> void:
+	for tg in world.telegraphs:
+		var k: float = clampf(float(tg["t"]) / maxf(float(tg["delay"]), 0.01), 0.0, 1.0)
+		var col: Color = tg["color"]
+		var pulse := 0.5 + 0.5 * sin(time * 18.0)
+		match tg["shape"]:
+			"circle", "nova":
+				var pos: Vector2 = tg["pos"]; var r: float = tg["radius"]
+				draw_set_transform(pos, 0.0, Vector2(1.0, 0.62))
+				draw_circle(Vector2.ZERO, r, Color(col.r, col.g, col.b, 0.16 + 0.12 * k))
+				draw_arc(Vector2.ZERO, r, 0, TAU, 40, Color(col.r, col.g, col.b, 0.9), 4.0)
+				draw_arc(Vector2.ZERO, r * k, 0, TAU, 40, Color(1.0, 0.9, 0.85, 0.85), 5.0 + pulse * 2.0)
+				draw_arc(Vector2.ZERO, r * maxf(0.02, k - 0.08), 0, TAU, 36, Color(1, 0.35, 0.3, 0.5), 3.0)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				if tg.get("kind", "") == "firepool":
+					draw_arc(pos + Vector2(0, 10), r * 0.9, 0, TAU, 30, Color(1.0, 0.5, 0.1, 0.35), 3.0)
+			"line":
+				var o: Vector2 = tg["origin"]; var ang: float = tg["angle"]; var ln: float = tg["radius"]; var wd: float = tg["width"]
+				var d := Vector2.from_angle(ang)
+				var n := Vector2(-d.y, d.x)
+				var pts := PackedVector2Array([o + n * wd * 0.5, o + d * ln + n * wd * 0.5, o + d * ln - n * wd * 0.5, o - n * wd * 0.5])
+				draw_colored_polygon(pts, Color(col.r, col.g, col.b, 0.2 + 0.14 * k))
+				draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color(col.r, col.g, col.b, 0.9), 4.0)
+				var p2 := o + d * ln * k
+				draw_line(o, p2, Color(1.0, 0.8, 0.75, 0.55), wd * 0.5)
+			"cone":
+				var o2: Vector2 = tg["origin"]; var ang2: float = tg["angle"]; var ln2: float = tg["radius"]; var arc2: float = deg_to_rad(float(tg.get("arc", 60.0)))
+				var pts2 := PackedVector2Array([o2])
+				var steps := 14
+				for i in steps + 1:
+					var a := ang2 - arc2 * 0.5 + arc2 * float(i) / float(steps)
+					pts2.append(o2 + Vector2.from_angle(a) * ln2)
+				draw_colored_polygon(pts2, Color(col.r, col.g, col.b, 0.2 + 0.12 * k))
+				draw_polyline(PackedVector2Array([o2, o2 + Vector2.from_angle(ang2 - arc2 * 0.5) * ln2]), Color(col.r, col.g, col.b, 0.9), 4.0)
+				draw_polyline(PackedVector2Array([o2, o2 + Vector2.from_angle(ang2 + arc2 * 0.5) * ln2]), Color(col.r, col.g, col.b, 0.9), 4.0)
+				draw_arc(o2, ln2 * k, ang2 - arc2 * 0.5, ang2 + arc2 * 0.5, 18, Color(1.0, 0.85, 0.8, 0.7), 4.0)
+			"cross":
+				var cpos: Vector2 = tg["pos"]; var ln3: float = tg["radius"]; var wd3: float = float(tg.get("width", 56.0))
+				for i in 2:
+					if i == 0:
+						draw_rect(Rect2(cpos.x - ln3, cpos.y - wd3 * 0.5, ln3 * 2.0, wd3), Color(col.r, col.g, col.b, 0.22 + 0.1 * k))
+						draw_rect(Rect2(cpos.x - ln3 * k, cpos.y - wd3 * 0.5, ln3 * 2.0 * k, wd3), Color(1.0, 0.8, 0.75, 0.3))
+					else:
+						draw_rect(Rect2(cpos.x - wd3 * 0.5, cpos.y - ln3, wd3, ln3 * 2.0), Color(col.r, col.g, col.b, 0.22 + 0.1 * k))
+						draw_rect(Rect2(cpos.x - wd3 * 0.5, cpos.y - ln3 * k, wd3, ln3 * 2.0 * k), Color(1.0, 0.8, 0.75, 0.3))
+				draw_rect(Rect2(cpos.x - ln3, cpos.y - wd3 * 0.5, ln3 * 2.0, wd3), Color(col.r, col.g, col.b, 0.8), false, 3.0)
+				draw_rect(Rect2(cpos.x - wd3 * 0.5, cpos.y - ln3, wd3, ln3 * 2.0), Color(col.r, col.g, col.b, 0.8), false, 3.0)
+
+func _draw_hazards() -> void:
+	for h in world.hazards:
+		var pos: Vector2 = h["pos"]; var r: float = h["radius"]; var col: Color = h["color"]
+		var k: float = clampf(float(h["t"]) / maxf(float(h["life"]), 0.01), 0.0, 1.0)
+		draw_set_transform(pos, 0.0, Vector2(1.0, 0.6))
+		draw_circle(Vector2.ZERO, r, Color(col.r, col.g, col.b, 0.22))
+		draw_arc(Vector2.ZERO, r, 0, TAU, 32, Color(col.r, col.g, col.b, 0.85), 4.0)
+		if h["kind"] == "tornado":
+			for i in 3:
+				var rr := r * (0.4 + 0.28 * i)
+				draw_arc(Vector2.ZERO + Vector2(0, -30 - i * 26), rr, time * 9.0 + i, time * 9.0 + i + 4.2, 14, Color(col.r, col.g, col.b, 0.8), 5.0)
+		elif h["kind"] == "blood":
+			draw_circle(Vector2.ZERO, r * 0.7 * (1.0 - k * 0.2), Color(0.9, 0.1, 0.2, 0.16))
+			for i in 6:
+				var a := i * TAU / 6.0 + time * 1.5
+				draw_circle(Vector2.from_angle(a) * r * 0.55, 9.0, Color(1.0, 0.25, 0.35, 0.7))
+		else:
+			draw_circle(Vector2.ZERO, r * 0.65 * (0.9 + 0.1 * sin(time * 12.0)), Color(1.0, 0.6, 0.2, 0.25))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _draw_loots() -> void:
+	for l in world.loots:
+		var pos: Vector2 = l["pos"]
+		var t: float = l["t"]
+		var pop: float = clampf(t / 0.25, 0.0, 1.0)
+		var bob := sin(time * 4.0 + pos.x * 0.05) * 3.0
+		if l["kind"] == "gold":
+			draw_circle(pos + Vector2(0, 10), 9.0, Color(0, 0, 0, 0.25))
+			draw_circle(pos + Vector2(0, -4 + bob), 9.0 * pop, Color(1.0, 0.84, 0.25))
+			draw_arc(pos + Vector2(0, -4 + bob), 9.0 * pop, 0, TAU, 14, Color(0.5, 0.35, 0.05), 2.0)
+		elif l["kind"] == "zen":
+			draw_circle(pos + Vector2(0, -4 + bob), 11.0 * pop, Color(0.65, 0.35, 1.0))
+			draw_arc(pos + Vector2(0, -4 + bob), 11.0 * pop, 0, TAU, 14, Color(1, 1, 1, 0.8), 2.0)
+			var zt := "Z"
+			draw_string(font, pos + Vector2(-6, 1 + bob), zt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1))
+		elif l["kind"] == "item":
+			var it: Dictionary = l["item"]
+			var rc: Color = GameData.RARITY_COLOR.get(it.get("rarity", "normal"), Color(1, 1, 1))
+			draw_circle(pos + Vector2(0, 10), 12.0, Color(0, 0, 0, 0.25))
+			draw_circle(pos + Vector2(0, -6 + bob), 20.0, Color(rc.r, rc.g, rc.b, 0.22))
+			var pts := PackedVector2Array([pos + Vector2(0, -16 + bob), pos + Vector2(10, -6 + bob), pos + Vector2(0, 6 + bob), pos + Vector2(-10, -6 + bob)])
+			draw_colored_polygon(pts, rc)
+			draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color(0.08, 0.06, 0.14), 2.5)
+			var nm: String = ("? " if bool(it.get("unidentified", false)) else "") + str(it.get("name", "장비"))
+			var tw: float = font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			draw_string_outline(font, pos + Vector2(-tw * 0.5, -24 + bob), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0.05, 0.04, 0.1, 0.9))
+			draw_string(font, pos + Vector2(-tw * 0.5, -24 + bob), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, rc)
+
+func _draw_projectiles() -> void:
+	for p in world.projectiles:
+		var pos: Vector2 = p["pos"]; var r: float = p["radius"]
+		var col: Color = p["color"]
+		draw_circle(pos, r * 1.7, Color(col.r, col.g, col.b, 0.25))
+		draw_circle(pos, r, col)
+		draw_arc(pos, r, 0, TAU, 14, Color(0.08, 0.06, 0.14), 2.5)
+		draw_circle(pos - p["vel"].normalized() * r * 0.9, r * 0.7, Color(col.r, col.g, col.b, 0.35))
+		if p["kind"] == "homing":
+			draw_arc(pos, r + 6.0 + 2.0 * sin(time * 12.0), 0, TAU, 14, Color(1.0, 0.8, 0.5, 0.7), 2.0)
+		elif p["kind"] == "beam":
+			pass
+
+func _draw_player_skill_fx() -> void:
+	# 성기사 대천사 소환
+	if world.player != null and world.player.angel_t > 0.0:
+		var p: Player = world.player
+		var ang := time * 1.4
+		var apos: Vector2 = p.position + Vector2(cos(ang) * 90.0, -80.0 + sin(ang * 0.7) * 14.0)
+		draw_circle(apos, 64.0, Color(1.0, 0.95, 0.6, 0.18))
+		for s in [-1, 1]:
+			var wp := PackedVector2Array([apos + Vector2(s * 14, -6), apos + Vector2(s * 64, -46), apos + Vector2(s * 52, -4), apos + Vector2(s * 30, 16)])
+			draw_colored_polygon(wp, Color(1.0, 0.97, 0.8, 0.92))
+			draw_polyline(PackedVector2Array([wp[0], wp[1], wp[2], wp[3], wp[0]]), Color(0.35, 0.25, 0.1), 3.0)
+		draw_circle(apos + Vector2(0, 2), 20.0, Color(1.0, 0.92, 0.7))
+		draw_arc(apos + Vector2(0, 2), 20.0, 0, TAU, 16, Color(0.35, 0.25, 0.1), 3.0)
+
+func _draw_effects() -> void:
+	for s in slashes:
+		var k: float = clampf(float(s["t"]) / float(s["life"]), 0.0, 1.0)
+		var col: Color = s["color"]
+		var r: float = s["radius"] * (0.7 + 0.3 * k)
+		var a: float = s["dir"]
+		var arc: float = s["arc"]
+		if arc >= TAU - 0.05:
+			draw_arc(s["pos"], r, a + k * 3.0, a + k * 3.0 + TAU * 0.92, 36, Color(col.r, col.g, col.b, 0.85 * (1.0 - k)), 16.0 * (1.0 - k) + 3.0)
+			draw_arc(s["pos"], r * 0.72, a - k * 2.0, a - k * 2.0 + TAU * 0.85, 30, Color(1, 1, 1, 0.6 * (1.0 - k)), 8.0 * (1.0 - k) + 2.0)
+		else:
+			var a0: float = a - arc * 0.5 + arc * k * 0.55
+			var a1: float = a - arc * 0.5 + arc * (0.2 + k * 0.8)
+			draw_arc(s["pos"], r, a0, a1, 24, Color(col.r, col.g, col.b, 0.9 * (1.0 - k * 0.8)), 18.0 * (1.0 - k) + 4.0)
+			draw_arc(s["pos"], r * 0.82, a0, a1, 24, Color(1, 1, 1, 0.7 * (1.0 - k)), 7.0 * (1.0 - k) + 2.0)
+	for b in beams:
+		var k2: float = clampf(float(b["t"]) / float(b["life"]), 0.0, 1.0)
+		var col2: Color = b["color"]
+		draw_line(b["p0"], b["p1"], Color(col2.r, col2.g, col2.b, 0.55 * (1.0 - k2)), b["width"] * (1.0 - k2 * 0.6))
+		draw_line(b["p0"], b["p1"], Color(1, 1, 1, 0.85 * (1.0 - k2)), maxf(2.0, b["width"] * 0.25 * (1.0 - k2)))
+	for b in bolts:
+		var k3: float = clampf(float(b["t"]) / float(b["life"]), 0.0, 1.0)
+		var col3: Color = b["color"]
+		var pts: Array = b["pts"]
+		for i in range(pts.size() - 1):
+			var p0: Vector2 = pts[i]; var p1: Vector2 = pts[i + 1]
+			var mid: Vector2 = (p0 + p1) * 0.5 + Vector2(randf_range(-16, 16), randf_range(-16, 16))
+			draw_polyline(PackedVector2Array([p0, mid, p1]), Color(col3.r, col3.g, col3.b, 0.9 * (1.0 - k3)), 5.0)
+			draw_polyline(PackedVector2Array([p0, mid, p1]), Color(1, 1, 1, 0.9 * (1.0 - k3)), 2.0)
+	for r in rings:
+		var k4: float = clampf(float(r["t"]) / float(r["life"]), 0.0, 1.0)
+		var col4: Color = r["color"]
+		var rr: float = lerp(float(r["r"]), float(r["r2"]), k4)
+		draw_arc(r["pos"], rr, 0, TAU, 32, Color(col4.r, col4.g, col4.b, 0.8 * (1.0 - k4)), r["width"] * (1.0 - k4 * 0.5))
+	for p in particles:
+		var k5: float = clampf(float(p["t"]) / float(p["life"]), 0.0, 1.0)
+		var c5: Color = p["color"]
+		draw_circle(p["pos"], p["size"] * (1.0 - k5 * 0.6), Color(c5.r, c5.g, c5.b, 1.0 - k5))
+
+func _draw_texts() -> void:
+	for t in texts:
+		var k: float = clampf(float(t["t"]) / float(t["life"]), 0.0, 1.0)
+		var sz: int = int(22 * float(t["scale"]) * (1.25 - 0.25 * k))
+		var txt: String = str(t["text"])
+		var col: Color = t["color"]
+		col.a = 1.0 - k * k
+		var w: float = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+		draw_string_outline(font, t["pos"] + Vector2(-w * 0.5, 0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, 6, Color(0.04, 0.03, 0.08, col.a))
+		draw_string(font, t["pos"] + Vector2(-w * 0.5, 0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
