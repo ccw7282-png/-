@@ -22,10 +22,10 @@ var dying_t := 0.0
 var sprite: Sprite2D
 var size_px := 96
 var size_scale := 1.0
+var base_scale := Vector2.ONE
 var anim_row := 0
 var anim_t := 0.0
-var frame_cols := 6
-var frame_rows := 4
+var anim_fps := 8.0
 var state := "idle"     # idle / chase / windup / attack / cast / hurt
 var state_t := 0.0
 var atk_cd := 0.0
@@ -84,16 +84,24 @@ func setup(p_world, id: String, lv: int, pos: Vector2) -> void:
 	else:
 		_setup_monster()
 
-func _sprite_init(tex_path: String, frame_size: int, cols: int, rows: int, scale: float) -> void:
+func _sprite_init(tex_path: String, frame_size: int, _cols: int, _rows: int, scale: float) -> void:
 	sprite = Sprite2D.new()
 	if ResourceLoader.exists(tex_path):
 		sprite.texture = load(tex_path)
 	else:
 		sprite.texture = load("res://assets/img/mon_zombie_miner.png")
-	sprite.hframes = cols; sprite.vframes = rows; sprite.frame = 0
+	sprite.centered = true
 	sprite.scale = Vector2(scale, scale)
+	base_scale = Vector2(scale, scale)
 	size_px = frame_size
+	sprite.position = Vector2(0, -(float(frame_size) * 0.5 - 3.0) * scale)
 	add_child(sprite)
+
+func _apply_mob_scale(sc: float) -> void:
+	sprite.scale = Vector2(sc, sc)
+	base_scale = Vector2(sc, sc)
+	size_scale = sc
+	sprite.position = Vector2(0, -(float(size_px) * 0.5 - 3.0) * sc)
 
 func _setup_monster() -> void:
 	def = GameData.monster_def(mid)
@@ -101,29 +109,32 @@ func _setup_monster() -> void:
 	# 스프라이트 존재 확인 (undead_tower → fallback)
 	var tex := "res://assets/img/mon_%s.png" % mid
 	if not ResourceLoader.exists(tex): tex = "res://assets/img/mon_wraith.png"
-	_sprite_init(tex, 96, 6, 4, 1.0)
-	max_hp = round((44.0 + level * 15.0 + pow(level, 1.62)) * float(def["hp"]))
-	att = round((7.0 + level * 3.3 + pow(level, 1.15) * 0.5) * float(def["att"]))
+	_sprite_init(tex, 192, 1, 1, 1.0)
+	var hellish: bool = world != null and (str(world.map_id).begins_with("graveyard") or (world.player != null and world.player.hell))
+	var hell_mul: float = GameData.HELL_HP_MULT if hellish else 1.0
+	var hell_att: float = GameData.HELL_ATT_MULT if hellish else 1.0
+	max_hp = round((44.0 + level * 15.0 + pow(level, 1.62)) * float(def["hp"]) * Balance.MOB_HP_SCALE * hell_mul)
+	att = round((7.0 + level * 3.3 + pow(level, 1.15) * 0.5) * float(def["att"]) * Balance.att_scale(level) * hell_att)
 	armor = level * 2.4
 	speed = float(def["spd"])
 	atk_range = float(def["range"])
 	ranged = bool(def["ranged"])
-	exp_reward = round(12.0 + level * 6.0 + pow(level, 1.35))
+	exp_reward = round((12.0 + level * 6.0 + pow(level, 1.35)) * (GameData.HELL_EXP_MULT if hellish else 1.0))
 	gold_reward = round(4.0 + level * 3.0)
 	hp = max_hp
 	attack_windup = 0.42
 	pattern_t = randf_range(0.4, 1.4)
-	sprite.scale = Vector2(1.05, 1.05) if float(def.get("hp", 1.0)) < 1.6 else Vector2(1.28, 1.28)
-	size_scale = sprite.scale.x
+	_apply_mob_scale(0.56 if float(def.get("hp", 1.0)) < 1.6 else 0.70)
 
 func _setup_boss() -> void:
 	def = GameData.BOSSES[boss_id]
 	display_name = def["name"]
-	_sprite_init("res://assets/img/boss_%s.png" % boss_id, 320, 6, 4, 0.92)
-	max_hp = float(def["hp"])
+	_sprite_init("res://assets/img/boss_%s.png" % boss_id, 384, 1, 1, 0.78)
+	size_scale = 0.78
+	max_hp = float(def["hp"]) * Balance.BOSS_HP_MULT
 	if level > int(def["lv"]) and boss_id != "tower_guardian":
 		max_hp *= float(level) / float(def["lv"])
-	att = float(def["att"])
+	att = float(def["att"]) * Balance.BOSS_ATT_MULT
 	if level > int(def["lv"]) and boss_id != "tower_guardian":
 		att *= float(level) / float(def["lv"])
 	armor = level * 3.6
@@ -237,11 +248,37 @@ func _clamp() -> void:
 	position.x = clampf(position.x, 100.0, GameData.WORLD_W - 100.0)
 	position.y = clampf(position.y, 130.0, GameData.WORLD_H - 70.0)
 
-func _set_anim(row: int, frames: int, fps: float, extra: int = 0) -> void:
+func _set_anim(row: int, frames: int, fps: float, _extra: int = 0) -> void:
 	anim_row = row
-	var f: int = int(anim_t * fps) % frames
-	sprite.frame = row * frame_cols + f
+	anim_fps = fps
 	sprite.flip_h = facing.x < 0.0
+	var sgn: float = 1.0 if facing.x >= 0.0 else -1.0
+	var sc: Vector2 = base_scale
+	var pos_y: float = -(float(size_px) * 0.5 - 3.0) * base_scale.y
+	var rot := 0.0
+	match row:
+		0:
+			var ph: float = anim_t * fps
+			pos_y += sin(ph) * 2.2 * base_scale.y
+			sc = base_scale * Vector2(1.0 + 0.012 * sin(ph + 1.0), 1.0 + 0.018 * sin(ph))
+		1:
+			var ph1: float = anim_t * fps
+			pos_y -= absf(sin(ph1)) * 5.0 * base_scale.y
+			rot = sin(ph1) * 0.07 * sgn
+			sc = base_scale * Vector2(1.03, 0.97)
+		2:
+			var ph2: float = anim_t * fps
+			rot = 0.10 * sgn
+			sc = base_scale * Vector2(1.06, 0.94)
+			pos_y -= (2.0 + sin(ph2 * 2.0) * 1.5) * base_scale.y
+		3:
+			var ph3: float = anim_t * 28.0
+			rot = sin(ph3) * 0.10 * sgn
+			sc = base_scale * Vector2(1.05, 0.92)
+			pos_y += 2.0 * base_scale.y
+	sprite.rotation = rot
+	sprite.scale = sc
+	sprite.position = Vector2(0, pos_y)
 	z_index = int(position.y)
 
 func _monster_process(delta: float) -> void:
@@ -345,7 +382,7 @@ func _boss_process(delta: float) -> void:
 			charge_vec = Vector2.ZERO
 			busy_t = 0.4
 		z_index = int(position.y)
-		_set_anim(3 + 1, 4, 12.0)
+		_set_anim(3, 4, 12.0)
 		return
 	if busy_t > 0.0:
 		busy_t -= delta
@@ -460,7 +497,12 @@ func _execute_pattern(p, dir: Vector2, dist: float) -> void:
 			world.boss_telegraph("circle", position, 170.0, 0.6, att * 0.7, {"kind": "heal", "color": Color(0.4, 0.8, 1.0)})
 		"boss_tri_orbs":
 			for i in 3:
-				world.later(0.25 * i, func(): world.spawn_enemy_projectile(position, ((p.position - position).normalized()), att * 0.85, 360.0, "homing", Color(1.0, 0.5, 0.3)))
+				world.later(0.25 * i, func():
+					if not is_inside_tree(): return
+					var pl: Player = world.player if world != null else null
+					if pl == null or pl.dead: return
+					world.spawn_enemy_projectile(position, (pl.position - position).normalized(), att * 0.85, 360.0, "homing", Color(1.0, 0.5, 0.3))
+				)
 		"boss_air_pools":
 			air_t = 1.5
 			invincible_t = 9.0
@@ -500,15 +542,19 @@ func _do_phantom() -> void:
 func _draw() -> void:
 	if dead: return
 	if is_boss:
-		# 보스 오라 링
+		# 보스 그림자 + 오라 링
 		var c: Color = aura_color
-		draw_set_transform(Vector2(0, 30), 0.0, Vector2(1.0, 0.36))
-		draw_circle(Vector2.ZERO, 88.0, Color(0, 0, 0, 0.35))
+		draw_set_transform(Vector2(0, 8), 0.0, Vector2(1.0, 0.34))
+		draw_circle(Vector2.ZERO, 86.0, Color(0, 0, 0, 0.42))
 		draw_arc(Vector2.ZERO, 92.0 + sin(anim_t * 3.0) * 4.0, 0, TAU, 28, Color(c.r, c.g, c.b, 0.55), 5.0)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if super_buff_t > 0.0:
 			draw_arc(Vector2(0, 10), 140.0, 0, TAU, 32, Color(1.0, 0.2, 0.3, 0.7), 6.0)
 		return
+	# 일반 몹 발밑 타원 그림자
+	draw_set_transform(Vector2(0, 3), 0.0, Vector2(1.0, 0.38))
+	draw_circle(Vector2.ZERO, 24.0 * size_scale, Color(0, 0, 0, 0.34))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# 일반 몹 체력바
 	if last_hp_bar_t > 0.0 and hp < max_hp:
 		var w := 58.0

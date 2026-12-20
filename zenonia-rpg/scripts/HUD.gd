@@ -52,16 +52,16 @@ func _layout() -> void:
 	L = {
 		"w": w, "h": h,
 		"joy_c": Vector2(176.0, h - 172.0), "joy_r": 94.0, "knob_r": 40.0,
-		"atk_c": atk, "atk_r": 72.0, "skill_c": skill_c, "skill_r": 40.0,
+		"atk_c": atk, "atk_r": 72.0, "skill_c": skill_c, "skill_r": 40.0, "skill_dist": 138.0,
 		"dash_c": Vector2(w - 280.0, h - 76.0), "dash_r": 40.0,
 		"auto_c": Vector2(w - 560.0, h - 56.0), "auto_r": 34.0,
 		"pot_hp_c": Vector2(w - 40.0, h - 200.0), "pot_hp_r": 32.0,
 		"pot_sp_c": Vector2(w - 40.0, h - 270.0), "pot_sp_r": 26.0,
 	}
 	var mrects: Array = []
-	var x0: float = w - 6.0 * 58.0 - 8.0
-	for i in 6:
-		mrects.append(Rect2(x0 + i * 58.0, 10.0, 52.0, 44.0))
+	var x0: float = w - 8.0 * 48.0 - 6.0
+	for i in 8:
+		mrects.append(Rect2(x0 + i * 48.0, 10.0, 44.0, 44.0))
 	L["menu_rects"] = mrects
 	L["save_rect"] = Rect2(w - 122.0, 58.0, 56.0, 22.0)
 	L["mute_rect"] = Rect2(w - 64.0, 58.0, 56.0, 22.0)
@@ -100,13 +100,15 @@ func _pointer_down(id: int, pos: Vector2) -> void:
 	if game == null or game.state != "game" or world == null: return
 	if game.is_ui_blocked():
 		return
+	if Time.get_ticks_msec() - int(game.get("menu_closed_at")) < 120:
+		return   # 메뉴 닫기(X) 클릭이 HUD 버튼으로 전달되는 것 방지
 	_layout()
 	# 상단 메뉴 버튼
 	var mrects: Array = L["menu_rects"]
 	for i in mrects.size():
 		if (mrects[i] as Rect2).has_point(pos):
 			Sfx.play("click")
-			var tabs := ["map", "equip", "skills", "smith", "shop", "test"]
+			var tabs := ["map", "equip", "skills", "smith", "shop", "quest", "arena", "test"]
 			game.open_menu(tabs[i])
 			return
 	if (L["save_rect"] as Rect2).has_point(pos):
@@ -249,6 +251,7 @@ func _draw() -> void:
 	if world == null or world.player == null: return
 	var p: Player = world.player
 	_draw_top_left(p)
+	_draw_quest_tracker(p)
 	_draw_top_center(p)
 	_draw_top_right(p)
 	_draw_controls(p)
@@ -310,16 +313,44 @@ func _draw_top_left(p: Player) -> void:
 		txt(s, Vector2(cx + 6, 157), 12, chips[i][1], HORIZONTAL_ALIGNMENT_LEFT, 0)
 		cx += w + 4.0
 
+func _draw_quest_tracker(p: Player) -> void:
+	if p.quest_main < 0 or p.quest_main >= GameData.QUESTS_MAIN.size(): return
+	var q: Dictionary = GameData.QUESTS_MAIN[p.quest_main]
+	var rw: Dictionary = q.get("rw", {})
+	var cur: int = p.quest_progress(str(q["id"]))
+	var need: int = int(q.get("count", 1))
+	var y := 166.0
+	draw_style_box(_sb(Color(0.07, 0.08, 0.16, 0.84), Color(0.45, 0.85, 1.0, 0.7), 1.5, 8), Rect2(10, y, 380, 78))
+	txt("◆ " + str(q["ch"]), Vector2(22, y + 20), 12, Color(0.55, 0.9, 1.0), HORIZONTAL_ALIGNMENT_LEFT, 3)
+	var ttl: String = str(q["title"])
+	if need > 1: ttl += "  (%d/%d)" % [mini(cur, need), need]
+	txt(ttl, Vector2(22, y + 40), 14, Color(1.0, 0.93, 0.72), HORIZONTAL_ALIGNMENT_LEFT, 3)
+	txt(str(q["desc"]), Vector2(22, y + 56), 11, Color(0.8, 0.88, 1.0), HORIZONTAL_ALIGNMENT_LEFT, 2)
+	var rtxt := "보상: %s G · EXP %s · 식별주문서 %d장" % [_comma(int(rw.get("gold", 0))), _comma(int(rw.get("exp", 0))), int(rw.get("ident", 0))]
+	if rw.has("book"): rtxt += " · 조합서"
+	txt(rtxt, Vector2(22, y + 72), 11, Color(0.75, 1.0, 0.82), HORIZONTAL_ALIGNMENT_LEFT, 2)
+
 func _draw_top_center(p: Player) -> void:
 	var w: float = float(L["w"])
 	var mm: Dictionary = GameData.MAPS.get(world.map_id, {})
 	var mname: String = str(mm.get("name", world.map_id))
 	if world.map_id == "tower": mname += " %d층" % p.tower_floor
 	if p.hell and world.map_id != "tower" and not world.map_id.begins_with("graveyard"): mname = "[HELL] " + mname
-	txt("%s  ·  Lv.%d~%d" % [mname, world.lv_min, world.lv_max], Vector2(w * 0.5, 26), 18, Color(1.0, 0.94, 0.78), HORIZONTAL_ALIGNMENT_CENTER, 5)
+	var title_s := "%s  ·  Lv.%d~%d" % [mname, world.lv_min, world.lv_max]
 	var b = world.boss
-	if b != null and is_instance_valid(b) and not b.dead:
-		txt("%s — %s  (Lv.%d)" % [b.display_name, str(b.def.get("epithet", "")), b.level], Vector2(w * 0.5, 52), 16, Color(1.0, 0.68, 0.55), HORIZONTAL_ALIGNMENT_CENTER, 5)
+	var boss_alive: bool = b != null and is_instance_valid(b) and not b.dead
+	var sub_s := ""
+	if boss_alive: sub_s = "%s — %s  (Lv.%d)" % [b.display_name, str(b.def.get("epithet", "")), b.level]
+	elif hint_text != "": sub_s = hint_text
+	var tw: float = maxf(font.get_string_size(title_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x, font.get_string_size(sub_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x)
+	var bw: float = clampf(tw + 56.0, 340.0, 860.0)
+	var bh: float = 56.0
+	if boss_alive: bh = 82.0
+	if boss_alive and b.invincible_t > 0.0 and b.air_t > 0.0: bh = 106.0
+	draw_style_box(_sb(Color(0.05, 0.06, 0.13, 0.74), Color(0.95, 0.82, 0.45, 0.5), 1.5, 10), Rect2(w * 0.5 - bw * 0.5, 2, bw, bh))
+	txt(title_s, Vector2(w * 0.5, 26), 18, Color(1.0, 0.94, 0.78), HORIZONTAL_ALIGNMENT_CENTER, 5)
+	if boss_alive:
+		txt(sub_s, Vector2(w * 0.5, 52), 16, Color(1.0, 0.68, 0.55), HORIZONTAL_ALIGNMENT_CENTER, 5)
 		var br := Rect2(w * 0.5 - 250.0, 58.0, 500.0, 22.0)
 		bar(br, b.hp / maxf(1.0, b.max_hp), Color(0.88, 0.16, 0.2) if b.super_buff_t <= 0.0 else Color(0.75, 0.25, 0.95))
 		txt("%d / %d  (%d%%)" % [int(maxf(0, b.hp)), int(b.max_hp), int(100.0 * b.hp / b.max_hp)], Vector2(w * 0.5, 74), 14, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, 4)
@@ -329,13 +360,13 @@ func _draw_top_center(p: Player) -> void:
 		txt(hint_text, Vector2(w * 0.5, 48), 15, Color(0.72, 0.95, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 5)
 
 func _draw_top_right(p: Player) -> void:
-	var labels := ["지도", "가방", "스킬", "제련", "상점", "TEST"]
-	var cols := [Color(0.22, 0.42, 0.62), Color(0.5, 0.36, 0.22), Color(0.3, 0.5, 0.36), Color(0.52, 0.3, 0.3), Color(0.42, 0.3, 0.56), Color(0.5, 0.42, 0.16)]
+	var labels := ["지도", "가방", "스킬", "제련", "상점", "퀘스트", "아레나", "TEST"]
+	var cols := [Color(0.22, 0.42, 0.62), Color(0.5, 0.36, 0.22), Color(0.3, 0.5, 0.36), Color(0.52, 0.3, 0.3), Color(0.42, 0.3, 0.56), Color(0.2, 0.42, 0.46), Color(0.5, 0.26, 0.36), Color(0.5, 0.42, 0.16)]
 	var mrects: Array = L["menu_rects"]
 	for i in mrects.size():
 		var r: Rect2 = mrects[i]
 		draw_style_box(_sb(Color(cols[i].r, cols[i].g, cols[i].b, 0.92), Color(0.95, 0.82, 0.45), 2, 8), r)
-		txt(labels[i], Vector2(r.position.x + r.size.x * 0.5, r.position.y + 28), 15 if i < 5 else 13, Color(1, 0.97, 0.88), HORIZONTAL_ALIGNMENT_CENTER)
+		txt(labels[i], Vector2(r.position.x + r.size.x * 0.5, r.position.y + 28), 13 if i < 7 else 12, Color(1, 0.97, 0.88), HORIZONTAL_ALIGNMENT_CENTER)
 	var sr: Rect2 = L["save_rect"]; var mr: Rect2 = L["mute_rect"]
 	draw_style_box(_sb(Color(0.12, 0.14, 0.24, 0.9), Color(0.6, 0.65, 0.8, 0.7), 1.5, 6), sr)
 	txt("저장", Vector2(sr.position.x + sr.size.x * 0.5, sr.position.y + 16), 12, Color(0.85, 0.9, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
@@ -392,7 +423,8 @@ func _draw_controls(p: Player) -> void:
 	draw_line(ac + Vector2(-30, 10), ac + Vector2(-12, 28), Color(1.0, 0.82, 0.35), 7.0)
 	draw_line(ac + Vector2(-36, 34), ac + Vector2(-22, 20), Color(0.45, 0.28, 0.15), 6.0)
 	txt("평타", Vector2(ac.x, ac.y + 52), 14, Color(1, 0.96, 0.85), HORIZONTAL_ALIGNMENT_CENTER, 4)
-	# 스킬 슬롯 4
+	# 스킬 슬롯 4 (라벨은 버튼 바깥 부채꼴 방향 — 인접 라벨 겹침 없음)
+	var angs := [196.0, 222.0, 248.0, 274.0]
 	for i in 4:
 		var sc: Vector2 = L["skill_c"][i]; var sr: float = float(L["skill_r"])
 		var sid: String = p.skill_slots[i]
@@ -418,8 +450,14 @@ func _draw_controls(p: Player) -> void:
 				var spc: int = p.alg_sp(sdef, lv)
 				if p.sp < float(spc):
 					draw_circle(sc, sr - 4.0, Color(0.2, 0.05, 0.05, 0.45))
-			txt(str(sdef["name"]).substr(0, 5), Vector2(sc.x, sc.y + sr + 13), 11, Color(1.0, 0.93, 0.75), HORIZONTAL_ALIGNMENT_CENTER, 4)
-			txt(str(i + 1), Vector2(sc.x - sr + 8, sc.y - sr + 15), 12, Color(1.0, 0.9, 0.5), HORIZONTAL_ALIGNMENT_LEFT, 4)
+		txt(str(i + 1), Vector2(sc.x - sr + 8, sc.y - sr + 15), 12, Color(1.0, 0.9, 0.5), HORIZONTAL_ALIGNMENT_LEFT, 4)
+		# 바깥쪽 라벨 (부채꼴 중심에서 바깥 방향)
+		var dirv := Vector2.from_angle(deg_to_rad(angs[i]))
+		var lpos: Vector2 = L["atk_c"] + dirv * (float(L["skill_dist"]) + sr + 26.0)
+		var ltxt: String = "빈칸" if sdef.is_empty() else str(sdef["name"])
+		var lw: float = font.get_string_size(ltxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 14.0
+		draw_style_box(_sb(Color(0.05, 0.06, 0.13, 0.78), Color(0.95, 0.82, 0.45, 0.55), 1.0, 6), Rect2(lpos.x - lw * 0.5, lpos.y - 10.0, lw, 18.0))
+		txt(ltxt, Vector2(lpos.x, lpos.y + 4.0), 11, Color(0.7, 0.72, 0.85) if sdef.is_empty() else Color(1.0, 0.94, 0.78), HORIZONTAL_ALIGNMENT_CENTER, 0)
 	# 대시
 	var dc: Vector2 = L["dash_c"]; var dr: float = float(L["dash_r"])
 	var dash_ready: bool = p.dash_cd <= 0.0

@@ -15,6 +15,7 @@ var socket_from_idx := -1
 var tower_best_floor := 1
 var selected_class := "red"
 var last_test_msg := ""
+var menu_closed_at := -10000
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -115,8 +116,14 @@ func open_menu(tab: String = "equip") -> void:
 		if is_instance_valid(m): m.set_process(false)
 	if world.boss != null and is_instance_valid(world.boss): world.boss.set_process(false)
 
+func open_blackmarket() -> void:
+	if state != "game" or world == null or world.player == null or world.player.dead: return
+	open_menu("shop")
+	if menu != null: menu.shop_mode = "black"
+
 func close_menu() -> void:
 	if menu != null: menu.close()
+	menu_closed_at = Time.get_ticks_msec()
 	paused = false
 	if world != null:
 		world.paused_sim = false
@@ -165,6 +172,20 @@ func test_action(act: String, arg: String = "") -> void:
 			while p.level < 70: p.gain_exp(float(GameData.exp_to_next(p.level)))
 		"lv99":
 			while p.level < 99: p.gain_exp(float(GameData.exp_to_next(p.level)))
+		"lv120":
+			while p.level < 120: p.gain_exp(float(GameData.exp_to_next(p.level)))
+		"materials20":
+			for mk in GameData.MATERIALS.keys(): p.materials[mk] = int(p.materials.get(mk, 0)) + 20
+		"books_all":
+			for r in GameData.RECIPES: p.books[r["book"]] = int(p.books.get(r["book"], 0)) + 3
+		"black_refresh": p.refresh_black_stock(true)
+		"arena_up": p.arena_rating += 100
+		"alloc_all":
+			var ak: String = str({"red": "str", "luka": "dex", "arin": "int", "teo": "dex"}.get(p.cls, "str"))
+			if p.stat_points > 0:
+				p.alloc[ak] = int(p.alloc.get(ak, 0)) + p.stat_points
+				p.stat_points = 0
+				p.recalc(); p.heal_all()
 		"gold_big": p.gold += 1000000; p.check_titles(); world.stats_changed_emit()
 		"zen10000": p.zen += 10000
 		"zen1000": p.zen += 1000
@@ -297,6 +318,7 @@ func _change_class(new_cls: String) -> void:
 	var new_p := Player.new()
 	new_p.setup(world, new_cls)
 	new_p.from_save(sv)
+	world.later_queue.clear()   # 이전 플레이어를 캡처한 예약 람다 정리
 	world.remove_child(p); p.queue_free()
 	world.add_child(new_p)
 	world.player = new_p

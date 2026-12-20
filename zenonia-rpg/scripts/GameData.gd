@@ -5,15 +5,19 @@ extends RefCounted
 
 const GAME_TITLE := "크로노 블레이드"
 const GAME_SUBTITLE := "시공의 각성"
-const VERSION := "0.1.0"
+const VERSION := "0.2.0"
 const SAVE_PATH := "user://zenonia_save.json"
 const TILE := 64
 const MAP_W := 26
 const MAP_H := 15
 const WORLD_W := MAP_W * TILE   # 1664
 const WORLD_H := MAP_H * TILE   # 960
-const MAX_LEVEL := 99
+const MAX_LEVEL := 120
 const HELL_LEVEL_OFFSET := 90
+## 헬 콘텐츠(헬 모드 ON 또는 버림받은 묘지) 난이도 점프 배율
+const HELL_HP_MULT := 1.35
+const HELL_ATT_MULT := 1.25
+const HELL_EXP_MULT := 1.50
 const BASE_INV_SIZE := 30
 const MAX_INV_SIZE := 90
 const INV_EXPAND_STEP := 10
@@ -156,6 +160,15 @@ const ZEN_SHOP := {
 	"av_blue":       {"name": "아바타 · 푸른 성기사의 예복", "zen": 600, "desc": "방어력 +12%, 최대 HP +8% · 푸른 오라", "icon": "icon_zen"},
 	"av_violet":     {"name": "아바타 · 기공술사의 몽환복", "zen": 600, "desc": "지력 +15%, 쿨타임 -8% · 보랏빛 오라", "icon": "icon_zen"},
 	"av_gold":       {"name": "아바타 · 황금 용병단의 코트", "zen": 600, "desc": "공격력 +8%, 골드 +20% · 금빛 오라", "icon": "icon_zen"},
+	# v0.2.0 조합서(대장간 제작)
+	"book_steel_fury":      {"name": "조합서 · 강철의 분노", "zen": 300, "desc": "대장간 제작: 레어 Lv.30 무기 (제작 시 1회 소모)", "icon": "icon_scroll"},
+	"book_guardian_plate":  {"name": "조합서 · 수호자의 판금", "zen": 450, "desc": "대장간 제작: 레어 Lv.40 갑옷", "icon": "icon_scroll"},
+	"book_arcane_focus":    {"name": "조합서 · 비전의 초점", "zen": 600, "desc": "대장간 제작: 레어 Lv.50 악세서리", "icon": "icon_scroll"},
+	"book_storm_breaker":   {"name": "조합서 · 폭풍의 절단자", "zen": 900, "desc": "대장간 제작: 유니크 Lv.60 무기", "icon": "icon_scroll"},
+	"book_fighter_armor":   {"name": "조합서 · 투사의 판금", "zen": 1200, "desc": "대장간 제작: 유니크 Lv.70 투사 세트 갑옷", "icon": "icon_scroll"},
+	"book_fighter_weapon":  {"name": "조합서 · 투사의 무기", "zen": 1500, "desc": "대장간 제작: 유니크 Lv.70 투사 세트 무기", "icon": "icon_scroll"},
+	"book_dragon_legend":   {"name": "조합서 · 용살자의 검", "zen": 2400, "desc": "대장간 제작: 레전드 Lv.85 무기", "icon": "icon_scroll"},
+	"book_radiance_legend": {"name": "조합서 · 광휘의 갑주", "zen": 3200, "desc": "대장간 제작: 레전드 Lv.90 광휘 세트 갑옷", "icon": "icon_scroll"},
 }
 
 # ---------------------------------------------------------------- 골드 상점
@@ -167,6 +180,72 @@ const GOLD_SHOP := {
 	"scroll_recovery": {"name": "복구 스크롤", "gold": 1500, "desc": "제련 실패 시 장비 파괴 방지", "icon": "icon_scroll"},
 	"revive_scroll": {"name": "부활 주문서", "gold": 1200, "desc": "사망 시 자동 부활", "icon": "icon_revive"},
 }
+
+# ---------------------------------------------------------------- v0.2.0 조합서(제작) 시스템
+## 재료 — 몬스터/보스 드랍 (레벨대별 티어)
+const MATERIALS := {
+	"iron_scrap":   {"name": "강철 조각", "tier": 1, "desc": "Lv.1~29 몬스터 드랍"},
+	"beast_hide":   {"name": "마수 가죽", "tier": 1, "desc": "Lv.1~29 몬스터 드랍"},
+	"mana_crystal": {"name": "마력 결정", "tier": 2, "desc": "Lv.30~59 몬스터 드랍"},
+	"spirit_dust":  {"name": "정령 가루", "tier": 3, "desc": "Lv.60~89 몬스터 드랍"},
+	"dragon_scale": {"name": "용의 비늘", "tier": 4, "desc": "Lv.75~99 · 보스 드랍"},
+	"demon_core":   {"name": "마계 핵", "tier": 5, "desc": "Lv.90+ · 보스 드랍"},
+}
+## 조합서(제작): 재료 + 조합서(1회 소모) + 골드 → 레어~레전드 장비 (내 직업 무기/지정 세트)
+const RECIPES := [
+	{"id": "steel_fury", "book": "book_steel_fury", "book_name": "조합서 · 강철의 분노", "name": "강철의 분노", "slot": "weapon", "rarity": "rare", "lv": 30, "set": "", "gold": 2500, "need": {"iron_scrap": 6, "beast_hide": 3}, "desc": "레어 Lv.30 무기 (내 직업)"},
+	{"id": "guardian_plate", "book": "book_guardian_plate", "book_name": "조합서 · 수호자의 판금", "name": "수호자의 판금", "slot": "armor", "rarity": "rare", "lv": 40, "set": "", "gold": 4200, "need": {"iron_scrap": 8, "mana_crystal": 4}, "desc": "레어 Lv.40 갑옷"},
+	{"id": "arcane_focus", "book": "book_arcane_focus", "book_name": "조합서 · 비전의 초점", "name": "비전의 초점", "slot": "accessory", "rarity": "rare", "lv": 50, "set": "", "gold": 6500, "need": {"mana_crystal": 8, "spirit_dust": 2}, "desc": "레어 Lv.50 악세서리"},
+	{"id": "storm_breaker", "book": "book_storm_breaker", "book_name": "조합서 · 폭풍의 절단자", "name": "폭풍의 절단자", "slot": "weapon", "rarity": "unique", "lv": 60, "set": "", "gold": 12000, "need": {"mana_crystal": 10, "spirit_dust": 5}, "desc": "유니크 Lv.60 무기 (내 직업)"},
+	{"id": "fighter_armor", "book": "book_fighter_armor", "book_name": "조합서 · 투사의 판금", "name": "투사의 판금", "slot": "armor", "rarity": "unique", "lv": 70, "set": "fighter", "gold": 20000, "need": {"spirit_dust": 10, "dragon_scale": 3}, "desc": "유니크 Lv.70 투사 세트 갑옷"},
+	{"id": "fighter_weapon", "book": "book_fighter_weapon", "book_name": "조합서 · 투사의 무기", "name": "투사의 무기", "slot": "weapon", "rarity": "unique", "lv": 70, "set": "fighter", "gold": 26000, "need": {"spirit_dust": 12, "dragon_scale": 4}, "desc": "유니크 Lv.70 투사 세트 무기 (내 직업)"},
+	{"id": "dragon_legend", "book": "book_dragon_legend", "book_name": "조합서 · 용살자의 검", "name": "용살자의 검", "slot": "weapon", "rarity": "legend", "lv": 85, "set": "", "gold": 55000, "need": {"dragon_scale": 10, "demon_core": 3, "spirit_dust": 12}, "desc": "레전드 Lv.85 무기 (내 직업)"},
+	{"id": "radiance_legend", "book": "book_radiance_legend", "book_name": "조합서 · 광휘의 갑주", "name": "광휘의 갑주", "slot": "armor", "rarity": "legend", "lv": 90, "set": "radiance", "gold": 80000, "need": {"dragon_scale": 12, "demon_core": 6}, "desc": "레전드 Lv.90 광휘 세트 갑옷"},
+]
+
+static func recipe_by_id(id: String) -> Dictionary:
+	for r in RECIPES:
+		if r["id"] == id: return r
+	return {}
+
+static func recipe_for_book(book_id: String) -> Dictionary:
+	for r in RECIPES:
+		if r["book"] == book_id: return r
+	return {}
+
+# ---------------------------------------------------------------- v0.2.0 퀘스트 (메인 챕터 + 서브)
+## event: map / kill_region / kill / boss / level / refine / refine_stage / synth / craft / tower / arena
+const QUESTS_MAIN := [
+	{"id": "m01", "ch": "1장 · 광산의 그림자", "title": "마을을 떠나며", "desc": "북쪽 루미르 광산 입구로 이동", "event": "map", "target": "mine_entrance", "count": 1, "rw": {"gold": 300, "exp": 120, "ident": 2}},
+	{"id": "m02", "ch": "1장 · 광산의 그림자", "title": "광산의 좀비들", "desc": "광산에서 몬스터 10마리 처치", "event": "kill_region", "target": "mine", "count": 10, "rw": {"gold": 500, "exp": 300, "ident": 2}},
+	{"id": "m03", "ch": "1장 · 광산의 그림자", "title": "광산의 폭군", "desc": "광산 북부지구에서 메가록스 격파", "event": "boss", "target": "megaroks", "count": 1, "rw": {"gold": 1200, "exp": 800, "ident": 3, "book": "book_steel_fury"}},
+	{"id": "m04", "ch": "2장 · 실바 숲", "title": "수상한 숲", "desc": "실바 숲 공터로 이동", "event": "map", "target": "forest_vacant", "count": 1, "rw": {"gold": 1500, "exp": 1200, "ident": 3}},
+	{"id": "m05", "ch": "2장 · 실바 숲", "title": "가시숲의 포식자", "desc": "람피르 격파 (실바 숲 공터)", "event": "boss", "target": "lampire", "count": 1, "rw": {"gold": 3000, "exp": 2500, "ident": 4, "book": "book_guardian_plate"}},
+	{"id": "m06", "ch": "3장 · 검바위 협곡", "title": "협곡을 넘어", "desc": "검바위 협곡 국경지대 도착", "event": "map", "target": "canyon_border", "count": 1, "rw": {"gold": 4000, "exp": 3500, "ident": 4}},
+	{"id": "m07", "ch": "3장 · 검바위 협곡", "title": "황혼의 기사", "desc": "로드아곤 격파 (데바 성 마법진 지구)", "event": "boss", "target": "roadagon", "count": 1, "rw": {"gold": 6000, "exp": 5000, "ident": 5, "book": "book_arcane_focus"}},
+	{"id": "m08", "ch": "4장 · 루베르 화산", "title": "용암의 화신", "desc": "라드갈 격파 (화산 중앙)", "event": "boss", "target": "radgal", "count": 1, "rw": {"gold": 9000, "exp": 8000, "ident": 5}},
+	{"id": "m09", "ch": "5장 · 천공 비공정", "title": "쌍둥이 악마", "desc": "켄 & 카이 격파 (수송 비공정 갑판)", "event": "boss", "target": "kenkai", "count": 1, "rw": {"gold": 14000, "exp": 12000, "ident": 6, "book": "book_storm_breaker"}},
+	{"id": "m10", "ch": "6장 · 카르민 성", "title": "대마법진의 주인", "desc": "바르단 격파 (카르민 성 대마법진 지구)", "event": "boss", "target": "bardan", "count": 1, "rw": {"gold": 20000, "exp": 18000, "ident": 6, "book": "book_fighter_armor"}},
+	{"id": "m11", "ch": "7장 · 황혼의 황무지", "title": "타천의 지배자", "desc": "타르탈로스 격파 (황무지 중앙)", "event": "boss", "target": "tartalos", "count": 1, "rw": {"gold": 30000, "exp": 26000, "ident": 8, "book": "book_fighter_weapon"}},
+	{"id": "m12", "ch": "7장 · 황혼의 황무지", "title": "황무지의 악마 군주", "desc": "바스모스 격파 (황무지 북동부)", "event": "boss", "target": "basmoth", "count": 1, "rw": {"gold": 45000, "exp": 36000, "ident": 8}},
+	{"id": "m13", "ch": "8장 · 봉인의 대지", "title": "봉인의 문지기", "desc": "바하제르 격파 (봉인의 대지 입구)", "event": "boss", "target": "bahager", "count": 1, "rw": {"gold": 60000, "exp": 50000, "ident": 10, "book": "book_dragon_legend"}},
+	{"id": "m14", "ch": "8장 · 봉인의 대지", "title": "봉인의 대지 수호자", "desc": "쿰가르 격파 (봉인의 땅)", "event": "boss", "target": "kumgar", "count": 1, "rw": {"gold": 80000, "exp": 65000, "ident": 10}},
+	{"id": "m15", "ch": "9장 · 최종장", "title": "부패한 대신관", "desc": "제르바토스 격파 (봉인의 제단)", "event": "boss", "target": "jerbatos", "count": 1, "rw": {"gold": 120000, "exp": 90000, "ident": 15, "book": "book_radiance_legend"}},
+	{"id": "m16", "ch": "헬 모드", "title": "버림받은 묘지", "desc": "헬 모드에서 버림받은 묘지 1층 로비 도착", "event": "map", "target": "graveyard_lobby", "count": 1, "rw": {"gold": 150000, "exp": 120000, "ident": 15}},
+	{"id": "m17", "ch": "헬 모드", "title": "학살자 모르그", "desc": "학살자 모르그 격파 (버림받은 묘지 1층 로비)", "event": "boss", "target": "morge", "count": 1, "rw": {"gold": 300000, "exp": 200000, "ident": 20}},
+	{"id": "m18", "ch": "헬 모드", "title": "한계를 넘어", "desc": "Lv.120 달성", "event": "level", "target": "120", "count": 1, "rw": {"gold": 500000, "exp": 0, "ident": 20}},
+]
+const QUESTS_SUB := [
+	{"id": "s01", "ch": "서브", "title": "첫 제련", "desc": "장비 제련 성공 1회", "event": "refine", "target": "", "count": 1, "rw": {"gold": 500, "exp": 200, "ident": 2}},
+	{"id": "s02", "ch": "서브", "title": "강화석 합성", "desc": "강화석 합성 1회", "event": "synth", "target": "", "count": 1, "rw": {"gold": 1000, "exp": 400, "ident": 2}},
+	{"id": "s03", "ch": "서브", "title": "조합서 제작", "desc": "대장간 조합서로 장비 제작 1회", "event": "craft", "target": "", "count": 1, "rw": {"gold": 3000, "exp": 1200, "ident": 3}},
+	{"id": "s04", "ch": "서브", "title": "시공의 첫걸음", "desc": "시공의 틈 3층 클리어", "event": "tower", "target": "3", "count": 1, "rw": {"gold": 2000, "exp": 1500, "ident": 3}},
+	{"id": "s05", "ch": "서브", "title": "투기장 데뷔", "desc": "투기장 투쟁 승리 1회", "event": "arena", "target": "duel", "count": 1, "rw": {"gold": 3000, "exp": 1500, "ident": 3}},
+	{"id": "s06", "ch": "서브", "title": "성전의 용사", "desc": "투기장 성전 승리 1회", "event": "arena", "target": "war", "count": 1, "rw": {"gold": 5000, "exp": 3000, "ident": 4}},
+	{"id": "s07", "ch": "서브", "title": "성장의 증거", "desc": "Lv.50 달성", "event": "level", "target": "50", "count": 1, "rw": {"gold": 5000, "exp": 2000, "ident": 4}},
+	{"id": "s08", "ch": "서브", "title": "장인의 길", "desc": "장비 제련 +8 달성", "event": "refine_stage", "target": "8", "count": 1, "rw": {"gold": 8000, "exp": 4000, "ident": 5}},
+]
+const QUEST_BOOK_GOLD := 0
 
 # ---------------------------------------------------------------- 직업 4종 (원작 스탯 공식)
 ## per: 스탯 1P당 {att, def, hp, sp, hit, eva, crit, critdmg} — GG게임 578 + Fandom 교차

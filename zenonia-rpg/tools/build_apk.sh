@@ -4,13 +4,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-OUT="${1:-build/chrono-action-v0.1.0.apk}"
+OUT="${1:-build/chrono-action-v0.2.0.apk}"
 GODOT="${GODOT:-/workspace/work/toolchain/godot/Godot_v4.8-stable_linux.x86_64}"
 export JAVA_HOME="${JAVA_HOME:-/workspace/work/toolchain/jdk-17.0.21.1+2}"
 export ANDROID_HOME="${ANDROID_HOME:-/workspace/work/toolchain/android-sdk}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export PATH="$JAVA_HOME/bin:$PATH"
 export TMPDIR="${TMPDIR:-/workspace/tmpbig}"
+export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:--Djava.io.tmpdir=/workspace/tmpbig}"
 mkdir -p "$TMPDIR"
 
 KS="${ZENO_KEYSTORE:-/workspace/.android/zeno-release.keystore}"

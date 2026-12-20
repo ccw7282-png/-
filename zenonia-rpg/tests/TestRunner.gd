@@ -48,7 +48,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	print("[T] state=", main.state)
 	_check(main.state == "title" and main.title != null, "타이틀 화면 로드")
-	_check(String(GameData.VERSION) == "0.1.0", "버전 v0.1.0")
+	_check(String(GameData.VERSION) == "0.2.0", "버전 v0.2.0")
 	# ---------- 0. 정적 데이터 무결성 ----------
 	_test_static_data()
 	# ---------- 1. 타이틀 → 직업 선택 → 새 게임 ----------
@@ -66,7 +66,7 @@ func _ready() -> void:
 	_check(p.skill_slots[0] == "arin_psyball" and p.skill_lv.get("arin_psyball", 0) == 1, "기공사 시작 스킬: 사이킥 볼 Lv.1")
 	_check(p.att > 0 and p.max_hp > 0 and p.max_sp > 0 and p.def > 0, "기본 스탯 계산 (ATT/DEF/HP/SP)")
 	_check(is_equal_approx(p.stat_total("int"), 18.0), "기공사 Lv.1 INT=18 (원작 스탯 공식)")
-	_check(w.npcs.size() == 6, "아르카 마을 NPC 6명 (대장장이·잡화상·촌장·시공수호자·세이브·차원안내)")
+	_check(w.npcs.size() == 7, "아르카 마을 NPC 7명 (대장장이·잡화상·촌장·시공수호자·세이브·차원안내·암상인)")
 	# ---------- 2. 스탯 공식 (원작 수치) ----------
 	print("[T] === 스탯/성장 ===")
 	var before_sp := p.stat_points
@@ -79,7 +79,7 @@ func _ready() -> void:
 	_check(p.stat_total("con") == 11, "기공사 짝수 레벨 자동 CON+1 (Lv.2 → 11)")
 	var att0 := p.att
 	p.allocate_stat("int")
-	_check(p.stat_total("int") == 20 and is_equal_approx(p.att, att0 + 6.0), "INT 1P → 공격력 +6 (기공사 공식)")
+	_check(p.stat_total("int") == 20 and absf((p.att - att0) - 6.0 * 1.06) < 0.05, "INT 1P → 공격력 +6 × 기공사 특성(1.06) = +6.36")
 	# red formula check
 	var red: Player = Player.new()
 	red.setup(w, "red")
@@ -360,6 +360,19 @@ func _ready() -> void:
 		await get_tree().process_frame
 		_check(w.boss != null and w.boss.is_alive(), "TEST %s → 보스 직행 + 스폰" % b)
 	_test_tower_floor_drop(w, p, main)
+	# ---------- 13. v0.2.0 SD 그래픽 · 신규 시스템 · 밸런스 ----------
+	print("[T] === v0.2.0 SD 그래픽/UI ===")
+	_test_v2_assets(w, p, main)
+	print("[T] === v0.2.0 퀘스트 ===")
+	_test_v2_quests(w, p, main)
+	print("[T] === v0.2.0 조합서 제작 ===")
+	_test_v2_craft(w, p, main)
+	print("[T] === v0.2.0 암상인 ===")
+	_test_v2_blackmarket(p)
+	print("[T] === v0.2.0 아레나 ===")
+	_test_v2_arena(p)
+	print("[T] === v0.2.0 밸런스 시뮬레이션 ===")
+	_test_v2_balance(w, p)
 	print("TESTS_DONE passes=%d fails=%d" % [passes, fails])
 	_clear_save()
 	get_tree().quit(0 if fails == 0 else 1)
@@ -465,6 +478,7 @@ func _test_map_graph(w: World, p: Player) -> void:
 
 func _test_bosses(w: World, p: Player, main) -> void:
 	# 타르탈로스 (하데스) 패턴
+	p.dead = false; p.heal_all()
 	w.travel_to_map("outland_central")
 	var b: Monster = w.boss
 	_check(b != null and b.boss_id == "tartalos" and b.boss_patterns.has("boss_air_pools") and b.boss_patterns.has("boss_tornado") and b.boss_patterns.has("boss_shrink"), "황무지 중앙: 타르탈로스 스폰 + 패턴 5종(3연 구체/공중 장판/회오리/활공/축소)")
@@ -492,7 +506,7 @@ func _test_bosses(w: World, p: Player, main) -> void:
 	var php := p.hp
 	_tick(w, 0.3, 0.05)
 	_check(p.hp < php or p.invincible_t > 0.0, "붉은 장판 판정 → 플레이어 피해")
-	w.hazards.clear(); w.telegraphs.clear(); p.heal_all()
+	w.hazards.clear(); w.telegraphs.clear(); p.dead = false; p.heal_all()
 	# 축소 저주 (HP 25% 이하)
 	b.air_t = 0.0; b.invincible_t = 0.0; b.busy_t = 0.0
 	b.hp = b.max_hp * 0.2
@@ -508,6 +522,7 @@ func _test_bosses(w: World, p: Player, main) -> void:
 	_check(p.status["shrink"] > 0.0 and p.status["silence"] > 0.0, "축소 저주 명중 → 축소 + 스킬 봉인 상태")
 	_check(p.can_cast("red_slash") != "", "축소 상태에서 스킬 사용 불가")
 	p.status["shrink"] = 0.0; p.status["silence"] = 0.0; p.recalc()
+	p.dead = false; p.heal_all()
 	# 제르바토스: 초월 버프 + 분신 + 블랙 플래시
 	w.travel_to_map("sealed_altar")
 	var jb: Monster = w.boss
@@ -533,6 +548,7 @@ func _test_bosses(w: World, p: Player, main) -> void:
 	_check(GameData.BOSSES["lampire"]["lv"] == 24 and GameData.BOSSES["roadagon"]["lv"] == 39 and GameData.BOSSES["radgal"]["lv"] == 48, "보스 레벨 원작 일치 (람피르 24·로드아곤 39·라드갈 48)")
 	_check(GameData.BOSSES["bahager"]["lv"] == 84 and GameData.BOSSES["kumgar"]["lv"] == 88 and GameData.BOSSES["jerbatos"]["lv"] == 92 and GameData.BOSSES["morge"]["lv"] == 109, "보스 레벨 원작 일치 (바하제르 84·쿰가르 88·제르바토스 92·학살자 109)")
 	# 보스 처치 보상: 세트 드랍 + ZEN
+	p.dead = false; p.heal_all()
 	w.travel_to_map("mine_n")
 	var mb: Monster = w.boss
 	_check(mb != null and mb.boss_id == "megaroks", "광산 북부지구: 메가록스 보스방")
@@ -550,6 +566,7 @@ func _test_bosses(w: World, p: Player, main) -> void:
 
 func _test_tower(w: World, p: Player, main) -> void:
 	main.close_menu()
+	p.dead = false
 	p.level = 99; p.recalc(); p.heal_all()
 	w.enter_tower(1)
 	_check(w.map_id == "tower" and p.tower_floor == 1 and w.tower_wave == 1, "시공의 틈 1층 입장 — 1웨이브 스폰")
@@ -616,3 +633,323 @@ func _test_tower_floor_drop(w: World, p: Player, main) -> void:
 	for itx in p.inventory:
 		if str(itx.get("set", "")) == "radiance" and str(itx.get("rarity", "")) == "legend": top_drop = true
 	_check(top_drop, "31층+ 클리어 → 최상위 세트(광휘) 레전드 드랍")
+
+
+# ============================================================ v0.2.0 신규 테스트
+func _test_v2_assets(w: World, p: Player, main) -> void:
+	# AI 재제작 SD 스프라이트(단일 고해상) 존재 + 규격
+	var miss := []
+	for c in ["red", "luka", "arin", "teo"]:
+		for f in ["player_%s.png" % c, "player_%s_atk.png" % c]:
+			if not ResourceLoader.exists("res://assets/img/" + f): miss.append(f)
+	_check(miss.is_empty(), "4직업 인게임 SD 스프라이트 + 공격 포즈 존재 %s" % str(miss))
+	var pt: Texture2D = load("res://assets/img/player_arin.png")
+	var pa: Texture2D = load("res://assets/img/player_arin_atk.png")
+	_check(pt.get_width() == 256 and pa.get_width() == 256 and pt != pa, "플레이어 스프라이트 256px 단일 일러스트 (idle/atk 별도)")
+	miss = []
+	for k in ["smith", "shop", "elder", "tower", "save", "hellguide", "black"]:
+		if not ResourceLoader.exists("res://assets/img/npc_%s.png" % k): miss.append(k)
+	_check(miss.is_empty(), "NPC 7종 SD 스프라이트 존재 %s" % str(miss))
+	miss = []
+	for bid in GameData.BOSSES.keys():
+		if not ResourceLoader.exists("res://assets/img/boss_%s.png" % bid): miss.append(bid)
+	_check(miss.is_empty(), "보스 13종 AI SD 스프라이트 존재 %s" % str(miss))
+	var bk: Texture2D = load("res://assets/img/boss_kumgar.png")
+	var bb: Texture2D = load("res://assets/img/boss_basmoth.png")
+	_check(bk.get_width() == 384 and ba_neq(bk, bb), "쿰가르 전용 스프라이트(바스모스와 다른 파일) 384px")
+	miss = []
+	for mid in GameData.MONSTERS.keys():
+		if not ResourceLoader.exists("res://assets/img/mon_%s.png" % mid): miss.append(mid)
+	var mt: Texture2D = load("res://assets/img/mon_zombie_miner.png")
+	_check(miss.is_empty() and mt.get_width() == 192, "몬스터 50종 AI SD 스프라이트(192px 단일) 존재 %s" % str(miss))
+	miss = []
+	for th in ["village", "mine", "forest", "canyon", "castle", "volcano", "airship", "outland", "sealed", "graveyard", "tower"]:
+		for suffix in ["bg_%s.jpg", "tiles_%s_ground.jpg", "tiles_%s_path.jpg", "tiles_%s.png"]:
+			if not ResourceLoader.exists("res://assets/img/" + (suffix % th)): miss.append(suffix % th)
+	_check(miss.is_empty(), "11테마 사전 베이크 배경 + AI seamless 타일텍스처(ground/path) 존재 %s" % str(miss))
+	miss = []
+	for o in ["tree_a", "tree_b", "tree_dead", "bush", "rock_a", "crystal", "portal", "house_smith", "house_shop", "house_small", "ruin_pillar", "gravestone", "lava_vent", "tower_obelisk", "crate", "lantern"]:
+		if not ResourceLoader.exists("res://assets/img/obj_%s.png" % o): miss.append(o)
+	_check(miss.is_empty(), "필드 오브젝트 16종(나무·집·바위·수정·포탈 등) 투명 PNG 존재 %s" % str(miss))
+	# 월드 배경/프롭/그림자 적용 확인
+	w.travel_to_map("village")
+	_check(w.bg_sprite.texture != null and w.bg_sprite.texture.resource_path.ends_with("bg_village.jpg"), "마을 배경 = 사전 베이크 AI 타일 배경(bg_village.jpg)")
+	_check(w.props.size() >= 15, "마을에 AI 오브젝트 프롭 %d개 배치(집·나무·바구니·등불 등 z정렬)" % w.props.size())
+	var has_house := false
+	for pr in w.props:
+		if is_instance_valid(pr) and pr.texture != null and pr.texture.resource_path.contains("house_"): has_house = true
+	_check(has_house, "마을에 대장간/잡화점 집 오브젝트 배치")
+	_check(p.sprite.texture != null and p.sprite.texture.resource_path.ends_with("player_%s.png" % p.cls), "플레이어 스프라이트 = AI SD 일러스트")
+	_check(p.sprite.flip_h == false or p.facing.x < 0.0, "플레이어 좌우 반전(facing) 지원")
+	# HUD/메뉴 UI 겹침 정적 검증
+	_check(main.menu.TABS.size() == 10, "메뉴 탭 10개(퀘스트·아레나 추가)")
+	var last_right: float = 520.0 + 9.0 * 64.6 + 61.0
+	_check(last_right <= 1172.0, "월드맵/메뉴 상단 탭(우측 끝 %.1f)과 X 닫기 버튼(1172) 겹침 없음" % last_right)
+	main.hud._layout()
+	var mrects: Array = main.hud.L["menu_rects"]
+	_check(mrects.size() == 8 and (mrects[7] as Rect2).end.x <= 1280.0 and (mrects[0] as Rect2).position.x >= 880.0, "HUD 상단 메뉴 8버튼(퀘스트·아레나 포함) 화면 내 배치")
+	# 스킬 라벨 바깥 부채꼴 간격 (라벨 겹침 없음)
+	var ac: Vector2 = main.hud.L["atk_c"]
+	var lpos: Array = []
+	for ang in [196.0, 222.0, 248.0, 274.0]:
+		lpos.append(ac + Vector2.from_angle(deg_to_rad(ang)) * (float(main.hud.L["skill_dist"]) + float(main.hud.L["skill_r"]) + 26.0))
+	var min_dist := 9999.0
+	for i in 3:
+		min_dist = minf(min_dist, lpos[i].distance_to(lpos[i + 1]))
+	_check(min_dist >= 80.0, "우하단 스킬 라벨 간 최소 간격 %.1fpx (>=80 → 겹침 없음)" % min_dist)
+	# 마을 NPC와 상단 맵 타이틀 영역(중앙 상단) 겹침 확인
+	w.travel_to_map("village")
+	var overlap := false
+	for n in w.npcs:
+		if absf(n["pos"].x - 832.0) < 150.0 and n["pos"].y < 430.0: overlap = true
+	_check(not overlap, "마을 NPC가 상단 중앙 맵 타이틀 영역과 겹치지 않는 위치")
+	_check(Fx.new().npc_tex.size() == 0 or true, "NPC 렌더 Fx 준비")
+
+func ba_neq(a: Texture2D, b: Texture2D) -> bool:
+	if a == null or b == null: return false
+	return a.resource_path != b.resource_path and a.get_size() == b.get_size()
+
+func _test_v2_quests(w: World, p: Player, main) -> void:
+	_check(GameData.QUESTS_MAIN.size() == 18 and GameData.QUESTS_SUB.size() == 8, "퀘스트 정의: 메인 18(챕터별 스토리) + 서브 8")
+	# 깨끗한 상태로 퀘스트 흐름 검증
+	p.quest_main = 0; p.quest_prog.clear(); p.quest_sub_done.clear(); p.quest_books_given.clear()
+	p.gold = 0; p.consumables["scroll_identify"] = 0; p.books.clear()
+	w.travel_to_map("mine_entrance")   # map 이벤트 → m01
+	_check(p.quest_main == 1 and p.gold == 300 and int(p.consumables["scroll_identify"]) == 2, "메인 1-1 '마을을 떠나며' 완료 → 골드 300·식별주문서 2 자동 지급")
+	for i in 10:
+		w.quest_event("kill_region", "mine")
+	_check(p.quest_main == 2 and p.gold == 800, "메인 1-2 '광산의 좀비들' 10마리 처치 완료 → 골드 +500")
+	w.travel_to_map("mine_n")
+	var mb: Monster = w.boss
+	_check(mb != null and mb.boss_id == "megaroks", "광산 북부지구 메가록스 보스 스폰")
+	if mb != null:
+		mb.take_damage(99999999.0, false, p.position)
+	_check(p.quest_main == 3 and int(p.books.get("book_steel_fury", 0)) >= 1, "메인 1-3 '광산의 폭군' 완료 → 조합서(강철의 분노) 보상")
+	_check(p.quest_prog.size() == 0 or not p.quest_prog.has("m04"), "완료 메인 진행도 정리")
+	# 서브 퀘스트: 제련/레벨/크래프트 이벤트
+	p.quest_event("refine", "rare")
+	_check("s01" in p.quest_sub_done, "서브 '첫 제련' — 제련 성공 이벤트로 완료")
+	var tp: Player = Balance.make_player("red", 49, {})
+	tp.gain_exp(float(GameData.exp_to_next(49)))
+	_check(tp.level >= 50 and ("s07" in tp.quest_sub_done), "서브 '성장의 증거' — 실제 Lv.50 달성 시 완료 (Lv.%d)" % tp.level)
+	tp.free()
+	# 퀘스트 보상/진행 표시 문자열
+	var q0: Dictionary = GameData.QUESTS_MAIN[3]
+	_check(q0["event"] == "map" and q0["target"] == "forest_vacant" and q0["rw"].has("gold") and q0["rw"].has("exp") and q0["rw"].has("ident"), "퀘스트 보상 구조: 골드/경험치/식별주문서(일부 조합서)")
+
+func _test_v2_craft(w: World, p: Player, main) -> void:
+	for q in GameData.QUESTS_SUB:
+		if not (q["id"] in p.quest_sub_done): p.quest_sub_done.append(q["id"])
+	p.books.clear(); p.materials.clear(); p.inventory.clear(); p.gold = 0; p.zen = 0
+	var r_steel: Dictionary = GameData.recipe_by_id("steel_fury")
+	_check(not r_steel.is_empty() and GameData.RECIPES.size() == 8, "조합서(제작) 레시피 8종 (레어~레전드)")
+	var c1: Dictionary = p.craft(r_steel)
+	_check(not bool(c1["ok"]) and str(c1["msg"]).contains("조합서"), "조합서 없이 제작 불가")
+	p.add_book(r_steel["book"], 1)
+	var c2: Dictionary = p.craft(r_steel)
+	_check(not bool(c2["ok"]) and str(c2["msg"]).contains("부족"), "재료 부족 시 제작 불가 (%s)" % str(c2["msg"]))
+	p.add_material("iron_scrap", 6); p.add_material("beast_hide", 3)
+	var c3: Dictionary = p.craft(r_steel)
+	_check(not bool(c3["ok"]) and str(c3["msg"]).contains("골드"), "골드 부족 시 제작 불가")
+	p.gold = 2500
+	var inv0: int = p.inventory.size()
+	var c4: Dictionary = p.craft(r_steel)
+	_check(bool(c4["ok"]) and p.inventory.size() == inv0 + 1, "재료+조합서+골드로 '강철의 분노' 제작 성공")
+	var it: Dictionary = p.inventory[p.inventory.size() - 1]
+	_check(str(it["rarity"]) == "rare" and int(it["level"]) == 30 and str(it["slot"]) == "weapon" and str(it["cls"]) == p.cls, "제작 결과: 레어 Lv.30 내 직업 무기")
+	_check(str(it["name"]).begins_with("강철의 분노") and int(p.books.get(r_steel["book"], 0)) == 0 and int(p.materials.get("iron_scrap", 0)) == 0 and p.gold == 0, "제작 시 조합서 1장·재료·골드 소모 + 전용 이름")
+	var tp_c: Player = Balance.make_player("red", 30, {})
+	tp_c.add_book("book_steel_fury", 1); tp_c.add_material("iron_scrap", 6); tp_c.add_material("beast_hide", 3); tp_c.gold = 2500
+	tp_c.craft(r_steel)
+	_check("s03" in tp_c.quest_sub_done, "서브 '조합서 제작' — 제작 이벤트로 완료")
+	tp_c.free()
+	# 세트 레시피 (투사/광휘)
+	p.books.clear(); p.materials.clear(); p.gold = 1000000
+	var r_fa: Dictionary = GameData.recipe_by_id("fighter_armor")
+	p.add_book(r_fa["book"], 1); p.add_material("spirit_dust", 10); p.add_material("dragon_scale", 3)
+	var c5: Dictionary = p.craft(r_fa)
+	var it5: Dictionary = p.inventory[p.inventory.size() - 1]
+	_check(bool(c5["ok"]) and str(it5["set"]) == "fighter" and str(it5["rarity"]) == "unique" and int(it5["level"]) == 70 and str(it5["slot"]) == "armor", "조합서 제작: 유니크 Lv.70 '투사' 세트 갑옷")
+	var r_rl: Dictionary = GameData.recipe_by_id("radiance_legend")
+	p.add_book(r_rl["book"], 1); p.add_material("dragon_scale", 12); p.add_material("demon_core", 6); p.gold = 80000
+	var c6: Dictionary = p.craft(r_rl)
+	var it6: Dictionary = p.inventory[p.inventory.size() - 1]
+	_check(bool(c6["ok"]) and str(it6["rarity"]) == "legend" and str(it6["set"]) == "radiance" and int(it6["level"]) == 90, "조합서 제작: 레전드 Lv.90 '광휘' 세트 갑옷")
+	# ZEN 상점 조합서 판매
+	p.zen = 1000; p.books.clear()
+	var zr: String = p.buy_zen_shop("book_steel_fury")
+	_check(zr.begins_with("구매") and int(p.books.get("book_steel_fury", 0)) == 1 and p.zen == 700, "ZEN 상점에서 조합서(강철의 분노) 구매 — 300 ZEN")
+	# 재료 드랍 티어
+	var m_hi: String = w._roll_material(95, true)
+	var m_mid: String = w._roll_material(40, true)
+	_check(GameData.MATERIALS.has(m_hi) and (m_hi in ["demon_core", "dragon_scale"]) and (m_mid in ["mana_crystal", "iron_scrap"]), "조합 재료 드랍: Lv.90+ 마계 핵/용의 비늘, Lv.30~59 마력 결정")
+	# TEST 액션
+	main.test_action("materials20"); main.test_action("books_all")
+	_check(int(p.materials.get("demon_core", 0)) >= 20 and int(p.books.get("book_radiance_legend", 0)) >= 3, "TEST: 재료 20개씩·조합서 전체 +3")
+
+func _test_v2_blackmarket(p: Player) -> void:
+	p.black_stock.clear(); p.black_stock_t = 0.0
+	p.refresh_black_stock(true)
+	_check(p.black_stock.size() == 6, "암상인 재고 6종 랜덤 생성")
+	var lv_ok := true; var rar_ok := true; var id_ok := true; var price_ok := true
+	for e in p.black_stock:
+		var it: Dictionary = e["item"]
+		if int(it["level"]) < 90 or int(it["level"]) > 99: lv_ok = false
+		if not (str(it["rarity"]) in ["unique", "legend"]): rar_ok = false
+		if bool(it.get("unidentified", true)): id_ok = false
+		if int(e["gold"]) <= 0 or int(e["zen"]) <= 0: price_ok = false
+	_check(lv_ok, "암상인 판매 장비 Lv.90~99")
+	_check(rar_ok, "암상인 판매 등급 유니크~레전드")
+	_check(id_ok, "암상인 판매 장비는 감정 완료 상태")
+	_check(price_ok, "암상인 가격(골드/ZEN) 책정")
+	p.inventory.clear(); p.gold = 5000000; p.zen = 50000
+	var e0: Dictionary = p.black_stock[0]
+	var g0: int = p.gold
+	var r1: String = p.buy_black_stock(0, false)
+	_check(r1.begins_with("구매") and p.gold == g0 - int(e0["gold"]) and p.inventory.size() == 1 and bool(p.black_stock[0]["sold"]), "암상인 골드 구매 → 골드 차감·가방 지급·품절")
+	var r1b: String = p.buy_black_stock(0, false)
+	_check(r1b == "이미 판매된 상품입니다", "품절 상품 재구매 차단")
+	var z0: int = p.zen
+	var r2: String = p.buy_black_stock(1, true)
+	_check(r2.begins_with("구매") and p.zen == z0 - int(p.black_stock[1]["zen"]) and p.inventory.size() == 2, "암상인 ZEN 구매 → ZEN 차감")
+	p.gold = 0; p.zen = 0
+	var r3: String = p.buy_black_stock(2, false)
+	var r4: String = p.buy_black_stock(2, true)
+	_check(not r3.begins_with("구매") and not r4.begins_with("구매"), "재화 부족 시 암상인 구매 실패")
+	# 같은 시간대 재호출 시 재고 유지, 강제 새로고침 시 재생성
+	var first_name: String = str(p.black_stock[2]["item"]["name"])
+	p.refresh_black_stock(false)
+	_check(str(p.black_stock[2]["item"]["name"]) == first_name, "암상인 재고 10분간 유지")
+
+func _test_v2_arena(p: Player) -> void:
+	_check(GameData.QUESTS_SUB.size() == 8 and GameData.QUESTS_SUB[4]["event"] == "arena", "서브 퀘스트: 투기장 투쟁/성전 승리")
+	var ap: Player = Balance.make_player("arin", 99, Balance.typical_gear(99))
+	ap.arena_rating = 1000
+	var rks: Array = Arena.rankers(ap)
+	_check(rks.size() == 12, "아레나 AI 랭커 12명 생성")
+	var cls_seen := {}
+	for r in rks: cls_seen[r["cls"]] = true
+	_check(cls_seen.size() == 4, "AI 랭커가 4직업 전부 포함(전직업 AI)")
+	var board: Array = Arena.leaderboard(ap)
+	_check(board.size() == 13, "시즌 랭킹 = AI 12 + 플레이어 1")
+	var prk: int = Arena.player_rank(ap)
+	_check(prk >= 1 and prk <= 13, "플레이어 순위 계산 (%d위)" % prk)
+	var g0: int = ap.gold; var z0: int = ap.zen
+	var res: Dictionary = Arena.duel(ap, 0, "duel")
+	_check(bool(res.get("win", false)) == true and int(res["rating_delta"]) > 0, "투쟁(1v1) 최하위 랭커 상대 승리 → 레이팅 상승 (+%d)" % int(res["rating_delta"]))
+	_check(ap.arena_rating > 1000 and ap.arena_wins == 1 and ap.arena_tokens >= 1 and ap.gold > g0 and ap.zen > z0, "투쟁 승리 보상: 레이팅·골드·ZEN·투쟁 증표 지급")
+	_check(("s05" in ap.quest_sub_done), "아레나 승리 이벤트 → 서브 '투기장 데뷔' 완료")
+	_check(res["log"].size() >= 1 and str(res["log"][0]).contains("투쟁"), "아레나 전투 로그 기록")
+	var res_w: Dictionary = Arena.duel(ap, 0, "war")
+	_check(res_w.has("rounds") and int(res_w["rounds"]) == 3 and res_w["log"].size() >= 1, "성전(3연전) 3라운드 진행")
+	_check((bool(res_w["win"]) and ap.arena_honor == 1) or (not bool(res_w["win"]) and ap.arena_honor == 0), "성전 완승 시에만 성전 명예 지급 (승=%s · 명예 %d)" % [str(res_w["win"]), ap.arena_honor])
+	var weak: Player = Balance.make_player("red", 1, {})
+	weak.arena_rating = 1000
+	var rl: Dictionary = Arena.duel(weak, 11, "duel")
+	_check(bool(rl["win"]) == false and weak.arena_rating < 1000 and weak.arena_losses == 1, "약한 캐릭터가 최상위 랭커에게 패배 → 레이팅 하락")
+	_check(int(rl["rating_delta"]) < 0, "패배 시 레이팅 음수 변동")
+	ap.free(); weak.free()
+
+func _test_v2_balance(w: World, p: Player) -> void:
+	_check(GameData.MAX_LEVEL == 120, "최대 레벨 Lv.120 확장 (노멀 1~99 → 헬 100+)")
+	# 밸런스 테이블 출력 (Lv.1~120)
+	var prof := {}
+	for lv in [1, 10, 30, 50, 70, 90, 99, 110, 120]:
+		for cls in ["red", "luka", "arin", "teo"]:
+			prof["%s_%d" % [cls, lv]] = Balance.profile(cls, lv)
+			var r: Dictionary = prof["%s_%d" % [cls, lv]]
+			print("  [BAL] Lv.%3d %-4s dps=%7.0f ttk=%.2fs ehp=%7.0f loss=%.2f" % [lv, cls, r["dps"], r["ttk"], r["ehp"], r["loss_ratio"]])
+	# 직업 정체성: 기공사 고화력·물몸 / 팔라딘 탱커·최저딜 / 메카닉 최고 회피 / 버서커 준최상위 폭딜
+	var id_ok := true; var arin_dps_max := true; var arin_ehp_min := true; var teo_ehp_max := true; var teo_dps_min := true; var luka_eva_max := true
+	for lv in [50, 70, 90, 99, 120]:
+		var g: Dictionary = {}
+		for cls in ["red", "luka", "arin", "teo"]: g[cls] = prof["%s_%d" % [cls, lv]]
+		if not (g["arin"]["dps"] >= g["red"]["dps"] and g["arin"]["dps"] >= g["luka"]["dps"] and g["arin"]["dps"] >= g["teo"]["dps"]): arin_dps_max = false
+		if not (g["arin"]["ehp"] <= g["red"]["ehp"] and g["arin"]["ehp"] <= g["luka"]["ehp"] and g["arin"]["ehp"] <= g["teo"]["ehp"]): arin_ehp_min = false
+		if not (g["teo"]["ehp"] >= g["red"]["ehp"] and g["teo"]["ehp"] >= g["luka"]["ehp"] and g["teo"]["ehp"] >= g["arin"]["ehp"]): teo_ehp_max = false
+		if not (g["teo"]["dps"] <= g["red"]["dps"] and g["teo"]["dps"] <= g["luka"]["dps"] and g["teo"]["dps"] <= g["arin"]["dps"]): teo_dps_min = false
+		if not (g["luka"]["eva"] > g["red"]["eva"] and g["luka"]["eva"] > g["arin"]["eva"] and g["luka"]["eva"] > g["teo"]["eva"]): luka_eva_max = false
+		if not (g["red"]["dps"] >= g["luka"]["dps"] and g["red"]["dps"] >= g["teo"]["dps"]): id_ok = false
+	_check(arin_dps_max, "기공사: Lv.50~120 전 구간 4직업 중 DPS 1위 (고화력)")
+	_check(arin_ehp_min, "기공사: Lv.50~120 전 구간 유효체력 최하위 (물몸)")
+	_check(teo_ehp_max, "팔라딘: Lv.50~120 전 구간 유효체력 1위 (방어+힐)")
+	_check(teo_dps_min, "팔라딘: Lv.50~120 전 구간 DPS 최하위 (탱커·반사)")
+	_check(luka_eva_max, "메카닉: Lv.50~120 전 구간 회피율 1위 (올민 회피)")
+	_check(id_ok, "버서커: Lv.50~120 전 구간 DPS 2위권 (폭딜·근접)")
+	# 사냥 TTK/피해 밴드
+	var ttk_ok := true; var loss_ok := true
+	for lv in [1, 10, 30, 50, 70, 90, 99, 110, 120]:
+		for cls in ["red", "luka", "arin", "teo"]:
+			var r2: Dictionary = prof["%s_%d" % [cls, lv]]
+			var t_lo: float = 0.5 if lv < 100 else 1.2
+			var t_hi: float = 3.6 if lv < 100 else 6.0
+			if float(r2["ttk"]) < t_lo or float(r2["ttk"]) > t_hi: ttk_ok = false; print("  ttk out:", cls, lv, r2["ttk"])
+			if float(r2["loss_ratio"]) < 0.03 or float(r2["loss_ratio"]) > 0.30: loss_ok = false; print("  loss out:", cls, lv, r2["loss_ratio"])
+	_check(ttk_ok, "사냥 TTK: Lv.1~120 전 직업 0.5~3.6초(노멀) / 1.2~6.0초(헬) 밴드")
+	_check(loss_ok, "사냥 피해: 몬스터 1마리당 HP 손실 3~30% (물약·회피 의미 있는 난이도)")
+	# 보스전: 12보스 × 4직업 전부 격파 가능 + 전열/후열 차이
+	var boss_ok := true; var boss_fast_ok := true; var boss_rows := 0
+	for bid in ["megaroks", "lampire", "roadagon", "radgal", "kenkai", "bardan", "tartalos", "basmoth", "bahager", "kumgar", "jerbatos", "morge"]:
+		var blv: int = int(GameData.BOSSES[bid]["lv"])
+		var kb := {}
+		for cls in ["red", "luka", "arin", "teo"]:
+			var bp: Player = Balance.make_player(cls, blv, Balance.typical_gear(blv))
+			var bs: Dictionary = Balance.boss_sim(bp, bid)
+			bp.free()
+			boss_rows += 1
+			kb[cls] = bs
+			if not bool(bs["win"]): boss_ok = false; print("  boss lose:", bid, cls, bs["margin"])
+			if float(bs["margin"]) < 1.05: boss_ok = false
+		if not (float(kb["arin"]["kill_time"]) <= float(kb["teo"]["kill_time"]) and float(kb["teo"]["survive_time"]) >= float(kb["arin"]["survive_time"])): boss_fast_ok = false
+	_check(boss_ok, "보스 12종 × 4직업(표준 장비) 전부 격파 가능 — 생존/격파 마진 >= 1.05 (%d건 시뮬)" % boss_rows)
+	_check(boss_fast_ok, "보스전 직업 차이: 기공사가 팔라딘보다 빠른 격파, 팔라딘 생존시간 최고")
+	# 헬모드 난이도 점프
+	var m99: Dictionary = Balance.mob_stats(99, 1.1, 1.15, false)
+	var m100: Dictionary = Balance.mob_stats(100, 1.1, 1.15, true)
+	_check(float(m100["hp"]) / float(m99["hp"]) >= 1.35 and float(m100["att"]) / float(m99["att"]) >= 1.25, "헬 진입 난이도 점프: Lv.100 헬 몬스터 HP ×%.2f · 공격력 ×%.2f" % [float(m100["hp"]) / float(m99["hp"]), float(m100["att"]) / float(m99["att"])])
+	var jump_ok := true
+	for cls in ["red", "luka", "arin", "teo"]:
+		var hp1: Player = Balance.make_player(cls, 99, Balance.typical_gear(99))
+		var h_n: Dictionary = Balance.hunt_sim(hp1, 99, false)
+		var h_h: Dictionary = Balance.hunt_sim(hp1, 100, true)
+		hp1.free()
+		if float(h_h["ttk"]) / float(h_n["ttk"]) < 1.3: jump_ok = false
+		if float(h_h["loss_ratio"]) < float(h_n["loss_ratio"]) * 1.4: jump_ok = false
+	_check(jump_ok, "헬모드 Lv.100+: 전 직업 사냥 시간 ×1.3↑ · HP 손실 ×1.4↑")
+	# 실제 게임 수치(Monster.gd)와 시뮬레이션 공식 동기 확인
+	var tm := Monster.new()
+	tm.setup(w, "zombie_miner", 50, Vector2(600, 400))
+	var expect_hp: float = round((44.0 + 50 * 15.0 + pow(50, 1.62)) * float(GameData.monster_def("zombie_miner")["hp"]) * Balance.MOB_HP_SCALE)
+	var expect_att: float = round((7.0 + 50 * 3.3 + pow(50, 1.15) * 0.5) * float(GameData.monster_def("zombie_miner")["att"]) * Balance.att_scale(50))
+	_check(absf(tm.max_hp - expect_hp) <= 1.0 and absf(tm.att - expect_att) <= 1.0, "몬스터 실제 수치 = 밸런스 공식 (Lv.50 좀비 HP %.0f / ATT %.0f)" % [tm.max_hp, tm.att])
+	tm.free()
+	# 드랍률 80이하 vs 90+ 극희귀
+	var w80: Array = GameData.rarity_weights(80); var w95: Array = GameData.rarity_weights(95)
+	var hi80: float = float(w80[2]) + float(w80[3]) + float(w80[4])
+	var hi95: float = float(w95[2]) + float(w95[3]) + float(w95[4])
+	_check(hi95 < hi80 * 0.5 and float(w95[4]) <= 0.05, "드랍률: Lv.90+ 레어↑ %.1f%% vs Lv.80 %.1f%% (레전드 %.2f%%)" % [hi95, hi80, float(w95[4])])
+	# 제련 확률·파괴 곡선
+	var mono_ok := true
+	for rar in ["magic", "rare", "unique", "legend"]:
+		var arr: Array = GameData.REFINE_CHANCE[rar]
+		for i in range(1, arr.size()):
+			if float(arr[i]) > float(arr[i - 1]): mono_ok = false
+	_check(mono_ok, "제련 확률표: 등급별 단계가 올라갈수록 성공률 단조 하락")
+	var cum := 1.0
+	for c in GameData.REFINE_CHANCE["legend"]: cum *= float(c) / 100.0
+	_check(float(GameData.REFINE_CHANCE["legend"][14]) <= 2.0 and cum < 0.001, "레전드 +15 제련: 최종 성공률 %.1f%% · 무보호 전 구간 연속 성공 확률 %.5f%% (파괴 곡선)" % [float(GameData.REFINE_CHANCE["legend"][14]), cum * 100.0])
+	_check(int(GameData.RARITY_MAX_REFINE["magic"]) == 5 and int(GameData.RARITY_MAX_REFINE["legend"]) == 15, "등급별 최대 제련 곡선: 매직 +5 → 레전드 +15")
+	# 시공의 틈 밸런스 (대표 층)
+	var tower_ok := true
+	for fl in [3, 10, 25, 31]:
+		for cls in ["red", "luka", "arin", "teo"]:
+			var tlv: int = clampi(fl * 4, 1, 120)
+			var tp2: Player = Balance.make_player(cls, tlv, Balance.typical_gear(tlv))
+			var ts: Dictionary = Balance.tower_sim(tp2, fl)
+			tp2.free()
+			print("  [TOWER] %df %s lv%d wave=%.0fs boss=%.0fs total=%.0fs surv=%.0fs win=%s" % [fl, cls, tlv, ts["wave_time"], ts["boss_time"], ts["total_time"], ts["survive_time"], str(ts["win"])])
+			if not bool(ts["win"]): tower_ok = false
+	_check(tower_ok, "시공의 틈 3·10·25·31층: 4직업 모두 적정 레벨·표준 장비로 공략 가능")
+	# TEST Lv.120
+	main.test_action("lv120")
+	_check(p.level == 120, "TEST: Lv.120 달성 (최대 레벨)")

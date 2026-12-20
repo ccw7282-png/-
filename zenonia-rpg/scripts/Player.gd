@@ -67,6 +67,19 @@ var boss_kills := {}   # boss_id → 처치 횟수
 var exp_boost_t := 0.0
 var drop_boost_t := 0.0
 var auto_potion_pct := 50
+# --- v0.2.0 신규: 조합 재료/조합서 · 퀘스트 · 아레나 · 암상인
+var materials := {}          # material_id → 수량
+var books := {}              # recipe_id → 조합서 보유 수량
+var quest_main := 0          # 현재 메인 퀘스트 인덱스(GameData.QUESTS_MAIN)
+var quest_prog := {}         # quest_id → 진행도
+var quest_sub_done: Array = []
+var arena_rating := 1000
+var arena_wins := 0
+var arena_losses := 0
+var arena_tokens := 0
+var arena_honor := 0
+var black_stock: Array = []
+var black_stock_t := 0.0
 
 # --- 전투 상태
 var facing := Vector2(1, 0)
@@ -95,12 +108,16 @@ var anim_frames := 4
 var anim_fps := 8.0
 var anim_t := 0.0
 var sprite: Sprite2D
+var tex_idle: Texture2D = null
+var tex_atk: Texture2D = null
 var aura_t := 0.0
 var idle_sfx_t := 0.0
+var cast_anim_t := 0.0
+var step_sfx_t := 0.0
 
-const SHEET_COLS := 6
-const SHEET_ROWS := 5
-const FRAME := 128
+# v0.2.0 SD 스프라이트: 단일 고해상 일러스트 2장(idle/atk) + 절차적 기울기·탄성·잔상 애니메이션
+const SPRITE_SCALE := 0.5
+const SPRITE_POS := Vector2(0, -62)
 
 func setup(p_world, class_id: String) -> void:
 	world = p_world
@@ -108,12 +125,13 @@ func setup(p_world, class_id: String) -> void:
 	data = GameData.CLASSES[cls]
 	z_index = 0
 	sprite = Sprite2D.new()
-	sprite.texture = load("res://assets/img/player_%s.png" % cls)
-	sprite.hframes = SHEET_COLS
-	sprite.vframes = SHEET_ROWS
-	sprite.frame = 0
-	sprite.scale = Vector2(1.18, 1.18)
-	sprite.offset = Vector2(0, -18)
+	tex_idle = load("res://assets/img/player_%s.png" % cls)
+	sprite.texture = tex_idle
+	var atk_path := "res://assets/img/player_%s_atk.png" % cls
+	if ResourceLoader.exists(atk_path): tex_atk = load(atk_path)
+	sprite.centered = true
+	sprite.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)
+	sprite.position = SPRITE_POS
 	add_child(sprite)
 	# 시작 스킬 슬롯: 첫 액티브 2개
 	var act: Array = []
@@ -279,11 +297,15 @@ func recalc() -> void:
 	var sp_pct_total: float = float(pct["sp_pct"]) + bonus_pct["sp_pct"] + _buff_val("sp_pct")
 	att = (att_raw + float(flat["att"]) + float(bonus_flat["att"])) * (1.0 + att_pct_total / 100.0)
 	def = (def_raw + float(flat["def"])) * (1.0 + def_pct_total / 100.0)
+	# v0.2.0 직업 정체성 특성 (기공술사: 고화력·물몸)
+	if cls == "arin": att *= 1.06
 	var old_max_hp := max_hp; var old_max_sp := max_sp
 	max_hp = maxf(10.0, round((hp_raw + float(flat["hp"])) * (1.0 + hp_pct_total / 100.0)))
+	if cls == "arin": max_hp = maxf(10.0, round(max_hp * 0.90))
 	max_sp = maxf(10.0, round((sp_raw + float(flat["sp"])) * (1.0 + sp_pct_total / 100.0)))
 	hit = hit * (1.0 + (float(pct["hit_pct"]) + bonus_pct["hit_pct"]) / 100.0)
 	eva = eva * (1.0 + (float(pct["eva_pct"]) + bonus_pct["eva_pct"]) / 100.0)
+	if cls == "luka": eva += 10.0   # 건슬링거 메카닉: 올민 회피 (회피율 +10%)
 	speed_pct = float(flat["speed"]) + b_speed + _buff_val("speed") - (35.0 if status["shrink"] > 0.0 else 0.0) - (28.0 if status["slow"] > 0.0 else 0.0)
 	gold_gain = float(flat["gold_gain"]) + b_gold_gain
 	gold_drop = float(flat["gold_drop"]) + b_gold_drop
@@ -293,6 +315,7 @@ func recalc() -> void:
 	sp_reduce = minf(70.0, float(flat["sp_reduce"]) + b_sp_reduce)
 	cdr = minf(60.0, float(flat["cdr"]) + b_cdr)
 	reflect = float(flat["reflect"]) + b_reflect
+	if cls == "teo": reflect += 15.0   # 성기사 팔라딘: 기본 피해 반사 15%
 	att_pct = att_pct_total
 	stat_block = S
 	if old_max_hp > 0.0 and max_hp != old_max_hp:
@@ -336,7 +359,8 @@ func gain_exp(amount: float) -> void:
 		hp = max_hp; sp = max_sp
 		leveled_up.emit(level)
 	if ups > 0:
-		world.on_player_level_up(ups)
+		if world != null: world.on_player_level_up(ups)
+		quest_event("level", str(level))
 	stats_changed.emit()
 
 func allocate_stat(k: String) -> bool:
@@ -440,9 +464,11 @@ func make_item(item_level: int, rarity: String, slot: String, set_id: String = "
 	return it
 
 func item_display_name(it: Dictionary) -> String:
-	var nm := ""
+	var nm := str(it.get("custom_name", ""))
 	var sid: String = str(it.get("set", ""))
-	if sid != "" and GameData.SETS.has(sid):
+	if nm != "":
+		pass
+	elif sid != "" and GameData.SETS.has(sid):
 		var set_name: String = GameData.SETS[sid]["name"]
 		if it["slot"] == "weapon":
 			nm = "%s의 %s" % [set_name, GameData.WEAPON_NAME.get(it["cls"], "무기")]
@@ -551,6 +577,7 @@ func synth_stone(idx_a: int, idx_b: int) -> Dictionary:
 	var lv: int = int(round((float(a["level"]) + float(b["level"])) / 2.0))
 	var hi_i := maxi(idx_a, idx_b); var lo_i := mini(idx_a, idx_b)
 	inventory.remove_at(hi_i); inventory.remove_at(lo_i)
+	quest_event("synth", "")
 	return make_stone(rarity, lv)
 
 func make_stone(rarity: String, lv: int) -> Dictionary:
@@ -608,6 +635,8 @@ func refine_item(it: Dictionary, use_protect: bool = false) -> Dictionary:
 	if randf() * 100.0 < chance:
 		it["refine"] = int(it.get("refine", 0)) + 1
 		it["name"] = item_display_name(it)
+		quest_event("refine", str(it["rarity"]))
+		quest_event("refine_stage", str(int(it["refine"])))
 		return {"result": "success", "msg": "제련 성공! +%d" % it["refine"]}
 	# 실패
 	if protect_used:
@@ -636,6 +665,7 @@ func evolve_item(it: Dictionary) -> Dictionary:
 	var inc: float = randf_range(GameData.EVOLVE_MIN_PCT, GameData.EVOLVE_MAX_PCT) / 100.0
 	it["evo"] = float(it.get("evo", 0.0)) + inc
 	it["name"] = item_display_name(it)
+	quest_event("evolve", str(it["rarity"]))
 	return {"result": "success", "msg": "진화 성공! 누적 능력치 +%.1f%%" % (float(it["evo"]) * 100.0), "inc": inc * 100.0}
 
 # ---- 소모품/상점
@@ -698,7 +728,9 @@ func buy_zen_shop(key: String) -> String:
 		"exp_booster": exp_boost_t = maxf(exp_boost_t, 600.0)
 		"drop_booster": drop_boost_t = maxf(drop_boost_t, 600.0)
 		_:
-			if key.begins_with("av_"):
+			if GameData.recipe_for_book(key).size() > 0:
+				books[key] = int(books.get(key, 0)) + 1
+			elif key.begins_with("av_"):
 				if not (key in avatars_owned): avatars_owned.append(key)
 				avatar = key
 	recalc()
@@ -811,6 +843,9 @@ func cast_skill(id: String, dir: Vector2) -> bool:
 	var inv_t := 0.9 if s["type"] == "active" else 0.45
 	if bool(s.get("invinc", false)): invincible_t = maxf(invincible_t, inv_t)
 	anim_t = 0.0
+	cast_anim_t = 0.35
+	if world != null and world.fx != null:
+		world.fx.spawn_afterimage(tex_atk if tex_atk != null else tex_idle, position + Vector2(facing.x * 14.0, -36.0), facing.x < 0.0, 0.0, SPRITE_SCALE * 1.08, Color(data["color"].r, data["color"].g, data["color"].b, 0.55), 0.22)
 	spawn_skill_anim()
 	world.on_player_cast(s, lv, facing)
 	return true
@@ -898,6 +933,8 @@ func _tick_timers(delta: float) -> void:
 		var hit_time: float = atk_dur * 0.36
 		if not atk_hit_done and elapsed >= hit_time:
 			atk_hit_done = true
+			if world != null and world.fx != null:
+				world.fx.spawn_afterimage(tex_atk if tex_atk != null else tex_idle, position + Vector2(atk_dir.x * 8.0, -36.0), atk_dir.x < 0.0, 0.0, SPRITE_SCALE * 1.06, Color(data["color"].r, data["color"].g, data["color"].b, 0.6), 0.18)
 			attack_hit_now()
 		if atk_t <= 0.0 and atk_buffer > 0.0:
 			atk_buffer = 0.0
@@ -907,6 +944,8 @@ func _tick_timers(delta: float) -> void:
 		dash_t -= delta
 		position += dash_dir * 1900.0 * delta
 		_clamp_pos()
+		if world != null and world.fx != null:
+			world.fx.spawn_afterimage(tex_idle, position + Vector2(0, -36.0), dash_dir.x < 0.0, 0.0, SPRITE_SCALE * 0.96, Color(0.75, 0.92, 1.0, 0.42), 0.16)
 		world.on_dash_step()
 	if status["stun"] > 0.0 or dead:
 		velocity = Vector2.ZERO
@@ -917,29 +956,60 @@ func _clamp_pos() -> void:
 
 func _update_anim(delta: float) -> void:
 	anim_t += delta
-	var row := 0; var frames := 4; var fps := 8.0
+	if cast_anim_t > 0.0: cast_anim_t = maxf(0.0, cast_anim_t - delta)
+	var base_pos := SPRITE_POS
+	var base_scale := Vector2(SPRITE_SCALE, SPRITE_SCALE)
+	if status["shrink"] > 0.0:
+		base_scale = Vector2(SPRITE_SCALE * 0.7, SPRITE_SCALE * 0.7)
+		base_pos = Vector2(0, -44)
+	var hflip: bool = facing.x < 0.0
+	var tex: Texture2D = tex_idle
+	var pos := base_pos
+	var rot := 0.0
+	var scl := base_scale
 	if dead:
-		row = 3; frames = 4; fps = 1.0
+		tex = tex_idle
+		rot = (-PI * 0.5) if facing.x >= 0.0 else (PI * 0.5)
+		scl = base_scale * Vector2(1.0, 0.9)
+		pos = Vector2(0, -22)
 	elif dash_t > 0.0:
-		row = 3; frames = 4; fps = 16.0
+		tex = tex_atk if tex_atk != null else tex_idle
+		hflip = dash_dir.x < 0.0
+		rot = -0.22 if hflip else 0.22
+		scl = base_scale * Vector2(1.14, 0.88)
+		pos = base_pos + Vector2(0, -4)
 	elif atk_t > 0.0:
-		row = 2; frames = 6; fps = 6.0 / maxf(0.12, atk_dur)
+		tex = tex_atk if tex_atk != null else tex_idle
+		var k: float = clampf(1.0 - atk_t / maxf(0.05, atk_dur), 0.0, 1.0)
+		hflip = atk_dir.x < 0.0
+		var sw: float = sin(k * PI)
+		rot = -sw * 0.13 if hflip else sw * 0.13
+		pos = base_pos + Vector2(atk_dir.x * sw * 11.0, -sw * 4.0)
+		scl = base_scale * (1.0 + 0.07 * sw)
+	elif cast_anim_t > 0.0:
+		tex = tex_atk if tex_atk != null else tex_idle
+		var ck: float = clampf(1.0 - cast_anim_t / 0.35, 0.0, 1.0)
+		hflip = facing.x < 0.0
+		var sw2: float = sin(ck * PI)
+		rot = 0.06 * sw2 if hflip else -0.06 * sw2
+		pos = base_pos + Vector2(0, -6.0 * sw2)
+		scl = base_scale * (1.0 + 0.10 * sw2)
 	elif is_moving:
-		row = 1; frames = 6; fps = 11.0
-	if row != anim_row:
-		anim_row = row; anim_frames = frames; anim_fps = fps; anim_t = 0.0
-	var f := int(anim_t * fps) % frames
-	if row == 0 and cooldowns.size() > 0 and _any_cast_anim():
-		f = int(anim_t * 8.0) % 4; sprite.frame = 4 * SHEET_COLS + f
+		var ph := anim_t * 11.0
+		var hop: float = absf(sin(ph))
+		pos = base_pos + Vector2(0, -hop * 5.0)
+		rot = (-sin(ph) if hflip else sin(ph)) * 0.07
+		scl = base_scale * Vector2(1.0 + 0.02 * hop, 1.0 - 0.02 * hop)
+		step_sfx_t -= delta
 	else:
-		sprite.frame = row * SHEET_COLS + f
-	if atk_t > 0.0:
-		sprite.rotation = sin(clampf(1.0 - atk_t / atk_dur, 0.0, 1.0) * PI) * 0.12 * (1.0 if facing.x >= 0 else -1.0)
-	else:
-		sprite.rotation = lerp_angle(sprite.rotation, 0.0, minf(1.0, delta * 14.0))
-	sprite.flip_h = facing.x < 0.0 and not (atk_t > 0.0 and absf(atk_dir.x) > 0.2 and atk_dir.x < 0.0) if atk_t <= 0.0 else (atk_dir.x < 0.0)
-	if atk_t > 0.0:
-		sprite.flip_h = atk_dir.x < 0.0
+		var ph2 := anim_t * 3.0
+		pos = base_pos + Vector2(0, sin(ph2) * 1.6)
+		scl = base_scale * Vector2(1.0, 1.0 + 0.015 * sin(ph2))
+	sprite.texture = tex
+	sprite.flip_h = hflip
+	sprite.position = pos
+	sprite.rotation = rot
+	sprite.scale = scl
 	is_moving = false
 
 var is_moving := false
@@ -956,22 +1026,18 @@ func _update_visuals(delta: float) -> void:
 	# 그림자 겸 오라
 	aura_t += delta
 	var mod := Color(1, 1, 1, 1)
-	if invincible_t > 0.0: mod = Color(1.0, 1.0, 1.0, 0.75) if dash_t <= 0 else Color(0.7, 0.9, 1.0, 0.85)
-	if status["shrink"] > 0.0:
-		sprite.scale = Vector2(0.72, 0.72)
-	elif dead:
-		sprite.scale = Vector2(1.18, 0.8)
-	else:
-		sprite.scale = Vector2(1.18, 1.18)
+	if invincible_t > 0.0: mod = Color(1.0, 1.0, 1.0, 0.78) if dash_t <= 0 else Color(0.75, 0.92, 1.0, 0.88)
+	if dead: mod = Color(0.85, 0.8, 0.85, 0.85)
 	sprite.modulate = mod
 	if status["stun"] > 0.0 and status["shrink"] <= 0.0:
 		sprite.modulate = Color(1.0, 0.85, 0.5)
 	queue_redraw()
 
 func _draw() -> void:
-	# 그림자
-	draw_set_transform(Vector2(0, 34), 0.0, Vector2(1.0, 0.42))
-	draw_circle(Vector2.ZERO, 34.0, Color(0, 0, 0, 0.32))
+	# 발밑 반투명 타원 그림자
+	draw_set_transform(Vector2(0, 2), 0.0, Vector2(1.0, 0.38))
+	draw_circle(Vector2.ZERO, 32.0, Color(0, 0, 0, 0.36))
+	draw_circle(Vector2.ZERO, 20.0, Color(0, 0, 0, 0.22))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# 아바타 오라
 	if avatar != "" and GameData.AVATARS.has(avatar):
@@ -991,10 +1057,152 @@ func _draw() -> void:
 	if fairy_tex != null:
 		var fpos := Vector2(cos(aura_t * 1.6) * 52.0, -58.0 + sin(aura_t * 2.2) * 10.0)
 		var ec: Color = GameData.FAIRY_ELEMENTS.get(fe, {}).get("color", Color(1, 1, 1))
-		draw_arc(fpos, 17.0 + sin(aura_t * 5.0) * 2.0, 0, TAU, 16, Color(ec.r, ec.g, ec.b, 0.5), 2.0)
-		draw_set_transform(fpos, sin(aura_t * 2.0) * 0.15, Vector2(0.85, 0.85))
-		draw_texture_rect_region(fairy_tex, Rect2(-32, -32, 64, 64), Rect2(0, 0, 64, 64))
+		draw_circle(fpos, 24.0 + sin(aura_t * 5.0) * 2.0, Color(ec.r, ec.g, ec.b, 0.16))
+		draw_arc(fpos, 22.0 + sin(aura_t * 5.0) * 2.0, 0, TAU, 18, Color(ec.r, ec.g, ec.b, 0.55), 2.0)
+		draw_set_transform(fpos, sin(aura_t * 2.0) * 0.15, Vector2(0.5, 0.5))
+		draw_texture_rect(fairy_tex, Rect2(-64, -64, 128, 128), false)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+# ============================================================ v0.2.0 조합서 제작 / 재료 / 퀘스트 / 아레나 / 암상인
+func add_material(id: String, n: int = 1) -> void:
+	materials[id] = int(materials.get(id, 0)) + n
+
+func add_book(book_id: String, n: int = 1) -> void:
+	books[book_id] = int(books.get(book_id, 0)) + n
+
+func can_craft(recipe: Dictionary) -> String:
+	if recipe.is_empty(): return "없는 조합서"
+	var book_id: String = str(recipe["book"])
+	if int(books.get(book_id, 0)) <= 0: return "조합서 부족 (%s)" % str(recipe["book_name"])
+	var need: Dictionary = recipe["need"]
+	for m in need.keys():
+		if int(materials.get(m, 0)) < int(need[m]):
+			return "%s 부족 (%d/%d)" % [str(GameData.MATERIALS[m]["name"]), int(materials.get(m, 0)), int(need[m])]
+	if gold < int(recipe["gold"]): return "골드 부족 (%d 필요)" % int(recipe["gold"])
+	if inventory.size() >= inv_size: return "가방이 가득 찼습니다"
+	return ""
+
+func craft(recipe: Dictionary) -> Dictionary:
+	var err: String = can_craft(recipe)
+	if err != "": return {"ok": false, "msg": err}
+	var book_id: String = str(recipe["book"])
+	books[book_id] = int(books.get(book_id, 0)) - 1
+	var need: Dictionary = recipe["need"]
+	for m in need.keys(): materials[m] = int(materials.get(m, 0)) - int(need[m])
+	gold -= int(recipe["gold"])
+	var slot: String = str(recipe["slot"])
+	var it: Dictionary = make_item(int(recipe["lv"]), str(recipe["rarity"]), slot, str(recipe.get("set", "")), cls if slot == "weapon" else "", false)
+	it["custom_name"] = str(recipe["name"])
+	it["name"] = item_display_name(it)
+	add_item(it)
+	recalc()
+	quest_event("craft", str(recipe["id"]))
+	return {"ok": true, "msg": "제작 완료: %s" % str(it["name"]), "item": it}
+
+var quest_busy := false
+
+func active_quests() -> Array:
+	var out: Array = []
+	if quest_main >= 0 and quest_main < GameData.QUESTS_MAIN.size():
+		out.append({"q": GameData.QUESTS_MAIN[quest_main], "main": true})
+	for q2 in GameData.QUESTS_SUB:
+		if not (q2["id"] in quest_sub_done):
+			out.append({"q": q2, "main": false})
+	return out
+
+func quest_progress(qid: String) -> int:
+	return int(quest_prog.get(qid, 0))
+
+func quest_event(event: String, value: String = "", amount: int = 1) -> Array:
+	## 이벤트를 퀘스트 진행도에 반영하고 완료된 퀘스트 목록을 반환 (자동 보상 지급 + 메인 진행)
+	var completed: Array = []
+	if quest_busy: return completed
+	for entry in active_quests():
+		var q: Dictionary = entry["q"]
+		if str(q["event"]) != event: continue
+		var tgt: String = str(q.get("target", ""))
+		var ok := false
+		if tgt == "": ok = true
+		elif event in ["level", "tower", "refine_stage"]:
+			ok = value.is_valid_int() and int(value) >= int(tgt)
+		else:
+			ok = (tgt == value)
+		if not ok: continue
+		var qid: String = str(q["id"])
+		var cur: int = int(quest_prog.get(qid, 0)) + amount
+		quest_prog[qid] = cur
+		if cur >= int(q.get("count", 1)):
+			completed.append(entry)
+	if completed.is_empty(): return completed
+	quest_busy = true
+	for entry in completed:
+		var q2: Dictionary = entry["q"]
+		_grant_quest_reward(q2)
+		if bool(entry["main"]):
+			quest_main = int(quest_main) + 1
+		else:
+			if not (q2["id"] in quest_sub_done): quest_sub_done.append(q2["id"])
+		quest_prog.erase(q2["id"])
+	quest_busy = false
+	return completed
+
+func _grant_quest_reward(q: Dictionary) -> void:
+	var rw: Dictionary = q.get("rw", {})
+	gold += int(rw.get("gold", 0))
+	consumables["scroll_identify"] = int(consumables.get("scroll_identify", 0)) + int(rw.get("ident", 0))
+	if rw.has("book"):
+		var bk: String = str(rw["book"])
+		if not (bk in quest_books_given):
+			quest_books_given.append(bk)
+			add_book(bk, 1)
+	if int(rw.get("exp", 0)) > 0:
+		gain_exp(float(rw["exp"]))
+
+var quest_books_given: Array = []
+
+# ---- 암상인 (Lv.90+ 고레벨 장비/세트 랜덤 판매)
+func refresh_black_stock(force: bool = false) -> void:
+	var now: float = Time.get_unix_time_from_system()
+	if not force and black_stock.size() > 0 and (now - black_stock_t) < 600.0: return
+	black_stock.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(now) ^ (level * 7919) ^ (arena_rating * 31) ^ (uid_counter * 131)
+	var sets_pool := ["radiance", "reaper", "", "", "radiance", "reaper"]
+	var rar_pool := ["unique", "legend", "legend", "unique", "legend", "legend"]
+	for i in 6:
+		var lv: int = rng.randi_range(90, 99)
+		var rarity: String = str(rar_pool[rng.randi() % rar_pool.size()])
+		var slot: String = str(GameData.SLOTS[rng.randi() % GameData.SLOTS.size()])
+		var sid: String = str(sets_pool[rng.randi() % sets_pool.size()])
+		var it: Dictionary = make_item(lv, rarity, slot, sid, cls if slot == "weapon" else "", false)
+		var rf: int = rng.randi_range(0, 5)
+		if rf > 0:
+			it["refine"] = rf
+			it["name"] = item_display_name(it)
+		var pg: int = int(round((160000.0 + lv * 4200.0) * (1.0 + 0.9 * rng.randf())))
+		var pz: int = int(round((1200.0 + lv * 26.0) * (1.0 + 0.7 * rng.randf())))
+		black_stock.append({"item": it, "gold": pg, "zen": pz, "sold": false})
+	black_stock_t = now
+
+func buy_black_stock(idx: int, pay_zen: bool) -> String:
+	if idx < 0 or idx >= black_stock.size(): return "없는 상품"
+	var entry: Dictionary = black_stock[idx]
+	if bool(entry.get("sold", false)): return "이미 판매된 상품입니다"
+	var cost_g: int = int(entry["gold"]); var cost_z: int = int(entry["zen"])
+	if pay_zen:
+		if zen < cost_z: return "ZEN이 부족합니다 (%d 필요)" % cost_z
+		zen -= cost_z
+	else:
+		if gold < cost_g: return "골드가 부족합니다 (%d 필요)" % cost_g
+		gold -= cost_g
+	var it: Dictionary = (entry["item"] as Dictionary).duplicate(true)
+	if not add_item(it):
+		if pay_zen: zen += cost_z
+		else: gold += cost_g
+		return "가방이 가득 찼습니다"
+	entry["sold"] = true
+	stats_changed.emit()
+	return "구매 완료: %s" % str(it["name"])
 
 # ============================================================ 저장/불러오기
 func to_save() -> Dictionary:
@@ -1006,6 +1214,9 @@ func to_save() -> Dictionary:
 		"avatar": avatar, "avatars_owned": avatars_owned.duplicate(), "uid_counter": uid_counter,
 		"map_id": map_id, "tower_floor": tower_floor, "hell": hell, "hell_unlocked": hell_unlocked, "unlocked_maps": unlocked_maps.duplicate(),
 		"kills": kills, "boss_kills": boss_kills.duplicate(), "exp_boost_t": exp_boost_t, "drop_boost_t": drop_boost_t, "auto_potion_pct": auto_potion_pct,
+		"materials": materials.duplicate(), "books": books.duplicate(), "quest_main": quest_main, "quest_prog": quest_prog.duplicate(), "quest_sub_done": quest_sub_done.duplicate(),
+		"arena_rating": arena_rating, "arena_wins": arena_wins, "arena_losses": arena_losses, "arena_tokens": arena_tokens, "arena_honor": arena_honor,
+		"black_stock": black_stock.duplicate(true), "black_stock_t": black_stock_t,
 		"pos": [position.x, position.y],
 	}
 
@@ -1028,6 +1239,12 @@ func from_save(d: Dictionary) -> void:
 	kills = int(d.get("kills", 0)); boss_kills = d.get("boss_kills", {}).duplicate()
 	exp_boost_t = float(d.get("exp_boost_t", 0.0)); drop_boost_t = float(d.get("drop_boost_t", 0.0))
 	auto_potion_pct = int(d.get("auto_potion_pct", 50))
+	materials = d.get("materials", {}).duplicate()
+	books = d.get("books", {}).duplicate()
+	quest_main = int(d.get("quest_main", 0)); quest_prog = d.get("quest_prog", {}).duplicate(); quest_sub_done = d.get("quest_sub_done", []).duplicate()
+	arena_rating = int(d.get("arena_rating", 1000)); arena_wins = int(d.get("arena_wins", 0)); arena_losses = int(d.get("arena_losses", 0))
+	arena_tokens = int(d.get("arena_tokens", 0)); arena_honor = int(d.get("arena_honor", 0))
+	black_stock = d.get("black_stock", []).duplicate(true); black_stock_t = float(d.get("black_stock_t", 0.0))
 	recalc()
 	hp = clampf(float(d.get("hp", max_hp)), 1.0, max_hp); sp = clampf(float(d.get("sp", max_sp)), 0.0, max_sp)
 	if d.has("pos"):

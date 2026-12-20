@@ -11,6 +11,9 @@ var beams: Array = []       # {p0, p1, color, width, t, life}
 var bolts: Array = []       # {pts, color, t, life}
 var particles: Array = []   # {pos, vel, color, size, t, life}
 var rings: Array = []       # {pos, color, r, r2, t, life, width}
+var afterimages: Array = [] # {tex, pos, flip, rot, scale, color, t, life}
+var npc_tex := {}
+var portal_tex: Texture2D = null
 var time := 0.0
 
 func setup(p_world) -> void:
@@ -19,6 +22,16 @@ func setup(p_world) -> void:
 	z_as_relative = false
 	font = load("res://assets/fonts/NotoSansKR.ttf")
 	font_b = font
+	for k in ["smith", "shop", "elder", "tower", "save", "hellguide", "black"]:
+		var p := "res://assets/img/npc_%s.png" % k
+		if ResourceLoader.exists(p): npc_tex[k] = load(p)
+	if ResourceLoader.exists("res://assets/img/obj_portal.png"):
+		portal_tex = load("res://assets/img/obj_portal.png")
+
+func spawn_afterimage(tex: Texture2D, pos: Vector2, flip: bool, rot: float, scale: float, color: Color, life: float = 0.2) -> void:
+	if tex == null: return
+	afterimages.append({"tex": tex, "pos": pos, "flip": flip, "rot": rot, "scale": scale, "color": color, "t": 0.0, "life": life})
+	if afterimages.size() > 36: afterimages.pop_front()
 
 func spawn_text(pos: Vector2, text: String, color: Color = Color(1, 1, 1), scale: float = 1.0) -> void:
 	texts.append({"pos": pos, "text": text, "color": color, "t": 0.0, "life": 0.85, "scale": scale, "vx": randf_range(-18, 18)})
@@ -56,6 +69,8 @@ func _process(delta: float) -> void:
 	bolts = bolts.filter(func(b): return b["t"] < b["life"])
 	for r in rings: r["t"] += delta
 	rings = rings.filter(func(r): return r["t"] < r["life"])
+	for a in afterimages: a["t"] += delta
+	afterimages = afterimages.filter(func(a): return a["t"] < a["life"])
 	for p in particles:
 		p["t"] += delta; p["pos"] += p["vel"] * delta; p["vel"] *= (1.0 - 2.6 * delta)
 	particles = particles.filter(func(p): return p["t"] < p["life"])
@@ -69,6 +84,7 @@ func _draw() -> void:
 	_draw_telegraphs()
 	_draw_loots()
 	_draw_projectiles()
+	_draw_afterimages()
 	_draw_player_skill_fx()
 	_draw_effects()
 	_draw_texts()
@@ -77,44 +93,67 @@ func _draw_gates() -> void:
 	for g in world.active_gates():
 		var pos: Vector2 = g["pos"]
 		var col: Color = g.get("color", Color(0.45, 0.8, 1.0))
-		if not bool(g.get("open", true)): col = Color(0.6, 0.3, 0.3)
+		var open: bool = bool(g.get("open", true))
+		if not open: col = Color(0.6, 0.3, 0.3)
 		var pulse := 0.5 + 0.5 * sin(time * 3.4 + pos.x * 0.01)
-		draw_set_transform(pos + Vector2(0, 18), 0.0, Vector2(1.0, 0.42))
-		draw_circle(Vector2.ZERO, 46.0 + pulse * 5.0, Color(col.r, col.g, col.b, 0.28))
-		draw_arc(Vector2.ZERO, 48.0, 0, TAU, 24, Color(col.r, col.g, col.b, 0.85), 4.0)
-		draw_arc(Vector2.ZERO, 34.0, time * 1.6, time * 1.6 + PI * 1.2, 16, Color(1, 1, 1, 0.5), 3.0)
+		draw_set_transform(pos + Vector2(0, 22), 0.0, Vector2(1.0, 0.42))
+		draw_circle(Vector2.ZERO, 54.0 + pulse * 6.0, Color(col.r, col.g, col.b, 0.30))
+		draw_arc(Vector2.ZERO, 56.0, 0, TAU, 24, Color(col.r, col.g, col.b, 0.85), 4.0)
+		draw_arc(Vector2.ZERO, 40.0, time * 1.6, time * 1.6 + PI * 1.2, 16, Color(1, 1, 1, 0.5), 3.0)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if portal_tex != null:
+			var ps := 0.64
+			var pw: float = float(portal_tex.get_width()) * ps
+			var ph: float = float(portal_tex.get_height()) * ps
+			var bob := sin(time * 2.2 + pos.x * 0.01) * 1.6
+			var tint := Color(1, 1, 1, 1) if open else Color(0.62, 0.42, 0.46, 0.92)
+			draw_texture_rect(portal_tex, Rect2(pos.x - pw * 0.5, pos.y + 34.0 - ph + bob, pw, ph), false, tint)
+		else:
+			draw_circle(pos, 40.0, Color(col.r, col.g, col.b, 0.5))
 		var label: String = g["label"]
 		var tw: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-		draw_string_outline(font, pos + Vector2(-tw * 0.5, -40), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 5, Color(0.05, 0.04, 0.1, 0.9))
-		draw_string(font, pos + Vector2(-tw * 0.5, -40), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.92, 0.96, 1.0))
+		var ly: float = maxf(26.0, pos.y - 108.0)
+		draw_string_outline(font, Vector2(pos.x - tw * 0.5, ly), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 5, Color(0.05, 0.04, 0.1, 0.9))
+		draw_string(font, Vector2(pos.x - tw * 0.5, ly), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.92, 0.96, 1.0))
 
 func _draw_npcs() -> void:
 	for n in world.npcs:
 		var pos: Vector2 = n["pos"]
 		var col: Color = n.get("color", Color(1.0, 0.85, 0.4))
 		var bob := sin(time * 2.0 + pos.x * 0.02) * 2.0
-		draw_set_transform(pos + Vector2(0, 20), 0.0, Vector2(1.0, 0.4))
-		draw_circle(Vector2.ZERO, 26.0, Color(0, 0, 0, 0.32))
+		var kind: String = str(n.get("kind", ""))
+		var tex: Texture2D = npc_tex.get(kind)
+		# 발밑 반투명 타원 그림자
+		draw_set_transform(pos + Vector2(0, 6), 0.0, Vector2(1.0, 0.36))
+		draw_circle(Vector2.ZERO, 30.0, Color(0, 0, 0, 0.36))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		# 몸통
-		draw_circle(pos + Vector2(0, 4 + bob), 20.0, col)
-		draw_arc(pos + Vector2(0, 4 + bob), 20.0, 0, TAU, 20, Color(0.08, 0.06, 0.14), 4.0)
-		draw_circle(pos + Vector2(0, -22 + bob), 15.0, Color(1.0, 0.86, 0.7))
-		draw_arc(pos + Vector2(0, -22 + bob), 15.0, 0, TAU, 18, Color(0.08, 0.06, 0.14), 4.0)
-		# 모자/표식
-		if n.get("kind", "") in ["smith", "shop", "elder", "tower", "hellguide"]:
-			draw_rect(Rect2(pos.x - 16, pos.y - 40 + bob, 32, 8), col.darkened(0.3))
-		draw_circle(pos + Vector2(-5, -23 + bob), 2.4, Color(0.1, 0.08, 0.16))
-		draw_circle(pos + Vector2(5, -23 + bob), 2.4, Color(0.1, 0.08, 0.16))
+		var top_y := pos.y - 108.0
+		if tex != null:
+			var sc := 0.5 if kind != "save" else 0.46
+			var dw: float = float(tex.get_width()) * sc
+			var dh: float = float(tex.get_height()) * sc
+			var dx: float = pos.x - dw * 0.5
+			var dy: float = pos.y + 8.0 - dh + bob
+			draw_texture_rect(tex, Rect2(dx, dy, dw, dh), false)
+			top_y = dy + 2.0
+		else:
+			draw_circle(pos + Vector2(0, 4 + bob), 20.0, col)
+			draw_arc(pos + Vector2(0, 4 + bob), 20.0, 0, TAU, 20, Color(0.08, 0.06, 0.14), 4.0)
+			draw_circle(pos + Vector2(0, -22 + bob), 15.0, Color(1.0, 0.86, 0.7))
+			draw_arc(pos + Vector2(0, -22 + bob), 15.0, 0, TAU, 18, Color(0.08, 0.06, 0.14), 4.0)
+			if kind in ["smith", "shop", "elder", "tower", "hellguide"]:
+				draw_rect(Rect2(pos.x - 16, pos.y - 40 + bob, 32, 8), col.darkened(0.3))
+			draw_circle(pos + Vector2(-5, -23 + bob), 2.4, Color(0.1, 0.08, 0.16))
+			draw_circle(pos + Vector2(5, -23 + bob), 2.4, Color(0.1, 0.08, 0.16))
 		var label: String = n["name"]
 		var tw: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-		draw_string_outline(font, pos + Vector2(-tw * 0.5, -48 + bob), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5, Color(0.05, 0.04, 0.1, 0.9))
-		draw_string(font, pos + Vector2(-tw * 0.5, -48 + bob), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.95, 0.75))
+		draw_string_outline(font, Vector2(pos.x - tw * 0.5, top_y - 8.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5, Color(0.05, 0.04, 0.1, 0.9))
+		draw_string(font, Vector2(pos.x - tw * 0.5, top_y - 8.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.95, 0.75))
 		if n.get("mark", "") != "":
 			var mk: String = n["mark"]
 			var w2: float = font.get_string_size(mk, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-			draw_string(font, pos + Vector2(-w2 * 0.5, 44), mk, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.95, 1.0, 0.85))
+			draw_string_outline(font, pos + Vector2(-w2 * 0.5, 34), mk, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 3, Color(0.05, 0.04, 0.1, 0.75))
+			draw_string(font, pos + Vector2(-w2 * 0.5, 34), mk, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.95, 1.0, 0.9))
 
 func _draw_telegraphs() -> void:
 	for tg in world.telegraphs:
@@ -224,6 +263,18 @@ func _draw_projectiles() -> void:
 			draw_arc(pos, r + 6.0 + 2.0 * sin(time * 12.0), 0, TAU, 14, Color(1.0, 0.8, 0.5, 0.7), 2.0)
 		elif p["kind"] == "beam":
 			pass
+
+func _draw_afterimages() -> void:
+	for a in afterimages:
+		var k: float = clampf(float(a["t"]) / maxf(0.01, float(a["life"])), 0.0, 1.0)
+		var c: Color = a["color"]
+		c.a *= (1.0 - k)
+		var tex: Texture2D = a["tex"]
+		var sc: float = float(a["scale"])
+		var sx: float = -sc if bool(a["flip"]) else sc
+		draw_set_transform(a["pos"], float(a["rot"]), Vector2(sx, sc))
+		draw_texture_rect(tex, Rect2(-tex.get_width() * 0.5, -tex.get_height() * 0.5, tex.get_width(), tex.get_height()), false, c)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_player_skill_fx() -> void:
 	# 성기사 대천사 소환

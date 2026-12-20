@@ -51,6 +51,7 @@ var paused_sim := false
 var projectile_uid := 1
 var music_override := ""
 var _main_bgm := ""
+var props: Array = []
 
 func setup(p_game, save: Dictionary) -> void:
 	game = p_game
@@ -107,6 +108,7 @@ func load_map(id: String, arrive_dir: String = "", floor_override: int = 0, keep
 	_build_portals()
 	bake_bg(str(mm.get("theme", "village")))
 	_build_npcs()
+	_build_props(str(mm.get("theme", "village")))
 	# 위치
 	if keep_pos:
 		pass
@@ -143,6 +145,7 @@ func load_map(id: String, arrive_dir: String = "", floor_override: int = 0, keep
 	npc_cd = 1.0
 	save_game()
 	stats_changed_emit()
+	quest_event("map", id)
 	if hud != null:
 		hud.on_map_changed()
 	if not keep_pos:
@@ -162,74 +165,90 @@ func _h(x: int, y: int, salt: int = 0) -> int:
 	return (v ^ (v >> 13)) % 1000
 
 func bake_bg(theme: String) -> void:
-	var ts_tex: Texture2D = load("res://assets/img/tiles_%s.png" % theme)
-	var pr_tex: Texture2D = load("res://assets/img/props_%s.png" % theme)
-	var ts: Image = ts_tex.get_image()
-	var pr: Image = pr_tex.get_image()
-	if ts.is_compressed(): ts.decompress()
-	if pr.is_compressed(): pr.decompress()
-	ts.convert(Image.FORMAT_RGBA8)
-	pr.convert(Image.FORMAT_RGBA8)
-	var W: int = GameData.WORLD_W; var H: int = GameData.WORLD_H; var T: int = GameData.TILE
-	var img := Image.create(W, H, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0.06, 0.05, 0.1, 1.0))
-	# 게이트 셀
-	var gate_cells := {}
-	for e in active_portals:
-		var d: String = e["dir"]
-		var gx := 0; var gy := 0
-		match d:
-			"N": gx = 12; gy = 0
-			"S": gx = 12; gy = GameData.MAP_H - 1
-			"W": gx = 0; gy = 7
-			"E": gx = GameData.MAP_W - 1; gy = 7
-		for ox in 2:
-			for oy in (1 if d in ["N", "S"] else 3):
-				gate_cells[Vector2i(gx + (ox if d in ["N", "S"] else 0), gy + (ox if d in ["W", "E"] else 0))] = d
-	for y in GameData.MAP_H:
-		for x in GameData.MAP_W:
-			var idx := 0
-			var border := x == 0 or y == 0 or x == GameData.MAP_W - 1 or y == GameData.MAP_H - 1
-			if gate_cells.has(Vector2i(x, y)):
-				idx = 4 + (_h(x, y, 1) % 2)
-			elif border:
-				if y == 0:
-					idx = 12 + (_h(x, y, 2) % 4)
-				else:
-					idx = 8 + (_h(x, y, 3) % 4)
-			else:
-				var r := _h(x, y, 0)
-				var on_path: bool = (x >= 11 and x <= 14) or (y >= 6 and y <= 8)
-				if on_path and (r % 5) != 0:
-					idx = 4 + (r % 2)
-				else:
-					var base := r % 4
-					var tile_idx := base
-					if (r % 17) == 0:
-						# 장식 타일 합성 (ground 위에 deco)
-						img.blit_rect(ts, Rect2i(base * T, 0, T, T), Vector2i(x * T, y * T))
-						var di := 16 + ((r / 17) % 8)
-						_blend(img, ts, Rect2i(di * T, 2 * T, T, T), Vector2i(x * T, y * T))
-						continue
-					elif (r % 43) == 0:
-						idx = 6 + (r % 2)
-					img.blit_rect(ts, Rect2i(tile_idx * T, 0, T, T), Vector2i(x * T, y * T))
-					continue
-			img.blit_rect(ts, Rect2i(_tile_coords(idx).x * T, _tile_coords(idx).y * T, T, T), Vector2i(x * T, y * T))
-	# 소품 배치
-	var prop_cells := [[1, 1], [2, 1], [3, 1], [4, 1], [1, 2], [3, 2], [5, 2], [6, 2], [8, 2], [10, 2], [12, 2], [14, 2], [21, 2], [23, 2], [23, 4], [22, 8], [21, 11], [23, 11],
-		[1, 6], [2, 10], [4, 11], [1, 12], [16, 1], [19, 2], [20, 11], [18, 12], [8, 12], [9, 1]]
-	for i in prop_cells.size():
-		var cx: int = int(prop_cells[i][0]); var cy: int = int(prop_cells[i][1])
-		if gate_cells.has(Vector2i(cx, cy)): continue
-		var pi := _h(cx, cy, 5) % 8
-		var px: int = cx * T - 32; var py: int = cy * T - 64
-		px = clampi(px, 0, W - 128); py = clampi(py, 0, H - 128)
-		_blend(img, pr, Rect2i((pi % 4) * 128, (pi / 4) * 128, 128, 128), Vector2i(px, py))
-	if bg_sprite.texture is ImageTexture:
-		pass
-	var tex := ImageTexture.create_from_image(img)
-	bg_sprite.texture = tex
+	## v0.2.0: AI 생성 seamless 타일텍스처로 사전 베이크된 월드 배경(1664x960) 사용
+	var path := "res://assets/img/bg_%s.jpg" % theme
+	if ResourceLoader.exists(path):
+		bg_sprite.texture = load(path)
+		bg_sprite.position = Vector2.ZERO
+	elif ResourceLoader.exists("res://assets/img/tiles_%s.png" % theme):
+		bg_sprite.texture = load("res://assets/img/tiles_%s.png" % theme)
+
+func _clear_props() -> void:
+	for s in props:
+		if is_instance_valid(s): s.queue_free()
+	props.clear()
+
+func _add_prop(_theme: String, nm: String, x: float, y: float, sc: float = 0.62) -> void:
+	var path := "res://assets/img/obj_%s.png" % nm
+	if not ResourceLoader.exists(path): return
+	var s := Sprite2D.new()
+	s.texture = load(path)
+	s.centered = true
+	var th: float = float(s.texture.get_height())
+	s.scale = Vector2(sc, sc)
+	s.position = Vector2(x, y)
+	s.offset = Vector2(0, -th * 0.5 + 5.0 / sc)
+	s.z_index = int(y)
+	add_child(s)
+	props.append(s)
+
+func _build_props(theme: String) -> void:
+	_clear_props()
+	var fixed: Array = []
+	match theme:
+		"village":
+			fixed = [["house_smith", 340, 500, 0.86], ["house_shop", 1330, 520, 0.86], ["house_small", 610, 355, 0.68], ["house_small", 1080, 790, 0.7],
+				["crate", 520, 520, 0.58], ["crate", 1210, 545, 0.58], ["lantern", 695, 350, 0.58], ["lantern", 705, 612, 0.58], ["lantern", 985, 350, 0.58], ["lantern", 975, 612, 0.58]]
+		"mine": fixed = [["crate", 1090, 520, 0.58], ["crystal", 620, 330, 0.62], ["rock_a", 1050, 330, 0.66]]
+		"castle": fixed = [["crate", 1100, 520, 0.58], ["lantern", 695, 350, 0.58], ["lantern", 975, 612, 0.58], ["ruin_pillar", 610, 300, 0.7], ["ruin_pillar", 1060, 320, 0.7]]
+		"tower": fixed = [["tower_obelisk", 600, 330, 0.66], ["tower_obelisk", 1070, 330, 0.66], ["tower_obelisk", 600, 700, 0.66], ["tower_obelisk", 1070, 700, 0.66]]
+		"sealed": fixed = [["crystal", 610, 320, 0.66], ["crystal", 1060, 330, 0.66], ["ruin_pillar", 620, 690, 0.7], ["ruin_pillar", 1050, 690, 0.7]]
+		"graveyard": fixed = [["gravestone", 600, 340, 0.6], ["gravestone", 1060, 340, 0.6], ["gravestone", 660, 680, 0.6], ["gravestone", 1020, 680, 0.6], ["tree_dead", 570, 520, 0.72], ["tree_dead", 1100, 520, 0.72]]
+		"volcano": fixed = [["lava_vent", 620, 330, 0.62], ["lava_vent", 1060, 660, 0.62], ["rock_a", 1080, 330, 0.66]]
+		"airship": fixed = [["crate", 630, 360, 0.58], ["crate", 1040, 360, 0.58], ["crate", 630, 630, 0.58], ["crate", 1040, 630, 0.58], ["lantern", 700, 300, 0.55], ["lantern", 970, 660, 0.55]]
+		"outland": fixed = [["tree_dead", 600, 330, 0.74], ["tree_dead", 1070, 670, 0.74], ["rock_a", 1060, 330, 0.68], ["ruin_pillar", 630, 670, 0.68]]
+		"canyon": fixed = [["rock_a", 620, 330, 0.7], ["rock_a", 1060, 670, 0.7], ["ruin_pillar", 1080, 330, 0.68], ["tree_dead", 600, 690, 0.66]]
+		"forest": fixed = [["tree_a", 600, 340, 0.8], ["tree_b", 1060, 340, 0.74], ["bush", 660, 680, 0.62], ["tree_a", 1040, 690, 0.74]]
+	for f in fixed:
+		_add_prop(theme, str(f[0]), float(f[1]), float(f[2]), float(f[3]))
+	var layout := {
+		"village": ["tree_a", "tree_b", "bush", "bush"],
+		"mine": ["rock_a", "rock_a", "crystal", "crate"],
+		"forest": ["tree_a", "tree_b", "tree_b", "bush", "bush", "rock_a"],
+		"canyon": ["rock_a", "rock_a", "tree_dead"],
+		"castle": ["ruin_pillar", "lantern", "crate"],
+		"volcano": ["rock_a", "lava_vent", "rock_a"],
+		"airship": ["crate", "lantern"],
+		"outland": ["tree_dead", "rock_a", "rock_a"],
+		"sealed": ["crystal", "ruin_pillar", "rock_a"],
+		"graveyard": ["gravestone", "tree_dead", "gravestone"],
+		"tower": ["tower_obelisk", "crystal"],
+	}
+	var pool: Array = layout.get(theme, ["rock_a", "bush"])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = absi(hash(map_id + "_" + theme)) % 2147483647
+	var want: int = 20
+	var tries := 0
+	while want > 0 and tries < 300:
+		tries += 1
+		var x: float = rng.randf_range(150.0, GameData.WORLD_W - 150.0)
+		var y: float = rng.randf_range(190.0, GameData.WORLD_H - 90.0)
+		if absf(x - GameData.WORLD_W * 0.5) < 168.0: continue
+		if absf(y - GameData.WORLD_H * 0.5) < 148.0: continue
+		var bad := false
+		for f2 in fixed:
+			if Vector2(x, y).distance_to(Vector2(float(f2[1]), float(f2[2]))) < 150.0: bad = true; break
+		if not bad:
+			for n in npcs:
+				if n["pos"].distance_to(Vector2(x, y)) < 120.0: bad = true; break
+		if not bad:
+			for g in active_portals:
+				if g["pos"].distance_to(Vector2(x, y)) < 150.0: bad = true; break
+		if bad: continue
+		var nm: String = str(pool[rng.randi() % pool.size()])
+		var sc: float = 0.78 if nm.begins_with("tree") else (0.66 if nm in ["ruin_pillar", "crystal", "lava_vent", "gravestone", "tower_obelisk"] else 0.6)
+		_add_prop(theme, nm, x, y, sc)
+		want -= 1
 
 func _tile_coords(idx: int) -> Vector2i:
 	match idx:
@@ -247,12 +266,13 @@ func _build_npcs() -> void:
 	npcs.clear()
 	if map_id == "village":
 		npcs = [
-			{"id": "smith", "kind": "smith", "name": "대장장이 그렌", "pos": Vector2(400, 480), "color": Color(0.95, 0.55, 0.3), "mark": "제련·진화·강화석"},
-			{"id": "shop", "kind": "shop", "name": "잡화상 리아", "pos": Vector2(1260, 470), "color": Color(0.4, 0.85, 0.55), "mark": "물약·식별주문서"},
-			{"id": "elder", "kind": "elder", "name": "촌장 로웬", "pos": Vector2(620, 640), "color": Color(0.85, 0.75, 1.0), "mark": "여행 안내"},
-			{"id": "tower", "kind": "tower", "name": "시공의 틈 수호자", "pos": Vector2(832, 300), "color": Color(0.45, 0.8, 1.0), "mark": "무한층 도전"},
-			{"id": "save", "kind": "save", "name": "기억의 수정", "pos": Vector2(1120, 700), "color": Color(0.55, 0.95, 1.0), "mark": "세이브"},
-			{"id": "hellguide", "kind": "hellguide", "name": "차원 안내인", "pos": Vector2(300, 740), "color": Color(0.9, 0.4, 0.6), "mark": "헬 모드"},
+			{"id": "smith", "kind": "smith", "name": "대장장이 그렌", "pos": Vector2(430, 548), "color": Color(0.95, 0.55, 0.3), "mark": "제련·진화·조합"},
+			{"id": "shop", "kind": "shop", "name": "잡화상 리아", "pos": Vector2(1245, 565), "color": Color(0.4, 0.85, 0.55), "mark": "물약·식별주문서"},
+			{"id": "elder", "kind": "elder", "name": "촌장 로웬", "pos": Vector2(600, 700), "color": Color(0.85, 0.75, 1.0), "mark": "여행 안내"},
+			{"id": "tower", "kind": "tower", "name": "시공의 틈 수호자", "pos": Vector2(620, 465), "color": Color(0.45, 0.8, 1.0), "mark": "무한층 도전"},
+			{"id": "save", "kind": "save", "name": "기억의 수정", "pos": Vector2(1205, 645), "color": Color(0.55, 0.95, 1.0), "mark": "세이브"},
+			{"id": "hellguide", "kind": "hellguide", "name": "차원 안내인", "pos": Vector2(230, 760), "color": Color(0.9, 0.4, 0.6), "mark": "헬 모드"},
+			{"id": "black", "kind": "black", "name": "암상인 그림", "pos": Vector2(360, 680), "color": Color(0.65, 0.35, 0.75), "mark": "Lv.90+ 장비·세트"},
 		]
 	elif map_id == "deva_square" or map_id == "deva_b":
 		npcs = [{"id": "smith2", "kind": "smith", "name": "대장장이 발트", "pos": Vector2(520, 420), "color": Color(0.95, 0.55, 0.3), "mark": "제련·진화·강화석"},
@@ -333,6 +353,17 @@ func _spawn_random_monster() -> Monster:
 func on_boss_pattern(_b, _pat: String) -> void:
 	pass
 
+func quest_event(event: String, value: String = "", amount: int = 1) -> void:
+	if player == null: return
+	var done: Array = player.quest_event(event, value, amount)
+	for entry in done:
+		var q: Dictionary = entry["q"]
+		var rw: Dictionary = q.get("rw", {})
+		toast("퀘스트 완료 [%s] %s — %dG · EXP %d · 식별주문서 %d" % [str(q["ch"]), str(q["title"]), int(rw.get("gold", 0)), int(rw.get("exp", 0)), int(rw.get("ident", 0))])
+		spawn_float_text(player.position + Vector2(0, -112), "QUEST CLEAR!", Color(1.0, 0.9, 0.4), 1.2)
+		Sfx.play("clear")
+	if done.size() > 0 and hud != null: hud.refresh_quest_hint()
+
 func _spawn_boss(id: String, lv_override: int = 0) -> Monster:
 	var def: Dictionary = GameData.BOSSES[id]
 	var lv: int = lv_override if lv_override > 0 else int(def["lv"])
@@ -369,7 +400,8 @@ func _spawn_tower_wave() -> void:
 		var b := _spawn_boss("tower_guardian", lv)
 		if f >= 31:
 			b.display_name = "심연의 수호자"
-		b.max_hp = round(b.max_hp * (1.0 + float(maxi(0, f - 3)) * 0.10))
+		b.max_hp = round(9000.0 * (float(lv) / 20.0) * (1.0 + float(maxi(0, f - 3)) * 0.10) * Balance.TOWER_BOSS_HP_MULT)
+		b.att = round(130.0 * (float(lv) / 20.0) * Balance.TOWER_BOSS_ATT_MULT)
 		b.hp = b.max_hp
 	else:
 		# 클리어
@@ -378,6 +410,7 @@ func _spawn_tower_wave() -> void:
 		Sfx.play("clear")
 		toast("층 클리어! 북쪽 포탈로 다음 층으로")
 		# 첫 클리어 보상
+		quest_event("tower", str(f))
 		if f in GameData.TOWER_SETS:
 			var sid: String = GameData.TOWER_SETS[f]
 			_drop_item(player.position + Vector2(randf_range(-40, 40), 50), player.make_item(int(GameData.SETS[sid]["lv"]), "unique", GameData.SLOTS[randi() % GameData.SLOTS.size()], sid, player.cls, true))
@@ -576,6 +609,7 @@ func _do_npc(n: Dictionary) -> void:
 		"save": save_game(); Sfx.play("chest"); toast("세이브 완료!")
 		"tower": game.open_tower_dialog()
 		"hellguide": game.open_hell_dialog()
+		"black": game.open_blackmarket()
 
 # ============================================================ 시간/틱
 func _tick_telegraphs(dt: float) -> void:
@@ -911,9 +945,11 @@ func on_monster_killed(m: Monster) -> void:
 		Sfx.play("boss_roar")
 		toast("%s 격파!" % m.display_name)
 		if boss == m: boss = null
-		var dead_boss: Monster = m
+		var dead_boss_id: int = m.get_instance_id()
 		later(1.6, func():
-			if is_instance_valid(dead_boss): dead_boss.queue_free()
+			if is_instance_id_valid(dead_boss_id):
+				var db = instance_from_id(dead_boss_id)
+				if db != null and is_instance_valid(db): db.queue_free()
 		)
 	else:
 		# 일반 몹 드랍 (Lv.90+ 급감)
@@ -925,6 +961,20 @@ func on_monster_killed(m: Monster) -> void:
 			_drop_item(m.position, player.make_item(lv, r2, slot3, "", player.cls, true))
 		if randf() < 0.06:
 			_drop_item(m.position, player.make_item(lv, "normal", GameData.SLOTS[randi() % GameData.SLOTS.size()], "", player.cls, true))
+	# v0.2.0 조합 재료 드랍 + 조합서 드랍(보스)
+	var mat_id: String = _roll_material(lv, is_b)
+	if mat_id != "":
+		player.add_material(mat_id, 1)
+		spawn_float_text(m.position + Vector2(0, -40), "%s +1" % str(GameData.MATERIALS[mat_id]["name"]), Color(0.75, 0.95, 1.0), 0.95)
+	if is_b and randf() < 0.25:
+		var bk: String = _roll_book(lv)
+		if bk != "":
+			player.add_book(bk, 1)
+			toast("조합서 획득: %s" % str(GameData.recipe_for_book(bk)["book_name"]))
+	# v0.2.0 퀘스트 진행
+	quest_event("kill", m.mid)
+	quest_event("kill_region", str(map_def.get("region", "")))
+	if is_b: quest_event("boss", m.boss_id)
 	# 페어리 경험치 / 레벨
 	var fexp := (26 if is_b else 8) * (1.0 + float(lv) / 20.0)
 	player.fairy["exp"] = int(player.fairy.get("exp", 0)) + int(round(fexp))
@@ -941,6 +991,25 @@ func on_monster_killed(m: Monster) -> void:
 
 func _fairy_next(lv: int) -> int:
 	return 60 + lv * 34
+
+func _roll_material(lv: int, is_boss: bool) -> String:
+	var chance: float = (1.0 if is_boss else 0.20) * (1.0 + player.item_drop / 100.0)
+	if randf() > chance: return ""
+	var tier: int = 0
+	if lv >= 90: tier = 4
+	elif lv >= 75: tier = 3
+	elif lv >= 60: tier = 2
+	elif lv >= 30: tier = 1
+	var pools := [["iron_scrap", "beast_hide"], ["mana_crystal", "iron_scrap"], ["spirit_dust", "mana_crystal"], ["dragon_scale", "spirit_dust"], ["demon_core", "dragon_scale"]]
+	var arr: Array = pools[tier]
+	return str(arr[randi() % arr.size()])
+
+func _roll_book(lv: int) -> String:
+	var cands: Array = []
+	for r in GameData.RECIPES:
+		if int(r["lv"]) <= lv + 15: cands.append(r["book"])
+	if cands.is_empty(): cands.append(GameData.RECIPES[0]["book"])
+	return str(cands[randi() % cands.size()])
 
 func is_phantom(m) -> bool:
 	return m != null and is_instance_valid(m) and m.is_phantom
@@ -1217,12 +1286,15 @@ func _tick_angel(dt: float) -> void:
 				if d < bd: bd = d; best = m
 			if best != null:
 				var apos: Vector2 = player.position + Vector2(cos(fx.time * 1.4) * 90.0, -80.0)
+				var best_id: int = best.get_instance_id()
 				later(0.25, func():
-					if best != null and is_instance_valid(best) and not best.dead:
-						_player_deal_damage(best, player.att * 1.1, "", 0.0, 0.0, apos)
-						fx.spawn_particles(best.position + Vector2(0, -12), Color(1.0, 0.95, 0.6), 8, 240.0, 6.0)
-						fx.spawn_beam(apos, best.position, Color(1.0, 0.95, 0.7), 26.0, 0.22)
-						Sfx.play("holy")
+					if is_instance_id_valid(best_id):
+						var bm = instance_from_id(best_id)
+						if bm != null and is_instance_valid(bm) and not bm.dead:
+							_player_deal_damage(bm, player.att * 1.1, "", 0.0, 0.0, apos)
+							fx.spawn_particles(bm.position + Vector2(0, -12), Color(1.0, 0.95, 0.6), 8, 240.0, 6.0)
+							fx.spawn_beam(apos, bm.position, Color(1.0, 0.95, 0.7), 26.0, 0.22)
+							Sfx.play("holy")
 				)
 
 func on_player_hurt(dmg: float, from_pos: Vector2, _opts: Dictionary = {}) -> void:

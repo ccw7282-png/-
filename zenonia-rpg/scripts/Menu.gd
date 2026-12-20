@@ -19,8 +19,12 @@ var msg_col := Color(1, 1, 1)
 var skill_ui_slot := 0
 var time := 0.0
 var verify_open := false
+var smith_mode := "refine"
+var shop_mode := "normal"
+var arena_mode := "duel"
+var arena_last: Dictionary = {}
 
-const TABS := [["equip", "가방·장비"], ["skills", "스킬"], ["smith", "대장간"], ["fairy", "페어리"], ["titles", "칭호"], ["shop", "상점"], ["map", "월드맵"], ["test", "TEST"]]
+const TABS := [["equip", "가방·장비"], ["skills", "스킬"], ["smith", "대장간"], ["fairy", "페어리"], ["titles", "칭호"], ["shop", "상점"], ["map", "월드맵"], ["quest", "퀘스트"], ["arena", "아레나"], ["test", "TEST"]]
 
 func setup(p_game) -> void:
 	game = p_game
@@ -46,6 +50,7 @@ func open(p_tab: String = "equip") -> void:
 	visible = true
 	sel_inv = -1; sel_smith = ""; synth_sel.clear(); msg = ""
 	skill_ui_slot = -1
+	shop_mode = "normal"
 	queue_redraw()
 
 func close() -> void:
@@ -137,6 +142,36 @@ func _handle(act: String, arg) -> void:
 				p.skill_slots[si] = sid
 				_set_msg("%s → 슬롯 %d" % [GameData.find_skill(sid)["name"], si + 1], Color(0.6, 0.95, 1))
 		"smith_page": smith_page = maxi(0, smith_page + int(arg))
+		"smith_mode": smith_mode = str(arg)
+		"craft":
+			var rc: Dictionary = GameData.recipe_by_id(str(arg))
+			var res_c: Dictionary = p.craft(rc)
+			if bool(res_c["ok"]):
+				Sfx.play("evolve")
+				_set_msg(str(res_c["msg"]), Color(0.6, 1, 0.8))
+				game.world.quest_event("craft", str(arg))
+			else:
+				Sfx.play("error")
+				_set_msg(str(res_c["msg"]), Color(1, 0.6, 0.5))
+			game.world.stats_changed_emit()
+		"shop_mode": shop_mode = str(arg)
+		"black_reroll":
+			if p.zen >= 200:
+				p.zen -= 200; p.refresh_black_stock(true); Sfx.play("buy"); _set_msg("암상인 상품을 새로 불러왔습니다", Color(0.8, 0.85, 1.0))
+			else: _set_msg("ZEN이 부족합니다 (200 필요)", Color(1, 0.6, 0.5))
+		"black_buy":
+			var bi2: int = int(arg[0]); var pay_z: bool = bool(arg[1])
+			var rb: String = p.buy_black_stock(bi2, pay_z)
+			if rb.begins_with("구매"): Sfx.play("buy"); _set_msg(rb, Color(0.7, 1, 0.8))
+			else: _set_msg(rb, Color(1, 0.6, 0.5))
+			game.world.stats_changed_emit()
+		"arena_mode": arena_mode = str(arg)
+		"arena_challenge":
+			var res_a: Dictionary = Arena.duel(p, int(arg), arena_mode)
+			arena_last = res_a
+			if bool(res_a["win"]): Sfx.play("clear"); _set_msg("%s 승리! 레이팅 %+d · %d G · ZEN +%d" % ["성전" if arena_mode == "war" else "투쟁", int(res_a["rating_delta"]), int(res_a["gold"]), int(res_a["zen"])], Color(0.6, 1, 0.8))
+			else: Sfx.play("error"); _set_msg("%s 패배… 레이팅 %+d" % ["성전" if arena_mode == "war" else "투쟁", int(res_a["rating_delta"])], Color(1, 0.6, 0.5))
+			game.world.stats_changed_emit()
 		"smith_sel":
 			var ref: String = str(arg)
 			sel_smith = ref
@@ -293,16 +328,16 @@ func _draw() -> void:
 	draw_style_box(_sb(Color(0.075, 0.085, 0.16, 0.98), Color(0.95, 0.8, 0.42), 2, 14), panel)
 	draw_style_box(_sb(Color(0.1, 0.12, 0.22, 1.0), Color(0.4, 0.45, 0.65, 0.8), 1, 10), Rect2(62, 42, 1156, 46))
 	txt("크로노 블레이드  —  %s" % _tab_label(), Vector2(78, 72), 22, Color(1.0, 0.92, 0.7))
-	# 탭
+	# 탭 (10탭 — 닫기 X 버튼과 겹침 없음)
 	for i in TABS.size():
-		var tr := Rect2(560 + i * 78, 50, 74, 32)
+		var tr := Rect2(520 + i * 64.6, 50, 61, 32)
 		var active: bool = TABS[i][0] == tab
-		btn(tr, TABS[i][1], "tab", true, Color(0.5, 0.4, 0.16) if active else Color(0.18, 0.22, 0.36), 13, TABS[i][0], Color(1.0, 0.88, 0.45) if active else Color(0.45, 0.5, 0.65))
+		btn(tr, TABS[i][1], "tab", true, Color(0.5, 0.4, 0.16) if active else Color(0.18, 0.22, 0.36), 11 if str(TABS[i][1]).length() >= 5 else 13, TABS[i][0], Color(1.0, 0.88, 0.45) if active else Color(0.45, 0.5, 0.65))
 	# 닫기
 	var cr := Rect2(1172, 50, 38, 32)
 	btn(cr, "X", "close", true, Color(0.55, 0.2, 0.22), 16, null, Color(1.0, 0.7, 0.65))
 	# 골드/ZEN 표시
-	txt("G %s" % _comma(p.gold), Vector2(520, 72), 14, Color(1.0, 0.86, 0.4), HORIZONTAL_ALIGNMENT_RIGHT)
+	txt("G %s" % _comma(p.gold), Vector2(508, 72), 13, Color(1.0, 0.86, 0.4), HORIZONTAL_ALIGNMENT_RIGHT)
 	txt("ZEN %s" % _comma(p.zen), Vector2(1210, 106), 14, Color(0.82, 0.62, 1.0), HORIZONTAL_ALIGNMENT_RIGHT)
 	if game.socket_stone.size() > 0:
 		draw_style_box(_sb(Color(0.1, 0.3, 0.36, 0.95), Color(0.5, 0.95, 1.0), 2, 6), Rect2(300, 100, 680, 26))
@@ -315,6 +350,8 @@ func _draw() -> void:
 		"titles": _draw_titles(p)
 		"shop": _draw_shop(p)
 		"map": _draw_map(p)
+		"quest": _draw_quest(p)
+		"arena": _draw_arena(p)
 		"test": _draw_test(p)
 	# 메시지
 	if msg_t > 0.0 and msg != "":
@@ -491,7 +528,12 @@ func _smith_ref_item(p: Player, ref: String) -> Dictionary:
 	return {}
 
 func _draw_smith(p: Player) -> void:
-	txt("대장간 — 제련(강화) · 진화 · 강화석 합성", Vector2(84, 144), 16, Color(1.0, 0.9, 0.6))
+	txt("대장간 — 제련(강화) · 진화 · 강화석 합성 · 조합서 제작", Vector2(84, 144), 16, Color(1.0, 0.9, 0.6))
+	btn(Rect2(824, 120, 184, 30), "제련·진화·합성", "smith_mode", true, Color(0.5, 0.4, 0.16) if smith_mode == "refine" else Color(0.18, 0.22, 0.36), 13, "refine", Color(1.0, 0.88, 0.45) if smith_mode == "refine" else Color(0.45, 0.5, 0.65))
+	btn(Rect2(1016, 120, 184, 30), "조합서 제작", "smith_mode", true, Color(0.5, 0.4, 0.16) if smith_mode == "craft" else Color(0.18, 0.22, 0.36), 13, "craft", Color(1.0, 0.88, 0.45) if smith_mode == "craft" else Color(0.45, 0.5, 0.65))
+	if smith_mode == "craft":
+		_draw_smith_craft(p)
+		return
 	draw_style_box(_sb(Color(0.09, 0.1, 0.2, 0.95), Color(0.35, 0.42, 0.62), 1.5, 8), Rect2(76, 154, 452, 450))
 	var refs: Array = []
 	for slot in GameData.SLOTS:
@@ -591,7 +633,7 @@ func _draw_fairy(p: Player) -> void:
 		draw_style_box(_sb(Color(0.16, 0.18, 0.34, 0.98) if is_cur else Color(0.1, 0.12, 0.22, 0.95), info["color"] if is_cur else Color(0.35, 0.4, 0.55), 3 if is_cur else 1.5, 10), r)
 		var ftex: Texture2D = tex.get("fairy_" + e)
 		if ftex != null:
-			draw_texture_rect_region(ftex, Rect2(r.position.x + 8, r.position.y + 30, 74, 74), Rect2(0, 0, 64, 64))
+			draw_texture_rect(ftex, Rect2(r.position.x + 6, r.position.y + 26, 82, 82), false)
 		txt(info["name"] + ("  (동행 중)" if is_cur else ""), Vector2(r.position.x + 88, r.position.y + 28), 17, info["color"] if is_cur else Color(0.9, 0.92, 1.0))
 		txt("Lv.%d / %d" % [int(p.fairy["lv"]), GameData.FAIRY_MAX_LEVEL], Vector2(r.position.x + 88, r.position.y + 52), 14, Color(1, 0.95, 0.8))
 		txt(str(info["desc"]).substr(0, 16), Vector2(r.position.x + 88, r.position.y + 74), 12, Color(0.8, 0.86, 1.0))
@@ -661,7 +703,13 @@ func _draw_titles(p: Player) -> void:
 
 # ---------------------------------------------------------------- 상점
 func _draw_shop(p: Player) -> void:
-	txt("골드 상점", Vector2(84, 144), 16, Color(1.0, 0.86, 0.45))
+	txt("상점 — 골드/ZEN · 암상인(Lv.90+ 랜덤 장비)", Vector2(84, 144), 16, Color(1.0, 0.86, 0.45))
+	btn(Rect2(824, 120, 184, 30), "골드/ZEN 상점", "shop_mode", true, Color(0.5, 0.4, 0.16) if shop_mode == "normal" else Color(0.18, 0.22, 0.36), 13, "normal", Color(1.0, 0.88, 0.45) if shop_mode == "normal" else Color(0.45, 0.5, 0.65))
+	btn(Rect2(1016, 120, 184, 30), "암상인", "shop_mode", true, Color(0.5, 0.3, 0.42) if shop_mode == "black" else Color(0.18, 0.22, 0.36), 13, "black", Color(1.0, 0.88, 0.45) if shop_mode == "black" else Color(0.45, 0.5, 0.65))
+	if shop_mode == "black":
+		_draw_shop_black(p)
+		return
+	txt("골드 상점", Vector2(84, 166), 16, Color(1.0, 0.86, 0.45))
 	draw_style_box(_sb(Color(0.09, 0.1, 0.2, 0.95), Color(0.35, 0.42, 0.62), 1.5, 8), Rect2(78, 154, 540, 440))
 	var gi := 0
 	for k in GameData.GOLD_SHOP.keys():
@@ -673,7 +721,7 @@ func _draw_shop(p: Player) -> void:
 		txt(str(g["desc"]) + ("  (보유 %d)" % int(p.consumables.get(k, 0)) if k != "scroll_identify" else "  (보유 %d)" % int(p.consumables.get("scroll_identify", 0))), Vector2(150, y + 46), 12, Color(0.78, 0.84, 1.0))
 		btn(Rect2(508, y + 14, 92, 34), "%s G" % _comma(int(g["gold"])), "gold_buy", p.gold >= int(g["gold"]), Color(0.35, 0.3, 0.18), 13, k)
 		gi += 1
-	txt("ZEN 상점  (ZEN %s)" % _comma(p.zen), Vector2(636, 144), 16, Color(0.82, 0.62, 1.0))
+	txt("ZEN 상점  (ZEN %s)" % _comma(p.zen), Vector2(636, 166), 16, Color(0.82, 0.62, 1.0))
 	draw_style_box(_sb(Color(0.09, 0.1, 0.2, 0.95), Color(0.5, 0.4, 0.7), 1.5, 8), Rect2(630, 154, 582, 440))
 	var zkeys: Array = GameData.ZEN_SHOP.keys()
 	var per := 8
@@ -737,11 +785,11 @@ func _draw_map(p: Player) -> void:
 		var visited: bool = mid4 in p.unlocked_maps
 		var here: bool = mid4 == p.map_id
 		var has_boss: bool = md.has("boss")
-		var nm: String = str(md["name"]).substr(0, 8) + ("★" if has_boss else "")
+		var nm: String = str(md["name"]) + ("★" if has_boss else "")
 		var bg := Color(0.2, 0.42, 0.6, 0.95) if visited else Color(0.16, 0.17, 0.24, 0.9)
 		var bd := Color(1.0, 0.9, 0.4) if here else (Color(0.45, 0.75, 0.95) if visited else Color(0.32, 0.34, 0.42))
 		draw_style_box(_sb(bg, bd, 2.5 if here else 1.2, 5), r)
-		txt(nm, Vector2(r.position.x + r.size.x * 0.5, r.position.y + 16), 11, Color(1, 0.97, 0.9) if visited else Color(0.6, 0.62, 0.7), HORIZONTAL_ALIGNMENT_CENTER)
+		fit_txt(nm, Vector2(r.position.x + r.size.x * 0.5, r.position.y + 16), r.size.x - 6.0, 11, Color(1, 0.97, 0.9) if visited else Color(0.6, 0.62, 0.7))
 		if visited and not here:
 			hotspots.append({"kind": "rect", "rect": r, "act": "map_warp", "arg": mid4})
 	# 시공의 틈 안내
@@ -754,7 +802,7 @@ func _draw_test(p: Player) -> void:
 	var items := _test_items()
 	for i in items.size():
 		var col := i % 5; var row := int(i / 5)
-		var r := Rect2(80 + col * 230, 150 + row * 42, 222, 34)
+		var r := Rect2(80 + col * 230, 142 + row * 38, 222, 30)
 		var enabled: bool = not (items[i][2] == false)
 		var bg := Color(0.24, 0.34, 0.55)
 		if items[i][3] == "gold": bg = Color(0.55, 0.42, 0.14)
@@ -778,7 +826,183 @@ func _test_items() -> Array:
 		["보스: 쿰가르", "boss_kumgar", true, "red"], ["보스: 제르바토스", "boss_jerbatos", true, "red"], ["보스: 학살자 모르그", "boss_morge", true, "red"], ["시공 1층", "tower1", true, "zen"], ["시공 25층", "tower25", true, "zen"],
 		["시공 31층 (최상위)", "tower31", true, "zen"], ["직업: 블레이드 버서커", "cls_red", true, "zen"], ["직업: 건슬링어 메카닉", "cls_luka", true, "zen"], ["직업: 기공술사", "cls_arin", true, "zen"], ["직업: 성기사 팔라딘", "cls_teo", true, "zen"],
 		["AUTO ON/OFF", "auto_toggle", true, "green"], ["세이브", "save", true, "green"], ["세이브 삭제", "wipe", true, "red"],
+		["재료 20개씩 지급", "materials20", true, "green"], ["조합서 전체 +3", "books_all", true, "gold"], ["Lv 120 달성", "lv120", true, "gold"], ["암상인 새로고침", "black_refresh", true, "zen"], ["아레나 레이팅 +100", "arena_up", true, "red"], ["스탯 전부 분배", "alloc_all", true, "green"],
 	]
+
+func fit_txt(s: String, pos: Vector2, max_w: float, size: int, col: Color) -> void:
+	var sz: int = size
+	var tw: float = font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+	while tw > max_w and sz > 8:
+		sz -= 1
+		tw = font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+	draw_string(font, Vector2(pos.x - tw * 0.5, pos.y), s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
+
+# ---------------------------------------------------------------- 조합서 제작 (v0.2.0)
+func _draw_smith_craft(p: Player) -> void:
+	draw_style_box(_sb(Color(0.09, 0.1, 0.2, 0.95), Color(0.35, 0.42, 0.62), 1.5, 8), Rect2(76, 154, 360, 500))
+	txt("보유 조합 재료", Vector2(86, 176), 15, Color(1.0, 0.9, 0.6))
+	var mi := 0
+	for mid in GameData.MATERIALS.keys():
+		var md: Dictionary = GameData.MATERIALS[mid]
+		var y := 190 + mi * 36
+		draw_style_box(_sb(Color(0.12, 0.14, 0.26, 0.95), Color(0.4, 0.46, 0.66), 1.0, 6), Rect2(84, y, 344, 32))
+		txt(str(md["name"]), Vector2(92, y + 21), 13, Color(1, 0.95, 0.85))
+		txt("×%d" % int(p.materials.get(mid, 0)), Vector2(420, y + 21), 14, Color(0.6, 1.0, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+		txt(str(md["desc"]), Vector2(206, y + 21), 10, Color(0.7, 0.78, 0.95))
+		mi += 1
+	txt("보유 조합서", Vector2(86, 420), 14, Color(1.0, 0.9, 0.6))
+	var bi := 0
+	for r in GameData.RECIPES:
+		var cnt: int = int(p.books.get(r["book"], 0))
+		if cnt <= 0: continue
+		txt("%s  ×%d" % [str(r["book_name"]), cnt], Vector2(94, 442 + bi * 20), 12, Color(0.85, 0.95, 1.0))
+		bi += 1
+	if bi == 0:
+		txt("보유한 조합서가 없습니다 — ZEN 상점 / 보스 / 퀘스트 보상", Vector2(94, 442), 11, Color(0.7, 0.7, 0.8))
+	txt("· 조합서는 제작 1회당 1장 소모", Vector2(86, 638), 11, Color(0.75, 0.8, 0.95))
+	draw_style_box(_sb(Color(0.09, 0.1, 0.2, 0.95), Color(0.35, 0.42, 0.62), 1.5, 8), Rect2(448, 154, 768, 512))
+	for i in GameData.RECIPES.size():
+		var rc: Dictionary = GameData.RECIPES[i]
+		var y2 := 162 + i * 61
+		var col: Color = GameData.RARITY_COLOR.get(str(rc["rarity"]), Color(1, 1, 1))
+		draw_style_box(_sb(Color(0.12, 0.14, 0.27, 0.97), col, 1.5, 7), Rect2(456, y2, 752, 56))
+		txt("[%s] %s" % [GameData.RARITY_NAME[str(rc["rarity"])], str(rc["name"])], Vector2(466, y2 + 19), 14, col)
+		txt("%s · Lv.%d · 조합서 보유 %d장" % [str(rc["desc"]), int(rc["lv"]), int(p.books.get(rc["book"], 0))], Vector2(466, y2 + 36), 11, Color(0.82, 0.88, 1.0))
+		var nx := 466.0
+		for mid2 in rc["need"].keys():
+			var have: int = int(p.materials.get(mid2, 0)); var need: int = int(rc["need"][mid2])
+			var mt: String = "%s %d/%d" % [str(GameData.MATERIALS[mid2]["name"]), have, need]
+			var mc: Color = Color(0.6, 1.0, 0.75) if have >= need else Color(1.0, 0.6, 0.5)
+			txt(mt, Vector2(nx, y2 + 51), 10, mc)
+			nx += font.get_string_size(mt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 8.0
+		var err_c: String = p.can_craft(rc)
+		txt("%s G" % _comma(int(rc["gold"])), Vector2(1200, y2 + 20), 12, Color(1.0, 0.86, 0.4) if p.gold >= int(rc["gold"]) else Color(1, 0.5, 0.45), HORIZONTAL_ALIGNMENT_RIGHT)
+		btn(Rect2(1100, y2 + 26, 100, 26), "제작", "craft", err_c == "", Color(0.24, 0.46, 0.34), 13, str(rc["id"]))
+	txt("· 조합서는 ZEN 상점·보스 드랍·퀘스트 보상으로 획득, 재료는 몬스터/보스 드랍", Vector2(84, 680), 11, Color(0.78, 0.84, 0.96))
+
+# ---------------------------------------------------------------- 암상인 (v0.2.0)
+func _draw_shop_black(p: Player) -> void:
+	p.refresh_black_stock()
+	txt("암상인 — Lv.90+ 고레벨 장비·세트 랜덤 판매 (10분마다 자동 갱신)", Vector2(84, 166), 14, Color(0.9, 0.75, 1.0))
+	txt("보유 G %s · ZEN %s" % [_comma(p.gold), _comma(p.zen)], Vector2(1204, 166), 13, Color(1.0, 0.9, 0.6), HORIZONTAL_ALIGNMENT_RIGHT)
+	draw_style_box(_sb(Color(0.09, 0.1, 0.2, 0.95), Color(0.5, 0.4, 0.7), 1.5, 8), Rect2(76, 174, 1152, 462))
+	for i in p.black_stock.size():
+		var e: Dictionary = p.black_stock[i]
+		var it: Dictionary = e["item"]
+		var y := 184 + i * 73
+		var sold: bool = bool(e.get("sold", false))
+		var rc: Color = GameData.RARITY_COLOR.get(it["rarity"], Color(1, 1, 1))
+		draw_style_box(_sb(Color(0.12, 0.13, 0.26, 0.96) if not sold else Color(0.09, 0.09, 0.14, 0.9), Color(0.4, 0.42, 0.6) if sold else rc, 1.5, 7), Rect2(86, y, 1132, 66))
+		icon(p.item_icon(it), Rect2(94, y + 5, 56, 56), Color(1, 1, 1, 0.4 if sold else 1.0))
+		txt(str(it["name"]), Vector2(158, y + 23), 15, rc if not sold else Color(0.55, 0.55, 0.62))
+		var sub := "%s · Lv.%d · %s%s · 제련 +%d" % [GameData.SLOT_NAME.get(it["slot"], ""), int(it["level"]), GameData.RARITY_NAME[it["rarity"]], (" · %s 세트" % str(GameData.SETS[it["set"]]["name"])) if str(it.get("set", "")) != "" else "", int(it.get("refine", 0))]
+		txt(sub, Vector2(158, y + 42), 12, Color(0.82, 0.88, 1.0))
+		var lns: Array = item_lines(it, 3)
+		txt(" , ".join(lns), Vector2(158, y + 59), 11, Color(1.0, 0.95, 0.78))
+		if sold:
+			txt("판매 완료", Vector2(1100, y + 38), 15, Color(0.6, 0.6, 0.68), HORIZONTAL_ALIGNMENT_CENTER)
+		else:
+			btn(Rect2(1010, y + 5, 196, 27), "골드  %s G" % _comma(int(e["gold"])), "black_buy", p.gold >= int(e["gold"]), Color(0.35, 0.3, 0.18), 12, [i, false])
+			btn(Rect2(1010, y + 35, 196, 27), "ZEN  %s" % _comma(int(e["zen"])), "black_buy", p.zen >= int(e["zen"]), Color(0.36, 0.26, 0.5), 12, [i, true])
+	btn(Rect2(1036, 642, 180, 30), "새로고침 (ZEN 200)", "black_reroll", p.zen >= 200, Color(0.36, 0.26, 0.5), 12)
+	txt("· Lv.90~99 유니크/레전드 장비와 광휘·사신 세트를 무작위 판매", Vector2(84, 662), 12, Color(0.8, 0.85, 1.0))
+
+# ---------------------------------------------------------------- 퀘스트 (v0.2.0)
+func _draw_quest(p: Player) -> void:
+	var total_m: int = GameData.QUESTS_MAIN.size()
+	txt("퀘스트 — 메인 %d/%d 완료 · 서브 %d/%d 완료 (달성 시 자동 보상)" % [mini(p.quest_main, total_m), total_m, p.quest_sub_done.size(), GameData.QUESTS_SUB.size()], Vector2(84, 144), 15, Color(1.0, 0.9, 0.6))
+	draw_style_box(_sb(Color(0.09, 0.1, 0.2, 0.95), Color(0.35, 0.42, 0.62), 1.5, 8), Rect2(76, 154, 566, 510))
+	txt("메인 챕터", Vector2(90, 178), 14, Color(0.55, 0.9, 1.0))
+	var start_i: int = clampi(p.quest_main - 2, 0, maxi(0, total_m - 5))
+	for k in 5:
+		var qi: int = start_i + k
+		if qi >= total_m: break
+		var q: Dictionary = GameData.QUESTS_MAIN[qi]
+		var y := 188 + k * 94
+		var done: bool = qi < p.quest_main
+		var cur: bool = qi == p.quest_main
+		var rw: Dictionary = q["rw"]
+		var bd := Color(1.0, 0.85, 0.4) if cur else (Color(0.4, 0.7, 0.55) if done else Color(0.35, 0.4, 0.55))
+		draw_style_box(_sb(Color(0.15, 0.17, 0.32, 0.98) if cur else Color(0.1, 0.12, 0.22, 0.92), bd, 2.5 if cur else 1.2, 7), Rect2(86, y, 546, 88))
+		txt(("✔ " if done else ("▶ " if cur else "· ")) + str(q["ch"]), Vector2(98, y + 19), 11, Color(0.5, 1.0, 0.7) if done else Color(0.55, 0.9, 1.0))
+		txt(str(q["title"]) + ("   [완료]" if done else ""), Vector2(98, y + 39), 15, Color(0.65, 0.75, 0.7) if done else (Color(1.0, 0.93, 0.65) if cur else Color(0.8, 0.82, 0.9)))
+		txt(str(q["desc"]), Vector2(98, y + 57), 12, Color(0.8, 0.86, 0.98))
+		var need: int = int(q.get("count", 1))
+		var curp: int = p.quest_progress(str(q["id"]))
+		if cur and need > 1:
+			var br := Rect2(98, y + 64, 250, 8)
+			draw_style_box(_sb(Color(0.06, 0.07, 0.14, 0.9), Color(0.4, 0.5, 0.7), 1, 3), br)
+			var fr := br; fr.size.x = maxf(0.0, br.size.x * clampf(float(curp) / float(need), 0.0, 1.0))
+			if fr.size.x > 1.0: draw_rect(fr, Color(0.35, 0.9, 1.0))
+			txt("%d / %d" % [curp, need], Vector2(356, y + 73), 11, Color(0.6, 0.95, 1.0))
+		var rtxt := "보상: %s G · EXP %s · 식별주문서 %d장" % [_comma(int(rw.get("gold", 0))), _comma(int(rw.get("exp", 0))), int(rw.get("ident", 0))]
+		if rw.has("book"): rtxt += " · 조합서"
+		txt(rtxt, Vector2(98, y + 83), 11, Color(0.75, 1.0, 0.82) if cur else Color(0.6, 0.68, 0.78))
+	draw_style_box(_sb(Color(0.09, 0.1, 0.2, 0.95), Color(0.35, 0.42, 0.62), 1.5, 8), Rect2(652, 154, 566, 510))
+	txt("서브 퀘스트 (자유 달성)", Vector2(666, 178), 14, Color(1.0, 0.9, 0.6))
+	for i in GameData.QUESTS_SUB.size():
+		var q2: Dictionary = GameData.QUESTS_SUB[i]
+		var y2 := 190 + i * 59
+		var done2: bool = q2["id"] in p.quest_sub_done
+		var rw2: Dictionary = q2["rw"]
+		draw_style_box(_sb(Color(0.1, 0.12, 0.22, 0.92), Color(0.4, 0.7, 0.55) if done2 else Color(0.35, 0.4, 0.55), 1.2, 7), Rect2(662, y2, 546, 53))
+		txt(("✔ " if done2 else "◇ ") + str(q2["title"]), Vector2(674, y2 + 19), 13, Color(0.6, 1.0, 0.75) if done2 else Color(1.0, 0.93, 0.72))
+		txt(str(q2["desc"]), Vector2(674, y2 + 36), 11, Color(0.82, 0.88, 1.0))
+		var rtxt2 := "%s G · EXP %s · 식별서 %d" % [_comma(int(rw2.get("gold", 0))), _comma(int(rw2.get("exp", 0))), int(rw2.get("ident", 0))]
+		txt(rtxt2, Vector2(1196, y2 + 19), 11, Color(0.8, 1.0, 0.85), HORIZONTAL_ALIGNMENT_RIGHT)
+		txt("완료" if done2 else "진행 중", Vector2(1196, y2 + 38), 11, Color(0.6, 1.0, 0.75) if done2 else Color(0.6, 0.9, 1.0), HORIZONTAL_ALIGNMENT_RIGHT)
+
+# ---------------------------------------------------------------- 아레나 (v0.2.0)
+func _draw_arena(p: Player) -> void:
+	var board: Array = Arena.leaderboard(p)
+	txt("투기장 — 비동기 PvP 아레나 (전 직업 AI 랭커 · 시즌 랭킹)", Vector2(84, 144), 15, Color(1.0, 0.9, 0.6))
+	draw_style_box(_sb(Color(0.09, 0.1, 0.2, 0.95), Color(0.7, 0.5, 0.85), 1.5, 8), Rect2(76, 154, 352, 510))
+	txt("%s · %s" % [str(p.data["hero"]), str(p.data["name"])], Vector2(90, 180), 15, Color(0.9, 0.85, 1.0))
+	txt("Lv.%d" % p.level, Vector2(416, 180), 14, Color(1, 0.95, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+	txt("아레나 레이팅", Vector2(90, 208), 12, Color(0.7, 0.75, 0.95))
+	txt(_comma(p.arena_rating), Vector2(90, 244), 32, Color(1.0, 0.86, 0.4))
+	txt("내 순위  %d위 / %d명" % [Arena.player_rank(p), board.size()], Vector2(90, 272), 14, Color(0.55, 0.9, 1.0))
+	txt("전적  %d승 %d패" % [p.arena_wins, p.arena_losses], Vector2(90, 296), 13, Color(0.9, 0.95, 1.0))
+	txt("투쟁 증표 %d · 성전 명예 %d" % [p.arena_tokens, p.arena_honor], Vector2(90, 318), 13, Color(0.85, 0.75, 1.0))
+	btn(Rect2(90, 334, 158, 32), "투쟁 (1v1)", "arena_mode", true, Color(0.55, 0.42, 0.16) if arena_mode == "duel" else Color(0.18, 0.22, 0.36), 13, "duel")
+	btn(Rect2(256, 334, 158, 32), "성전 (3연전)", "arena_mode", true, Color(0.55, 0.42, 0.16) if arena_mode == "war" else Color(0.18, 0.22, 0.36), 13, "war")
+	txt("· 투쟁: 1v1 승리 시 레이팅 +골드/ZEN/증표", Vector2(90, 392), 11, Color(0.78, 0.84, 0.97))
+	txt("· 성전: 강해지는 3명 연속 격파 시 2배 보상+명예", Vector2(90, 410), 11, Color(0.78, 0.84, 0.97))
+	txt("· 승리 시 레이팅 상승, 패배 시 하락 (최저 800)", Vector2(90, 428), 11, Color(0.78, 0.84, 0.97))
+	txt("최근 결과", Vector2(90, 456), 13, Color(1.0, 0.9, 0.6))
+	if arena_last.is_empty():
+		draw_string(font, Vector2(90, 478), "아직 대전 기록이 없습니다. 오른쪽 랭커에게 [도전]하세요.", HORIZONTAL_ALIGNMENT_LEFT, 320, 12, Color(0.7, 0.72, 0.85))
+	else:
+		var log_arr: Array = arena_last.get("log", [])
+		var yy := 478.0
+		for ln in log_arr:
+			draw_string(font, Vector2(90, yy), str(ln), HORIZONTAL_ALIGNMENT_LEFT, 324, 11, Color(0.85, 0.95, 1.0))
+			yy += 18.0
+		txt(("승리! " if bool(arena_last["win"]) else "패배 ") + "레이팅 %+d · %d G · ZEN +%d" % [int(arena_last["rating_delta"]), int(arena_last["gold"]), int(arena_last["zen"])], Vector2(90, minf(640, yy + 8)), 13, Color(0.6, 1.0, 0.75) if bool(arena_last["win"]) else Color(1.0, 0.6, 0.55))
+	draw_style_box(_sb(Color(0.09, 0.1, 0.2, 0.95), Color(0.35, 0.42, 0.62), 1.5, 8), Rect2(440, 154, 800, 510))
+	txt("시즌 랭킹 (AI 랭커 12명 + 나)", Vector2(454, 178), 14, Color(1.0, 0.9, 0.6))
+	var total := board.size()
+	var my_pos := 0
+	for bi in board.size():
+		if bool(board[bi].get("is_player", false)): my_pos = bi
+	var st_i: int = clampi(my_pos - 4, 0, maxi(0, total - 9))
+	for k in 9:
+		var ei: int = st_i + k
+		if ei >= total: break
+		var e: Dictionary = board[ei]
+		var y := 188 + k * 50
+		var is_me: bool = bool(e.get("is_player", false))
+		var col_c: Color = p.data["color"] if is_me else GameData.CLASSES[str(e["cls"])]["color"]
+		draw_style_box(_sb(Color(0.2, 0.22, 0.4, 0.98) if is_me else Color(0.11, 0.13, 0.25, 0.95), Color(1.0, 0.88, 0.45) if is_me else Color(0.4, 0.46, 0.66), 2.0 if is_me else 1.0, 7), Rect2(450, y, 780, 44))
+		txt("#%d" % int(e["rank"]), Vector2(462, y + 28), 16, Color(1.0, 0.86, 0.4))
+		txt(str(e["name"]), Vector2(520, y + 19), 14, Color(1, 0.97, 0.88))
+		txt("%s · Lv.%d" % [str(GameData.CLASSES[str(e["cls"])]["name"]), int(e["lv"])], Vector2(520, y + 36), 11, col_c)
+		txt("레이팅 %s" % _comma(int(e["rating"])), Vector2(1092, y + 27), 14, Color(0.85, 0.9, 1.0), HORIZONTAL_ALIGNMENT_RIGHT)
+		if is_me:
+			txt("나", Vector2(1196, y + 27), 13, Color(1.0, 0.86, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
+		else:
+			btn(Rect2(1104, y + 6, 98, 32), "도전", "arena_challenge", true, Color(0.5, 0.24, 0.28), 14, int(e["id"]))
+	txt("· 랭커는 내 레벨·레이팅에 맞춰 비동기로 생성됩니다 · 승리로 순위를 올리세요", Vector2(454, 656), 11, Color(0.75, 0.82, 0.95))
 
 func _comma(n: int) -> String:
 	var s := str(maxi(0, n))
