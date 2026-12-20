@@ -145,6 +145,12 @@ func _ready() -> void:
 	p.fairy["elem"] = "thunder"; p.recalc()
 	var fhp := dummy.hp
 	_check(p.fairy["elem"] == "thunder", "페어리 속성 변경(뇌전)")
+	# 페어리 동행 자동 공격
+	p.position = Vector2(640, 760); dummy.position = Vector2(800, 760); dummy.hp = dummy.max_hp
+	w.projectiles.clear(); w.fairy_t = 0.0
+	var fhp_before: float = dummy.hp
+	_tick(w, 2.2, 0.05)
+	_check(dummy.hp < fhp_before, "페어리 동행 자동 공격 (뇌전 페어리 → 추적 번개 피해)")
 	# ---------- 5. 아이템: 식별/드랍등급/제련/진화/강화석/세트 ----------
 	print("[T] === 아이템/성장 ===")
 	_check(GameData.identify_cost(10) == 1 and GameData.identify_cost(35) == 2 and GameData.identify_cost(50) == 3 and GameData.identify_cost(65) == 4 and GameData.identify_cost(80) == 5 and GameData.identify_cost(95) == 8, "식별주문서 소모: Lv구간 1/2/3/4/5/8장")

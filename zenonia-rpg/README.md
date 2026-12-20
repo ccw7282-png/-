@@ -18,13 +18,13 @@
 - `assets/` — 스프라이트 시트(4직업 6×5, 몹 50종, 보스 13종, 페어리 4속성), 타일 11테마, 아이콘, BGM 5곡·SFX 37종, 한글 폰트(Noto Sans/Serif KR)
 - `art_src/` — AI 키아트·스프라이트·타일·오디오 생성 스크립트 및 원본
 - `research/zenonia5_data.md` — 원작 위키/공략 기반 수집 데이터 및 오리지널 명칭 매핑
-- `tests/TestRunner.gd` — 헤드리스 자동 테스트 165항목
+- `tests/TestRunner.gd` — 헤드리스 자동 테스트 166항목
 - `tools/build_apk.sh` · `tools/web_shot.py` — APK 빌드 / 웹 화면 검수 스크린샷
 - `docs/screenshots/` — 실제 플레이 스크린샷 24장
 
 ## 테스트
 ```bash
-$GODOT --headless --path . tests/Test.tscn   # TESTS_DONE passes=165 fails=0
+$GODOT --headless --path . tests/Test.tscn   # TESTS_DONE passes=166 fails=0
 ```
 
 ## 저작권

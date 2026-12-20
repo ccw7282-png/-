@@ -87,6 +87,8 @@ var invincible_t := 0.0
 var dead := false
 var revive_t := 0.0
 var fairy_cd := 0.0
+var fairy_tex: Texture2D = null
+var fairy_tex_elem := ""
 var angel_t := 0.0
 var anim_row := 0
 var anim_frames := 4
@@ -981,6 +983,18 @@ func _draw() -> void:
 		draw_arc(Vector2(0, 10), 42.0, 0, TAU, 24, Color(1.0, 0.85, 0.35, 0.35), 2.0)
 	if status["shrink"] > 0.0:
 		draw_arc(Vector2(0, 14), 26.0, 0, TAU, 20, Color(1.0, 0.3, 0.9, 0.6), 2.0)
+	# 페어리 동행 (속성별 자동 공격)
+	var fe: String = str(fairy.get("elem", "fire"))
+	if fe != fairy_tex_elem:
+		fairy_tex_elem = fe
+		fairy_tex = load("res://assets/img/fairy_%s.png" % fe)
+	if fairy_tex != null:
+		var fpos := Vector2(cos(aura_t * 1.6) * 52.0, -58.0 + sin(aura_t * 2.2) * 10.0)
+		var ec: Color = GameData.FAIRY_ELEMENTS.get(fe, {}).get("color", Color(1, 1, 1))
+		draw_arc(fpos, 17.0 + sin(aura_t * 5.0) * 2.0, 0, TAU, 16, Color(ec.r, ec.g, ec.b, 0.5), 2.0)
+		draw_set_transform(fpos, sin(aura_t * 2.0) * 0.15, Vector2(0.85, 0.85))
+		draw_texture_rect_region(fairy_tex, Rect2(-32, -32, 64, 64), Rect2(0, 0, 64, 64))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 # ============================================================ 저장/불러오기
 func to_save() -> Dictionary:

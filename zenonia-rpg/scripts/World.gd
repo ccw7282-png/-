@@ -42,6 +42,7 @@ var target_t := 0.0
 var hitstop := 0.0
 var shake := 0.0
 var save_t := 0.0
+var fairy_t := 0.0
 var angel_cd := 0.0
 var tower_wave := 0
 var tower_cleared := false
@@ -414,6 +415,7 @@ func _process(delta: float) -> void:
 	_tick_portals()
 	_tick_npcs()
 	_tick_angel(dt)
+	_tick_fairy(dt)
 	_tick_auto(dt)
 	_tick_dead(delta)
 	# camera
@@ -687,9 +689,16 @@ func _tick_projectiles(dt: float) -> void:
 	for pr in projectiles:
 		pr["life"] -= dt
 		if pr.get("homing", false):
-			var tgt: Vector2 = player.position if pr["team"] == "enemy" else (target_monster.position if target_monster != null and is_instance_valid(target_monster) else pr["pos"] + pr["vel"])
+			var tgt: Vector2 = pr["pos"] + pr["vel"]
+			if pr["team"] == "enemy":
+				tgt = player.position
+			else:
+				var bd := 99999.0
+				for hm in _alive_monsters():
+					var hd: float = hm.position.distance_to(pr["pos"])
+					if hd < bd: bd = hd; tgt = hm.position
 			var want: Vector2 = (tgt - pr["pos"]).normalized() * float(pr["speed"])
-			pr["vel"] = pr["vel"].lerp(want, minf(1.0, dt * 2.4))
+			pr["vel"] = pr["vel"].lerp(want, minf(1.0, dt * (2.4 if pr["team"] == "enemy" else 5.0)))
 		if pr.get("arc_to", null) != null:
 			# 수류탄 포물선 단순화: 목표까지 이동
 			var to: Vector2 = pr["arc_to"] - pr["pos"]
@@ -735,6 +744,8 @@ func _on_projectile_hit(pr: Dictionary, m) -> void:
 		return
 	if m != null:
 		_player_deal_damage(m, dmg, pr.get("status", ""), pr.get("chance", 0.0), pr.get("status_len", 0.0), pr["pos"])
+		if str(pr.get("kind", "")) == "fairy_holy":
+			player.heal(player.max_hp * 0.02)
 		if float(pr.get("knock", 0.0)) > 0.0:
 			m.knock += pr["vel"].normalized() * float(pr["knock"])
 		fx.spawn_particles(pr["pos"], col, 5, 160.0, 4.0)
@@ -1172,6 +1183,28 @@ func on_player_cast(s: Dictionary, lv: int, dir: Vector2) -> void:
 			Sfx.play("holy")
 	# 시전 직후 SP/쿨 상태 갱신
 	stats_changed_emit()
+
+func _tick_fairy(dt: float) -> void:
+	if player == null or player.dead: return
+	fairy_t -= dt
+	if fairy_t > 0.0: return
+	var best: Monster = null; var bd := 460.0
+	for m in _alive_monsters():
+		if m.is_boss: bd = maxf(bd, 520.0)
+		var d: float = m.position.distance_to(player.position)
+		if d < bd: bd = d; best = m
+	if best == null: return
+	var elem: String = str(player.fairy.get("elem", "fire"))
+	var lv: int = int(player.fairy.get("lv", 1))
+	var info: Dictionary = GameData.FAIRY_ELEMENTS.get(elem, {})
+	fairy_t = maxf(0.55, GameData.FAIRY_COOLDOWN - float(lv) * 0.024)
+	if str(player.fairy.get("rune", "")) == "rune_" + elem: fairy_t *= 0.85
+	var fpos: Vector2 = player.position + Vector2(cos(fx.time * 1.6) * 52.0, -58.0 + sin(fx.time * 2.2) * 10.0)
+	var dmg: float = player.att * GameData.FAIRY_BASE_ATT_PCT * (1.0 + float(lv) * 0.03)
+	var col: Color = info.get("color", Color(1, 1, 1))
+	var dir: Vector2 = (best.position + Vector2(0, -10) - fpos).normalized()
+	spawn_player_projectile(fpos, dir, dmg, 760.0, "fairy_" + elem, col, {"radius": 14.0, "life": 1.6, "homing": true, "status": str(info.get("status", "")), "chance": float(info.get("chance", 0.0)), "status_len": float(info.get("status_len", 0.0))})
+	fx.spawn_particles(fpos, col, 4, 90.0, 3.0)
 
 func _tick_angel(dt: float) -> void:
 	if player.angel_t > 0.0:
