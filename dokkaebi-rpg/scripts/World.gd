@@ -34,6 +34,22 @@ var combo_last := ""
 var combo_last_t := 0.0
 var zone_decor_count := 0
 var atmosphere_nodes: Array = []
+# v0.8.0 — 미혹의 정원 로그라이트 연전 · 필드 정예 요괴 · 타격감 2차
+var garden_stage := 0
+var garden_phase := "rest"
+var garden_rest := 0.0
+var garden_choices: Array = []
+var garden_pick_t := 0.0
+var garden_picks := 0
+var garden_counts: Dictionary = {}
+var garden_healed := 0.0
+var garden_chain_total := 0
+var elite_spawn_t := GameData.ELITE_SPAWN_PERIOD
+var named_elite_total := 0
+var hit_combo_n := 0
+var hit_combo_t := 0.0
+var last_popup_size := 0
+var last_popup_color := Color(1, 1, 1)
 
 var auto_hunt := false
 var auto_target: Monster = null
@@ -349,6 +365,21 @@ func _reset_arena_state() -> void:
 		player.carry_slow = 1.0
 	dash_field = {}
 	dash_mult = 2.5
+	# v0.8.0 — 미혹의 정원 상태 초기화 + 기운(축복) 보정 해제
+	garden_stage = 0
+	garden_phase = "rest"
+	garden_rest = 0.0
+	garden_choices = []
+	garden_pick_t = 0.0
+	garden_picks = 0
+	garden_counts = {}
+	garden_healed = 0.0
+	garden_chain_total = 0
+	hit_combo_n = 0
+	hit_combo_t = 0.0
+	if player != null and player.has_garden_mods():
+		player.reset_garden_mods()
+		player.recalc()
 
 func is_arena() -> bool:
 	return dungeon_id != "" and GameData.DUNGEONS.has(dungeon_id) and bool(GameData.DUNGEONS[dungeon_id].get("arena", false))
@@ -362,6 +393,8 @@ func arena_mode() -> String:
 		return "defense"
 	if k == "arena_relic":
 		return "relic"
+	if k == "arena_garden":
+		return "garden"
 	return "trial"
 
 func in_defense() -> bool:
@@ -372,6 +405,9 @@ func in_relic() -> bool:
 
 func in_trial() -> bool:
 	return arena_mode() == "trial"
+
+func in_garden() -> bool:
+	return arena_mode() == "garden"
 
 ## 현재 구역의 플레이 영역 (비경·전장은 PLAY_RECT/확장 전장 ARENA_PLAY_RECT, 필드는 확장된 zone_rect)
 func play_rect() -> Rect2:
@@ -428,6 +464,8 @@ func load_zone(zid: String, initial: bool = false) -> void:
 		world_boss_id = str(zd["world_boss"])
 		if GameData.WORLD_BOSSES.has(world_boss_id):
 			world_boss_timer = float(GameData.WORLD_BOSSES[world_boss_id].get("spawn_cd", 60.0))
+	# v0.8.0 — 정예 요괴 출현 타이머
+	elite_spawn_t = GameData.ELITE_SPAWN_PERIOD_MIRROR if zid == "mirror" else GameData.ELITE_SPAWN_PERIOD
 	# 카메라 스냅
 	var pp := Vector3(player.pos.x, 0.0, player.pos.y)
 	cam_rig.position = pp
@@ -1431,6 +1469,9 @@ func trigger_status_combo(m: Monster, combo: Dictionary) -> void:
 	var color: Color = combo.get("color", Color(1.0, 0.8, 0.4))
 	var rad: float = float(combo.get("radius", 2.4))
 	var mult: float = float(combo.get("mult", 2.0))
+	# v0.8.0 — 미혹의 정원 기운 [타오르는 연계]: 연계 위력 증가
+	if player.garden_combo_mult > 0.0:
+		mult *= 1.0 + player.garden_combo_mult
 	var center: Vector2 = m.pos
 	combo_last = cname
 	combo_last_t = 2.2
@@ -1555,6 +1596,9 @@ func _on_world_boss_killed(m: Monster) -> void:
 	if int(rewards.get("gokok", 0)) > 0:
 		player.gokok += int(rewards["gokok"])
 		parts.append("곡옥 +%d" % int(rewards["gokok"]))
+	if int(rewards.get("myth", 0)) > 0:
+		player.myth_stones += int(rewards["myth"])
+		parts.append("신화 승급석 +%d" % int(rewards["myth"]))
 	for bi in int(rewards.get("legend_bp", 0)):
 		give_blueprint(GameData.random_blueprint_id(0.0, 4), 1, true)
 		parts.append("전설 도안 +1")
@@ -1670,6 +1714,7 @@ func _tick(delta: float) -> void:
 	_prune_metrics()
 	market_tick(delta)
 	player.update(delta)
+	hit_combo_t = maxf(0.0, hit_combo_t - delta)
 
 	# v0.6.0 전투 BGM 자동 전환(비경·문파전·보스전 ↔ 필드) 및 숙제 일일/주간 초기화 체크
 	bgm_check_t -= delta
@@ -1860,6 +1905,12 @@ func _tick(delta: float) -> void:
 				world_boss_timer -= delta
 				if world_boss_timer <= 0.0:
 					_spawn_world_boss()
+	# v0.8.0 — 필드·이면 사냥터 정예 요괴(네임드) 주기 출현 (금빛 링 · HP ×4 · 전용 스킬 예고)
+	if zd.has("spots") and not bool(zd.get("safe", false)) and not player.dead:
+		if _named_elite_count() == 0:
+			elite_spawn_t -= delta
+			if elite_spawn_t <= 0.0:
+				spawn_named_elite()
 	combo_last_t = maxf(0.0, combo_last_t - delta)
 
 	# 상자 자동 개봉 (가까이 가면)
@@ -2045,7 +2096,8 @@ func cast_skill(idx: int, dir: Vector2) -> bool:
 			Sfx.play("click", -8.0)
 		return false
 	player.mp -= float(s["mp"])
-	player.skill_cd[idx] = float(s["cd"])
+	var cd_mul: float = maxf(0.15, 1.0 - clampf(player.cooldown_reduce + player.garden_cdr, 0.0, 0.8))
+	player.skill_cd[idx] = float(s["cd"]) * cd_mul
 	var fam: String = str(s["fam"])
 	var kind: String = str(s["kind"])
 	# 수동 조준 보정
@@ -2392,21 +2444,38 @@ func player_damage(m: Monster, mult: float, crit_chance: float, from_pos: Vector
 	if m.is_world_boss and world_boss_alive:
 		world_boss_dmg += float(final)
 	var hit_pos := m.pos + Vector2(0.0, -m.height * 0.5)
+	# v0.8.0 — 타격감 2차: 연타 콤보에 따라 대미지 텍스트 크기·색상 차등 + 경쾌한 타격 폴리싱
+	if hit_combo_t <= 0.0:
+		hit_combo_n = 0
+	hit_combo_n += 1
+	hit_combo_t = 1.2
+	var cstep: float = clampf(float(hit_combo_n - 1) / 12.0, 0.0, 1.0)
 	if is_crit:
-		# v0.4.0 치명타 피드백 강화 — 큰 숫자 팝업 · 금빛 폭발 링 · 추가 스파크 · 화면 진동
+		var crit_size: int = 42 + int(round(cstep * 18.0))
+		var crit_col: Color = Color(1.0, 0.82, 0.28).lerp(Color(1.0, 0.38, 0.22), cstep)
+		last_popup_size = crit_size
+		last_popup_color = crit_col
 		fx.ring(m.pos, 0.9, Color(1.0, 0.82, 0.35), 0.28, 0.2, 2.4)
-		fx.popup(m.pos + Vector2(0, -m.height - 0.25), str(final) + "!", Color(1.0, 0.78, 0.22), 42, true)
-		fx.sparks(hit_pos, Color(1.0, 0.85, 0.4), 16, 7.5, 0.26, true)
+		if hit_combo_n >= 5:
+			fx.ring(m.pos, 1.3, crit_col, 0.32, 0.24, 2.8)
+		fx.popup(m.pos + Vector2(0, -m.height - 0.25), str(final) + ("!!" if hit_combo_n >= 10 else "!"), crit_col, crit_size, true)
+		fx.sparks(hit_pos, Color(1.0, 0.85, 0.4), 14 + int(cstep * 10.0), 7.5, 0.26, true)
 		fx.sparks(hit_pos, Color(1.0, 0.96, 0.78), 6, 4.0, 0.18, true)
-		add_shake(0.45)
-		Sfx.play("crit", -2.0, randf_range(0.94, 1.08))
+		add_shake(0.42 + 0.25 * cstep)
+		Sfx.play("crit", -2.0, randf_range(0.94, 1.08) + cstep * 0.12)
 	else:
-		fx.popup(m.pos + Vector2(0, -m.height - 0.2), str(final), Color(1.0, 0.98, 0.92), 26, false)
-		fx.sparks(hit_pos, Color(1.0, 0.95, 0.85), 5, 4.5, 0.16, false)
-		Sfx.play("hit", -7.0, randf_range(0.9, 1.15))
+		var norm_size: int = 26 + int(round(cstep * 12.0))
+		var norm_col: Color = Color(1.0, 0.98, 0.92).lerp(Color(1.0, 0.66, 0.28), cstep)
+		last_popup_size = norm_size
+		last_popup_color = norm_col
+		fx.popup(m.pos + Vector2(0, -m.height - 0.2), str(final), norm_col, norm_size, hit_combo_n >= 8)
+		fx.sparks(hit_pos, Color(1.0, 0.95, 0.85), 5 + int(cstep * 5.0), 4.5 + cstep * 2.0, 0.16, false)
+		Sfx.play("hit", -7.0, randf_range(0.9, 1.15) + cstep * 0.16)
 		# v0.6.0 타격 사운드 보강 — 묵직한 타격 (보스·높은 피해·확률)
 		if m.is_boss or final >= 150 or randf() < 0.22:
 			Sfx.play("hit_heavy", -7.0, randf_range(0.92, 1.08))
+	if hit_combo_n >= 8 and hit_combo_n % 4 == 0:
+		fx.slash(m.pos, randf_range(0.0, TAU), 1.5, 120.0, Color(1.0, 0.86, 0.5), 0.2, 12.0, 70.0)
 	if str(opts.get("status", "")) != "":
 		m.apply_status(str(opts["status"]), float(opts.get("status_t", 3.0)), player.atk * 0.45)
 	if str(opts.get("status_b", "")) != "" and m.alive:
@@ -2416,6 +2485,18 @@ func player_damage(m: Monster, mult: float, crit_chance: float, from_pos: Vector
 	if in_relic() and m is BattleUnit and m.alive and (m as BattleUnit).carrying:
 		arena_relic_drop(m)
 	player.add_ult_gauge(2.5)
+	# v0.8.0 — 신화 벨트·정원 기운 흡혈
+	var ls: float = player.lifesteal + player.garden_lifesteal
+	if ls > 0.0 and not player.dead and final > 0:
+		var healed: float = minf(float(final) * ls, player.max_hp - player.hp)
+		if healed > 0.5:
+			player.hp += healed
+			if in_garden():
+				garden_healed += healed
+			fx.sparks(hit_pos, Color(0.42, 1.0, 0.56), 2, 2.2, 0.14, false)
+	# v0.8.0 — 정원 기운 [뇌전 연쇄]: 적중 시 확률로 주변 적에게 연쇄 번개
+	if player.garden_chain_chance > 0.0 and str(opts.get("source", "")) != "garden_chain" and m.alive and randf() < player.garden_chain_chance:
+		_garden_chain_bolt(m, mult, true)
 	return final
 
 func player_dot(m: Monster, dps: float, color: Color, _label: String) -> void:
@@ -2428,6 +2509,8 @@ func player_dot(m: Monster, dps: float, color: Color, _label: String) -> void:
 func damage_player(dmg: float, _from_pos: Vector2) -> void:
 	if player.dead:
 		return
+	if in_garden() and player.garden_dmg_reduce > 0.0:
+		dmg *= maxf(0.3, 1.0 - player.garden_dmg_reduce)
 	var got: float = player.take_damage(dmg)
 	player.last_hurt_time = player.time_alive
 	if got > 0.0 and in_relic() and player_carry:
@@ -2440,10 +2523,10 @@ func apply_player_slow(t: float) -> void:
 
 # ---------------- 보스 장판 (후판정) ----------------
 
-func spawn_telegraph(p: Vector2, radius: float, delay: float, dmg: float, _owner = null) -> void:
-	telegraphs.append({"pos": p, "radius": radius, "t": delay, "delay": delay, "dmg": dmg})
-	fx.telegraph(p, radius, Color(1.0, 0.18, 0.14), delay)
-	fx.popup(p + Vector2(0, -3.0), "!", Color(1.0, 0.35, 0.28), 44, true)
+func spawn_telegraph(p: Vector2, radius: float, delay: float, dmg: float, _owner = null, col: Color = Color(1.0, 0.18, 0.14)) -> void:
+	telegraphs.append({"pos": p, "radius": radius, "t": delay, "delay": delay, "dmg": dmg, "col": col})
+	fx.telegraph(p, radius, col, delay)
+	fx.popup(p + Vector2(0, -3.0), "!", col.lightened(0.2), 44, true)
 
 func is_in_telegraph(p: Vector2, margin: float = 0.0) -> bool:
 	for tp in telegraphs:
@@ -2455,13 +2538,14 @@ func _resolve_telegraph(tp: Dictionary) -> void:
 	var c: Vector2 = tp["pos"]
 	var rad: float = float(tp["radius"])
 	var dmg: float = float(tp["dmg"])
-	fx.ring(c, rad, Color(1.0, 0.25, 0.15), 0.45, 0.4, 1.35)
-	fx.glow(c, rad * 1.15, Color(1.0, 0.3, 0.15), 0.45)
+	var tcol: Color = tp.get("col", Color(1.0, 0.18, 0.14))
+	fx.ring(c, rad, tcol.lightened(0.15), 0.45, 0.4, 1.35)
+	fx.glow(c, rad * 1.15, tcol.lightened(0.1), 0.45)
 	for k in 5:
 		var a := randf() * TAU
 		var r := randf() * rad * 0.8
-		fx.pillar(c + Vector2(cos(a) * r, sin(a) * r * 0.7), 0.9, Color(1.0, 0.35, 0.15), 0.45, 4.2)
-	fx.xmark(c, rad * 0.45, Color(1.0, 0.35, 0.25, 0.85), 0.45)
+		fx.pillar(c + Vector2(cos(a) * r, sin(a) * r * 0.7), 0.9, tcol.lightened(0.12), 0.45, 4.2)
+	fx.xmark(c, rad * 0.45, Color(tcol.r, tcol.g, tcol.b, 0.85), 0.45)
 	add_shake(1.0)
 	Sfx.play("slam", 0.0)
 	if player.dead:
@@ -2917,6 +3001,9 @@ func on_monster_killed(m: Monster) -> void:
 			give_blueprint(GameData.random_blueprint_id(0.6), 1)
 		elif randf() < (0.14 if m.is_elite else 0.025) * rf:
 			give_blueprint(GameData.random_blueprint_id(0.0), 1)
+	# v0.8.0 — 필드 정예 요괴 처치 보상
+	if m.is_named_elite:
+		_on_named_elite_killed(m, rf)
 	_push_ev("kills", 1.0)
 	_push_ev("exp", m.exp_val)
 	if sleep_mode:
@@ -3013,6 +3100,53 @@ func on_monster_killed(m: Monster) -> void:
 				_spawn_loot("gokok", pos, 1, {})
 			if randf() < 0.25 * rf:
 				_spawn_loot("yeongdan", pos, 1, {"tier": "high" if mirror_stage >= 8 else "mid"})
+			# v0.8.0 — 이면 사냥터 신화 승급석 드랍
+			if randf() < (0.02 + 0.005 * float(mirror_stage)) * rf:
+				_spawn_loot("mythstone", pos, 1, {})
+
+## v0.8.0 — 정원 기운 [뇌전 연쇄]
+func _garden_chain_bolt(from_m: Monster, mult: float, show_fx: bool) -> void:
+	if from_m == null or not is_instance_valid(from_m):
+		return
+	var targets: Array = _nearest_monsters(from_m.pos, player.garden_chain_targets + 1, 8.5)
+	var n := 0
+	var col := Color(0.78, 0.62, 1.0)
+	for other in targets:
+		if other == from_m or not is_instance_valid(other) or not other.alive or other.is_ally:
+			continue
+		if n >= player.garden_chain_targets:
+			break
+		n += 1
+		garden_chain_total += 1
+		if show_fx:
+			fx.lightning(other.pos + Vector2(0, 3.4), other.pos, col, 0.32)
+			fx.sparks(other.pos, col, 8, 5.0, 0.22, true)
+		player_damage(other, mult * 0.65, player.crit, from_m.pos, {"fam": "curse", "source": "garden_chain"})
+
+## v0.8.0 — 필드 정예 요괴(네임드) 처치 보상: 기운석·영단·강화석 풍성 드랍
+func _on_named_elite_killed(m: Monster, rf: float) -> void:
+	var pos: Vector2 = m.pos
+	var gcol := Color(1.0, 0.82, 0.32)
+	var f: float = maxf(0.5, rf)
+	_spawn_loot("gistone", pos, maxi(1, int(round(randi_range(2, 3) * f))), {})
+	_spawn_loot("stone", pos, maxi(1, int(round(randi_range(2, 3) * f))), {})
+	if randf() < 0.8 * f:
+		_spawn_loot("yeongdan", pos, 1, {"tier": "high" if randf() < 0.35 else "mid"})
+	if randf() < 0.5 * rf:
+		_spawn_loot("yeongdan", pos, 1, {"tier": "mid"})
+	if randf() < 0.45 * rf:
+		_spawn_loot("breakstone", pos, 1, {})
+	if randf() < 0.18 * rf:
+		_spawn_loot("gokok", pos, 1, {})
+	if randf() < 0.10 * rf:
+		_spawn_loot("mythstone", pos, 1, {})
+	fx.ring(pos, 2.0, gcol, 0.7, 0.36, 3.0)
+	fx.glow(pos, 4.5, gcol, 0.6)
+	fx.popup(pos + Vector2(0, -m.height - 0.7), "정예 토벌!", gcol, 36, true)
+	Sfx.play("levelup", -5.0, 1.2)
+	if hud != null:
+		hud.toast("정예 요괴 [%s] 토벌! 기운석·영단·강화석 등 전리품이 쏟아집니다" % m.mname, gcol)
+		hud.flash_screen(Color(1.0, 0.82, 0.32, 0.22), 0.25)
 
 func _spawn_loot(kind: String, pos: Vector2, amount: int, item: Dictionary) -> void:
 	var l := Loot.new()
@@ -3065,6 +3199,11 @@ func pickup_loot(l: Loot) -> void:
 			Sfx.play("guardian_call", -7.0, 1.35)
 			if hud != null:
 				hud.toast("곡옥 +%d — 가호 각성·초월 성장에 사용" % l.amount, Color(1.0, 0.86, 0.45))
+		"mythstone":
+			player.myth_stones += l.amount
+			Sfx.play("talisman", -7.0, 1.3)
+			if hud != null:
+				hud.toast("신화 승급석 +%d — 대장간 [전설 → 신화 승급]에 사용" % l.amount, GameData.MYTH_STONE_COLOR)
 		"yeongdan":
 			var tier: String = str(l.item.get("tier", "low"))
 			player.yeongdan[tier] = int(player.yeongdan.get(tier, 0)) + l.amount
@@ -3735,6 +3874,7 @@ func _load_dungeon_stage(did: String) -> void:
 		"arena_defense": _build_battlefield_defense()
 		"arena_relic": _build_battlefield_relic()
 		"arena_trial": _build_battlefield_trial()
+		"arena_garden": _build_battlefield_garden()
 	if bool(dd.get("arena", false)):
 		cam_rig.position = Vector3(player.pos.x, 0.0, player.pos.y)
 		return
@@ -3788,6 +3928,8 @@ func enter_dungeon(did: String, stage: int = -1) -> bool:
 		player.pos = Vector2(0.0, 3.2)
 	elif did == "arena_trial":
 		player.pos = Vector2(0.0, 4.2)
+	elif did == "arena_garden":
+		player.pos = Vector2(0.0, 3.8)
 	player.move_input = Vector2.ZERO
 	player.auto_move = Vector2.ZERO
 	player.vel = Vector2.ZERO
@@ -3972,6 +4114,8 @@ func _tick_dungeon(delta: float) -> void:
 		_tick_arena_relic(delta)
 	elif kind == "arena_trial":
 		_tick_arena_trial(delta)
+	elif kind == "arena_garden":
+		_tick_arena_garden(delta)
 
 func _on_tower_floor_clear() -> void:
 	var dd: Dictionary = GameData.DUNGEONS["tower"]
@@ -4150,6 +4294,30 @@ func _finish_dungeon(success: bool) -> void:
 				if give_blueprint(bpid_t, int(rw_t["bp_count"]), true):
 					parts.append("도안 상자: %s" % str(GameData.blueprint_def(bpid_t).get("bp_name", bpid_t)))
 			status_override = "토벌 완료! (%s등급)" % grade
+		"arena_garden":
+			var cleared_g: int = clampi(dungeon_cleared, 0, GameData.GARDEN_STAGE_COUNT)
+			var victory_g: bool = success and cleared_g >= GameData.GARDEN_STAGE_COUNT
+			var rw_g: Dictionary = GameData.garden_reward(cleared_g, victory_g)
+			var gok_g: int = int(rw_g["gokok"])
+			var myth_g: int = int(rw_g["myth_stones"])
+			var con_g: int = int(rw_g["contrib"])
+			var tok_g: int = int(rw_g["tokens"])
+			var ydh_g: int = int(rw_g["yd_high"])
+			var exp_g: int = int(rw_g["exp"])
+			player.gokok += gok_g
+			player.myth_stones += myth_g
+			player.guild_contrib += con_g
+			player.sect_tokens += tok_g
+			player.yeongdan["high"] = int(player.yeongdan.get("high", 0)) + ydh_g
+			player.gain_exp(float(exp_g))
+			player.arena_clears["arena_garden"] = int(player.arena_clears.get("arena_garden", 0)) + 1
+			if cleared_g > int(player.arena_best.get("arena_garden", 0)):
+				player.arena_best["arena_garden"] = cleared_g
+			parts = ["%d/%d 스테이지 격파" % [cleared_g, GameData.GARDEN_STAGE_COUNT], "곡옥 +%d" % gok_g, "신화 승급석 +%d" % myth_g, "공헌도 +%d" % con_g, "무용의 증표 +%d" % tok_g]
+			if ydh_g > 0:
+				parts.append("상급 영단 +%d" % ydh_g)
+			parts.append("EXP +%d" % exp_g)
+			status_override = "정원 정복!" if victory_g else ("%d스테이지에서 귀환" % cleared_g)
 	# v0.6.0 숙제 카운트 (비경/문파전)
 	if str(did).begins_with("arena_"):
 		_quests_bump("d_arena", 1)
@@ -4177,6 +4345,8 @@ func dungeon_timer_text() -> String:
 	var dd: Dictionary = GameData.DUNGEONS[dungeon_id]
 	if str(dd["kind"]) == "tower":
 		return "무제한"
+	if str(dd["kind"]) == "arena_garden":
+		return "스테이지 %d/%d" % [clampi(garden_stage, 1, GameData.GARDEN_STAGE_COUNT), GameData.GARDEN_STAGE_COUNT]
 	var sec: int = int(ceil(maxf(0.0, dungeon_time)))
 	return "%02d:%02d" % [int(sec / 60.0), sec % 60]
 
@@ -4198,6 +4368,11 @@ func dungeon_progress_text() -> String:
 			return "여명 %d · 청람 %d · 적화 %d · 묵야 %d (먼저 %d점)" % [int(arena_scores[0]), int(arena_scores[1]), int(arena_scores[2]), int(arena_scores[3]), GameData.ARENA_RELIC_SCORE]
 		"arena_trial":
 			return "요신 %d%% · 예상 등급 %s · 동료 %d명" % [int(round(trial_damage_ratio() * 100.0)), trial_grade(), _arena_ally_count()]
+		"arena_garden":
+			if garden_phase == "blessing":
+				return "영험한 기운 선택 대기 — 카드 3장 중 1장"
+			var gdef: Dictionary = GameData.GARDEN_STAGES[clampi(garden_stage - 1, 0, GameData.GARDEN_STAGE_COUNT - 1)]
+			return "%s · 남은 요괴 %d · 처치 %d · 기운 %d" % [str(gdef["title"]), _dungeon_alive_count(), dungeon_kills, garden_picks]
 	return ""
 	return ""
 
@@ -4284,6 +4459,23 @@ func _start_arena(did: String) -> void:
 		if hud != null:
 			hud.toast("요신 토벌령 — 180초간 동료 3명과 거대 요신을 합동 토벌! 등급 S/A/B/C", Color(1.0, 0.72, 0.45))
 		Sfx.play("gong", -2.0, 0.9)
+	elif did == "arena_garden":
+		garden_stage = 0
+		garden_phase = "rest"
+		garden_rest = 0.9
+		garden_choices = []
+		garden_pick_t = 0.0
+		garden_picks = 0
+		garden_counts = {}
+		garden_healed = 0.0
+		garden_chain_total = 0
+		player.reset_garden_mods()
+		player.recalc()
+		player.hp = player.max_hp
+		player.mp = player.max_mp
+		if hud != null:
+			hud.toast("미혹의 정원 — 5개 스테이지 연전! 격파할 때마다 영험한 기운 3장 중 1장을 고릅니다", Color(0.78, 0.62, 1.0))
+		Sfx.play("gong", -3.0, 1.1)
 
 func arena_spawn_unit(team: int, role: String, pos: Vector2, side: float = 1.0) -> BattleUnit:
 	if not is_arena():
@@ -4578,6 +4770,50 @@ func _build_battlefield_trial() -> void:
 	_add_sphere(stage, 3.0, Vector3(13.0, 15.0, -27.0), Color(1.0, 0.4, 0.3), 0.9)
 
 # =====================================================================
+#  v0.8.0 — 미혹의 정원 전장 (보랏빛 안개 정원)
+# =====================================================================
+
+func _build_battlefield_garden() -> void:
+	# 중앙 원형 석단 + 외곽 룬 링
+	_add_cyl(stage, 4.4, 5.0, 0.16, Vector3(0, 0.08, 0), Color(0.24, 0.2, 0.34), 28)
+	_add_cyl(stage, 8.0, 8.6, 0.1, Vector3(0, 0.05, 0), Color(0.16, 0.13, 0.24), 36)
+	for i in 20:
+		var a := TAU * float(i) / 20.0
+		_add_box(stage, Vector3(1.0, 0.04, 0.14), Vector3(cos(a) * 5.6, 0.12, sin(a) * 5.6), Color(0.72, 0.52, 1.0), -a, 0.85)
+	for i in 12:
+		var a2 := TAU * float(i) / 12.0 + 0.15
+		_add_sphere(stage, 0.2, Vector3(cos(a2) * 6.8, 0.28, sin(a2) * 6.8), Color(1.0, 0.62, 0.9), 1.3)
+	# 꽃나무 · 발광 꽃 다발 6곳
+	for i in 6:
+		var af := TAU * float(i) / 6.0 + 0.4
+		var fp := Vector2(cos(af) * 10.6, sin(af) * 0.72 * 10.6)
+		_add_cyl(stage, 0.14, 0.2, 1.5, Vector3(fp.x, 0.75, fp.y), Color(0.24, 0.36, 0.3), 8)
+		_add_sphere(stage, 0.52, Vector3(fp.x, 1.7, fp.y), Color(1.0, 0.56, 0.86), 1.5, Vector3(1.0, 0.78, 1.0))
+		_add_sphere(stage, 0.34, Vector3(fp.x + 0.36, 1.42, fp.y + 0.2), Color(0.72, 0.62, 1.0), 1.3)
+		var fl := OmniLight3D.new()
+		fl.light_color = Color(0.86, 0.56, 1.0)
+		fl.light_energy = 1.3
+		fl.omni_range = 6.5
+		fl.position = Vector3(fp.x, 2.1, fp.y)
+		stage.add_child(fl)
+	# 북쪽 정원 아치 · 남쪽 입구 아치
+	_gate_arch(Vector2(0.0, -10.2), 0.0, Color(0.72, 0.52, 1.0), 4.6)
+	_gate_arch(Vector2(0.0, 10.4), 0.0, Color(0.52, 0.86, 0.7), 4.2)
+	# 등롱 · 장승 · 나무 · 바위
+	_lantern(Vector2(-4.6, 1.6), Color(0.86, 0.56, 1.0), 2.3)
+	_lantern(Vector2(4.6, 1.6), Color(0.86, 0.56, 1.0), 2.3)
+	_lantern(Vector2(-4.2, -5.0), Color(0.6, 0.92, 0.72), 2.2)
+	_lantern(Vector2(4.2, -5.0), Color(0.6, 0.92, 0.72), 2.2)
+	_jangseung(Vector2(-6.2, 5.8), 3.0, Color(0.34, 0.28, 0.4), Color(1.0, 0.72, 0.92))
+	_jangseung(Vector2(6.2, 5.8), 3.0, Color(0.34, 0.28, 0.4), Color(1.0, 0.72, 0.92))
+	for p in [Vector2(-12.4, -6.2), Vector2(12.4, -6.2), Vector2(-12.2, 6.0), Vector2(12.2, 6.0), Vector2(-7.0, -8.4), Vector2(7.0, -8.4)]:
+		_pine(p, 4.8)
+	for p in [Vector2(-9.8, 1.2), Vector2(9.8, 1.2), Vector2(-9.2, -5.4), Vector2(9.2, -5.4)]:
+		_rock(p, 0.9, Color(0.4, 0.36, 0.5))
+	# 하늘의 초승달 (달빛 보랏빛)
+	_add_sphere(stage, 3.0, Vector3(-13.0, 15.5, -30.0), Color(0.86, 0.72, 1.0), 0.95)
+
+# =====================================================================
 #  v0.6.0 — 요신 토벌령
 # =====================================================================
 
@@ -4626,6 +4862,248 @@ func _tick_arena_trial(delta: float) -> void:
 		return
 	if dungeon_time <= 0.0:
 		_finish_dungeon(false)
+
+# =====================================================================
+#  v0.8.0 — 미혹의 정원 (로그라이트 연전) · 영험한 기운(축복) · 필드 정예 요괴
+# =====================================================================
+
+func _spawn_garden_stage(stage_n: int) -> void:
+	var sd: Dictionary = GameData.GARDEN_STAGES[clampi(stage_n - 1, 0, GameData.GARDEN_STAGES.size() - 1)]
+	var lv: int = maxi(1, player.level + int(sd.get("lv_bonus", 0)))
+	var kinds: Array = sd["kinds"]
+	var hp_m: float = float(sd.get("hp_mul", 1.0))
+	for i in kinds.size():
+		_spawn_dungeon_monster(str(kinds[i]), _dungeon_ring_pos(i, kinds.size(), 4.9), lv, hp_m)
+	if bool(sd.get("boss", false)):
+		var bm: Monster = _spawn_dungeon_monster(str(sd.get("boss_kind", "boss")), Vector2(0.0, -2.4), lv + 1, float(sd.get("boss_hp_mul", 1.6)))
+		bm.mname = str(sd.get("boss_name", "미혹의 정원 주인"))
+		bm.is_boss = true
+		bm.aggro = true
+		bm.scale = Vector3.ONE * 1.18
+		fx.ring(bm.pos, 2.6, Color(0.78, 0.45, 1.0), 0.85, 0.42, 3.2)
+		fx.glow(bm.pos, 5.8, Color(0.72, 0.4, 1.0), 0.85)
+		fx.pillar(bm.pos, 1.9, Color(0.8, 0.52, 1.0), 0.85, 8.5)
+		fx.popup(bm.pos + Vector2(0, -7.4), "정원의 주인 강림!", Color(0.86, 0.6, 1.0), 36, true)
+		add_shake(1.2)
+		Sfx.play("boss_roar", -1.0, 1.0)
+	else:
+		fx.ring(Vector2.ZERO, 1.0, Color(0.72, 0.56, 1.0), 0.5, 0.2, 3.0)
+		Sfx.play("boss_roar", -8.0, 1.25)
+	if hud != null:
+		hud.toast("미혹의 정원 %s — 적 %d마리%s" % [str(sd["title"]), kinds.size() + (1 if bool(sd.get("boss", false)) else 0), " · 최종 보스!" if bool(sd.get("boss", false)) else ""], Color(0.78, 0.62, 1.0))
+
+func _tick_arena_garden(delta: float) -> void:
+	if garden_phase == "done":
+		return
+	if garden_phase == "blessing":
+		if player.garden_auto:
+			garden_pick_t -= delta
+			if garden_pick_t <= 0.0:
+				garden_auto_choose()
+		return
+	if garden_phase == "rest":
+		garden_rest -= delta
+		if garden_rest <= 0.0:
+			if garden_stage >= GameData.GARDEN_STAGE_COUNT:
+				garden_phase = "done"
+				dungeon_cleared = garden_stage
+				_finish_dungeon(true)
+				return
+			garden_stage += 1
+			_spawn_garden_stage(garden_stage)
+			garden_phase = "fight"
+		return
+	if garden_phase == "fight":
+		if _dungeon_alive_count() == 0:
+			dungeon_cleared = garden_stage
+			if garden_stage >= GameData.GARDEN_STAGE_COUNT:
+				garden_phase = "done"
+				_finish_dungeon(true)
+				return
+			player.hp = minf(player.max_hp, player.hp + player.max_hp * 0.12)
+			player.mp = minf(player.max_mp, player.mp + player.max_mp * 0.18)
+			_open_garden_blessings()
+
+func _open_garden_blessings(force_ids: Array = []) -> void:
+	if force_ids.size() >= 3:
+		garden_choices = [str(force_ids[0]), str(force_ids[1]), str(force_ids[2])]
+	else:
+		var pool: Array = []
+		for b in GameData.GARDEN_BLESSINGS:
+			pool.append(str(b["id"]))
+		for i in range(pool.size() - 1, 0, -1):
+			var j: int = randi() % (i + 1)
+			var tmp = pool[i]
+			pool[i] = pool[j]
+			pool[j] = tmp
+		garden_choices = [pool[0], pool[1], pool[2]]
+	garden_phase = "blessing"
+	garden_pick_t = GameData.GARDEN_AUTO_DELAY
+	fx.popup(player.pos + Vector2(0, -3.4), "영험한 기운 선택!", Color(0.82, 0.68, 1.0), 34, true)
+	fx.ring(player.pos, 1.5, Color(0.78, 0.58, 1.0), 0.6, 0.24, 2.4)
+	Sfx.play("shrine_buff", -2.0, 1.12)
+	if hud != null:
+		if player.garden_auto:
+			hud.toast("영험한 기운 3장 — AUTO 최적 선택 대기 중...", Color(0.82, 0.68, 1.0))
+		else:
+			hud.toast("영험한 기운 3장 중 1장을 선택하세요!", Color(0.82, 0.68, 1.0))
+
+func garden_choice_defs() -> Array:
+	var out: Array = []
+	for id in garden_choices:
+		out.append(GameData.garden_blessing_by_id(str(id)))
+	return out
+
+func garden_best_blessing_index() -> int:
+	var best := -1
+	var best_s := -999999.0
+	for i in garden_choices.size():
+		var b: Dictionary = GameData.garden_blessing_by_id(str(garden_choices[i]))
+		var sc: float = GameData.garden_blessing_score(b, garden_counts)
+		if sc > best_s:
+			best_s = sc
+			best = i
+	return best
+
+func garden_auto_choose() -> bool:
+	if garden_phase != "blessing":
+		return false
+	var idx: int = garden_best_blessing_index()
+	if idx < 0:
+		return false
+	return garden_pick_blessing(idx)
+
+func garden_pick_blessing(idx: int) -> bool:
+	if garden_phase != "blessing" or idx < 0 or idx >= garden_choices.size():
+		return false
+	var bid: String = str(garden_choices[idx])
+	apply_garden_blessing(bid)
+	garden_choices = []
+	garden_phase = "rest"
+	garden_rest = GameData.GARDEN_REST_TIME
+	garden_picks += 1
+	return true
+
+func apply_garden_blessing(bid: String) -> bool:
+	var b: Dictionary = GameData.garden_blessing_by_id(bid)
+	if b.is_empty():
+		return false
+	garden_counts[bid] = int(garden_counts.get(bid, 0)) + 1
+	var v: float = float(b["value"])
+	var extra: Dictionary = b.get("extra", {})
+	match str(b["stat"]):
+		"combo_mult":
+			player.garden_combo_mult += v
+		"lifesteal":
+			player.garden_lifesteal = minf(0.6, player.garden_lifesteal + v)
+		"cdr":
+			player.garden_cdr = minf(0.7, player.garden_cdr + v)
+		"chain_chance":
+			player.garden_chain_chance = minf(0.9, player.garden_chain_chance + v)
+			player.garden_chain_targets += int(b.get("targets", 2))
+		"attack_pct":
+			player.garden_atk_pct += v
+		"hp_pct":
+			player.garden_hp_pct += v
+		"crit":
+			player.garden_crit_add += v
+		"crit_dmg":
+			player.garden_crit_mult_add += v
+		"skill_dmg":
+			player.garden_skill_mult_add += v
+		"ult_gain":
+			player.garden_ult_gain_add += v
+		"dmg_reduce":
+			player.garden_dmg_reduce = minf(0.6, player.garden_dmg_reduce + v)
+		"move_pct":
+			player.garden_move_pct += v
+	if extra.has("ult_mult"):
+		player.garden_ult_mult_add += float(extra["ult_mult"])
+	if extra.has("dodge_cd"):
+		player.garden_dodge_cd = minf(0.6, player.garden_dodge_cd + float(extra["dodge_cd"]))
+	var old_max: float = player.max_hp
+	player.recalc()
+	if str(b["stat"]) == "hp_pct":
+		player.hp = minf(player.max_hp, player.hp + maxf(player.max_hp * 0.20, player.max_hp - old_max))
+	var col: Color = b.get("color", Color(0.82, 0.68, 1.0))
+	fx.popup(player.pos + Vector2(0, -3.2), "기운 획득 · %s" % str(b["name"]), col, 30, true)
+	fx.ring(player.pos, 1.4, col, 0.5, 0.2, 2.4)
+	fx.sparks(player.pos + Vector2(0, -1.5), col, 14, 5.5, 0.24, true)
+	Sfx.play("shrine_buff", -2.0, 1.18)
+	if hud != null:
+		hud.toast("영험한 기운 [%s] — %s (중첩 %d)" % [str(b["name"]), str(b["desc"]), int(garden_counts[bid])], col)
+	return true
+
+func garden_mods_summary() -> String:
+	if garden_counts.is_empty():
+		return "기운 없음"
+	var parts: Array = []
+	for bid in garden_counts.keys():
+		var bd: Dictionary = GameData.garden_blessing_by_id(str(bid))
+		parts.append("%s×%d" % [str(bd.get("name", bid)), int(garden_counts[bid])])
+	return " · ".join(parts)
+
+func garden_blessing_count(bid: String) -> int:
+	return int(garden_counts.get(bid, 0))
+
+# ---- 필드 정예 요괴(네임드) ----
+
+func _named_elite_count() -> int:
+	var n := 0
+	for m in monsters:
+		if is_instance_valid(m) and m.alive and m.is_named_elite:
+			n += 1
+	return n
+
+func _elite_period() -> float:
+	return GameData.ELITE_SPAWN_PERIOD_MIRROR if zone_id == "mirror" else GameData.ELITE_SPAWN_PERIOD
+
+func _zone_elite_kinds(zd: Dictionary) -> Array:
+	var out: Array = []
+	for sp in zd.get("spots", []):
+		var k: String = str(sp.get("kind", ""))
+		if GameData.MONSTERS.has(k) and not bool(GameData.MONSTERS[k].get("boss", false)) and not out.has(k):
+			out.append(k)
+	return out
+
+func spawn_named_elite(kind: String = "", at: Vector2 = Vector2.INF) -> Monster:
+	if in_dungeon() or zone_id == "village":
+		return null
+	var zd: Dictionary = GameData.ZONES.get(zone_id, {})
+	var kinds: Array = _zone_elite_kinds(zd)
+	if kind == "" or not GameData.MONSTERS.has(kind):
+		kind = str(kinds[randi() % kinds.size()]) if kinds.size() > 0 else "kid"
+	var pr: Rect2 = play_rect()
+	var p: Vector2 = at
+	if p == Vector2.INF:
+		var a := randf() * TAU
+		var r := randf_range(3.6, 5.4)
+		p = player.pos + Vector2(cos(a), sin(a) * 0.75) * r
+		p.x = clampf(p.x, pr.position.x + 1.4, pr.end.x - 1.4)
+		p.y = clampf(p.y, pr.position.y + 1.4, pr.end.y - 1.4)
+	var lvl: int = _zone_monster_level(zd)
+	var hp_mul := 1.0
+	var atk_mul := 1.0
+	if bool(zd.get("mirror", false)):
+		hp_mul = 1.0 + 0.55 * float(mirror_stage - 1)
+		atk_mul = 1.0 + 0.16 * float(mirror_stage - 1)
+	var m := Monster.new()
+	m.setup(self, kind, lvl, p, hp_mul, atk_mul)
+	m.mark_named_elite(GameData.elite_name_for(kind))
+	add_child(m)
+	monsters.append(m)
+	named_elite_total += 1
+	elite_spawn_t = _elite_period()
+	var gcol := Color(1.0, 0.82, 0.32)
+	fx.ring(p, 1.8, gcol, 0.7, 0.32, 2.8)
+	fx.glow(p, 3.6, gcol, 0.6)
+	fx.pillar(p, 1.1, gcol, 0.6, 5.2)
+	fx.popup(p + Vector2(0, -m.height - 0.6), "정예 출현 · %s" % m.mname, gcol, 30, true)
+	add_shake(0.5)
+	Sfx.play("gong", -5.0, 1.25)
+	if hud != null:
+		hud.toast("정예 요괴 [%s] 출현! 금빛 링 · HP ×4 · 주황 장판 스킬 예고를 피하세요" % m.mname, gcol)
+	return m
 
 func _update_relic_node_pos(delta: float) -> void:
 	if relic_node == null or not is_instance_valid(relic_node):
@@ -7056,6 +7534,9 @@ func run_test_action(action: String) -> void:
 		"gokok": test_give_gokok()
 		"worldboss": test_summon_world_boss()
 		"combo": test_combo_demo()
+		"mythgear": test_give_mythic_gear()
+		"mythstone": test_give_myth_stones()
+		"elite": test_spawn_field_elite()
 		_:
 			pass
 
@@ -7093,6 +7574,95 @@ func test_combo_demo() -> String:
 	m.apply_status("mark", 8.0, player.atk * 0.45)
 	m.apply_status("burn", 6.0, player.atk * 0.45)
 	return combo_last
+
+## v0.8.0 — TEST: 신화 장비 6부위 지급
+func test_give_mythic_gear() -> int:
+	var ilvl: int = maxi(player.level + 3, 6)
+	for sl in GameData.GEAR_SLOTS:
+		var wt: String = "sword" if sl == "weapon" else ""
+		give_gear(GameData.make_gear(sl, GameData.MYTH_RARITY, ilvl, wt), true)
+	if hud != null:
+		hud.toast("TEST: 신화 장비 6부위(무기·법의·투구·장갑·팔찌·허리띠) 지급 — 고유 옵션 + 신화 세트", GameData.MYTH_STONE_COLOR)
+	Sfx.play("levelup", -3.0, 1.3)
+	return GameData.GEAR_SLOTS.size()
+
+## v0.8.0 — TEST: 신화 승급석 지급
+func test_give_myth_stones(n: int = 10) -> int:
+	player.myth_stones += n
+	if hud != null:
+		hud.toast("TEST: 신화 승급석 +%d 지급" % n, GameData.MYTH_STONE_COLOR)
+	Sfx.play("talisman", -3.0, 1.2)
+	return n
+
+## v0.8.0 — TEST: 필드 정예 요괴 즉시 소환
+func test_spawn_field_elite() -> Monster:
+	if in_dungeon():
+		exit_dungeon(true)
+	if hud != null:
+		hud.modal_close()
+	if zone_id == "village":
+		travel_to_zone("bamboo")
+	player.auto_move = Vector2.ZERO
+	if zone_id == "mirror":
+		player.invuln = maxf(player.invuln, 9.0)
+	var pr: Rect2 = play_rect()
+	var sp: Vector2 = player.pos + Vector2(3.2, -1.2)
+	sp.x = clampf(sp.x, pr.position.x + 1.4, pr.end.x - 1.4)
+	sp.y = clampf(sp.y, pr.position.y + 1.4, pr.end.y - 1.4)
+	var m: Monster = spawn_named_elite("", sp)
+	return m
+
+# ---- v0.8.0 — 대장간: 전설 → 신화 승급 ----
+func myth_candidates() -> Array:
+	var out: Array = []
+	for sl in GameData.GEAR_SLOTS:
+		var it = player.equipped.get(sl, null)
+		if it is Dictionary and not (it as Dictionary).is_empty() and int(it.get("rarity", 0)) == 4:
+			out.append({"src": "eq", "key": sl, "item": it})
+	for i in player.gear_inv.size():
+		var g = player.gear_inv[i]
+		if g is Dictionary and not (g as Dictionary).is_empty() and int(g.get("rarity", 0)) == 4:
+			out.append({"src": "inv", "key": str(i), "item": g})
+	return out
+
+func can_promote_myth() -> bool:
+	return player.myth_stones >= int(GameData.MYTH_COST["myth_stones"]) and player.gokok >= int(GameData.MYTH_COST["gokok"])
+
+func promote_mythic(src: String, key) -> bool:
+	var it = null
+	if src == "eq":
+		it = player.equipped.get(str(key), null)
+	elif src == "inv":
+		var idx: int = int(key)
+		if idx >= 0 and idx < player.gear_inv.size():
+			it = player.gear_inv[idx]
+	if not (it is Dictionary) or (it as Dictionary).is_empty():
+		return false
+	if int(it.get("rarity", 0)) != 4:
+		if hud != null:
+			hud.toast("전설 등급 장비만 신화로 승급할 수 있습니다", Color(0.95, 0.6, 0.5))
+		Sfx.play("click", -8.0)
+		return false
+	var need_m: int = int(GameData.MYTH_COST["myth_stones"])
+	var need_g: int = int(GameData.MYTH_COST["gokok"])
+	if player.myth_stones < need_m or player.gokok < need_g:
+		if hud != null:
+			hud.toast("신화 승급 재료 부족 — 신화 승급석 %d(보유 %d) · 곡옥 %d(보유 %d) · 월드 보스·미혹의 정원·이면 사냥터" % [need_m, player.myth_stones, need_g, player.gokok], Color(0.95, 0.6, 0.5))
+		Sfx.play("click", -8.0)
+		return false
+	player.myth_stones -= need_m
+	player.gokok -= need_g
+	GameData.promote_gear_to_mythic(it)
+	if src == "eq":
+		player.recalc()
+	if hud != null:
+		hud.toast("★ 신화 승급! [신화] %s — 고유: %s" % [str(it["name"]), GameData.mythic_unique_text(str(it.get("slot", "")))], GameData.MYTH_STONE_COLOR)
+		hud.flash_screen(Color(0.86, 0.36, 1.0, 0.28), 0.3)
+	fx.ring(player.pos, 1.6, GameData.MYTH_FRAME_PURPLE, 0.6, 0.24, 2.6)
+	fx.pillar(player.pos, 1.1, GameData.MYTH_FRAME_PURPLE, 0.6, 5.5)
+	Sfx.play("levelup", -1.0, 1.25)
+	save_game()
+	return true
 
 func test_grant_gold(amount: int = 10000) -> void:
 	player.gold += amount
@@ -7368,6 +7938,6 @@ static func read_save() -> Dictionary:
 	var txt := f.get_as_text()
 	f.close()
 	var parsed = JSON.parse_string(txt)
-	if parsed is Dictionary and int(parsed.get("ver", 0)) in [1, 2, 3, 4, 5, 6, 7] and parsed.has("deck"):
+	if parsed is Dictionary and int(parsed.get("ver", 0)) in [1, 2, 3, 4, 5, 6, 7, 8] and parsed.has("deck"):
 		return parsed
 	return {}

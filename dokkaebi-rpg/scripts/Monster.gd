@@ -17,6 +17,10 @@ var gold_min := 5
 var gold_max := 10
 var is_boss := false
 var is_elite := false
+var is_named_elite := false
+var elite_skill_cd := 0.0
+var elite_pattern := 0
+var name_label: Label3D = null
 var ranged := false
 
 var alive := true
@@ -199,6 +203,45 @@ func setup(p_world, p_kind: String, p_level: int, p_pos: Vector2, hp_bonus: floa
 	atk_cd = randf_range(0.5, 1.1)
 	_apply_pos()
 
+## v0.8.0 — 필드 정예 요괴(네임드): HP ×4 · 공격 ×1.4 · 금빛 링 · 이름표 · 전용 스킬 예고
+func mark_named_elite(display_name: String) -> void:
+	is_named_elite = true
+	is_elite = true
+	mname = display_name
+	max_hp *= GameData.ELITE_HP_MULT
+	hp = max_hp
+	atk *= GameData.ELITE_ATK_MULT
+	base_scale = 1.26
+	if sprite != null and height > 0.0:
+		var th: float = maxf(1.0, float(sprite.texture.get_height())) if sprite.texture != null else 120.0
+		sprite.pixel_size = height * base_scale / th
+	if hpbar != null:
+		hpbar.position.y = height * base_scale + 0.55
+		hpbar.scale = Vector3(1.35, 1.35, 1.0)
+	if hpbar_fill != null:
+		var fm: StandardMaterial3D = hpbar_fill.material_override
+		if fm != null:
+			fm.albedo_color = Color(1.0, 0.8, 0.28, 1.0)
+	base_tint = Color(1.12, 1.04, 0.86, 1.0)
+	elite_skill_cd = 2.4
+	# 머리 위 이름표 (금빛)
+	name_label = Label3D.new()
+	name_label.text = mname
+	name_label.font = Ui.serif()
+	name_label.font_size = 32
+	name_label.outline_size = 10
+	name_label.modulate = Color(1.0, 0.86, 0.4)
+	name_label.outline_modulate = Color(0.08, 0.04, 0.02)
+	name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	name_label.fixed_size = true
+	name_label.pixel_size = 0.00095
+	name_label.no_depth_test = true
+	name_label.position = Vector3(0, height * base_scale + 1.15, 0.0)
+	add_child(name_label)
+	for lb in status_icons:
+		if lb != null:
+			lb.position.y = height * base_scale + 1.5
+
 func _bar_quad(w: float, h: float, col: Color) -> MeshInstance3D:
 	var qm := QuadMesh.new()
 	qm.size = Vector2(w, h)
@@ -313,6 +356,9 @@ func take_damage(dmg: float, is_crit: bool, from_pos: Vector2, knock_power: floa
 	hurt_flash = 0.16
 	hit_bar_t = 3.0
 	aggro = true
+	if is_named_elite:
+		knock_power *= 0.3
+		stun_time *= 0.5
 	if knock_power > 0.0 and not is_boss:
 		var dir := (pos - from_pos).normalized()
 		if dir == Vector2.ZERO:
@@ -346,6 +392,8 @@ func die() -> void:
 	for lb in status_icons:
 		if lb != null and is_instance_valid(lb):
 			lb.visible = false
+	if name_label != null and is_instance_valid(name_label):
+		name_label.visible = false
 	if ring_node != null:
 		ring_node.visible = false
 	if hpbar != null:
@@ -510,12 +558,39 @@ func update(delta: float) -> void:
 				_start_attack(atk_range)
 		if windup >= 0.0:
 			_tick_attack(delta, atk_range, to_p)
+		# v0.8.0 — 정예 요괴 전용 스킬 예고 (금빛/주황 장판 → 폭발)
+		if is_named_elite and not pl.dead:
+			elite_skill_cd = maxf(0.0, elite_skill_cd - delta)
+			if elite_skill_cd <= 0.0 and dist < 11.5:
+				elite_skill_cd = GameData.ELITE_SKILL_CD + randf_range(-0.5, 0.9)
+				elite_pattern += 1
+				_cast_elite_skill(pp, to_p)
 		if dist > aggro_range * 1.7:
 			aggro = false
 	else:
 		_wander(delta)
 	_update_visual(delta)
 	_apply_pos()
+
+## v0.8.0 — 정예 전용 스킬 예고: 홀수 번째 대형 강타 · 짝수 번째 삼연 연쇄 폭발
+func _cast_elite_skill(pp: Vector2, to_p: Vector2) -> void:
+	if world == null:
+		return
+	var ecol := Color(1.0, 0.66, 0.18)
+	if elite_pattern % 2 == 1:
+		world.spawn_telegraph(pp, GameData.ELITE_TELEGRAPH_RADIUS, 0.95, atk * 1.6, self, ecol)
+		world.fx.popup(pos + Vector2(0, -height - 0.45), "정예 강타 예고!", ecol.lightened(0.2), 28, true)
+		world.fx.ring(pos, 1.5, ecol, 0.45, 0.26, 2.6)
+		Sfx.play("boss_roar", -7.0, 1.38)
+	else:
+		var d2: Vector2 = to_p.normalized() if to_p.length() > 0.1 else Vector2(1, 0)
+		var side := Vector2(-d2.y, d2.x)
+		var offs := [Vector2.ZERO, d2 * 2.4 + side * 1.2, d2 * 2.4 - side * 1.2]
+		for k in 3:
+			world.spawn_telegraph(pp + offs[k], 2.2, 0.8 + 0.25 * float(k), atk * 1.15, self, ecol)
+		world.fx.popup(pos + Vector2(0, -height - 0.45), "정예 삼연격 예고!", ecol.lightened(0.15), 28, true)
+		world.fx.ring(pos, 1.3, ecol, 0.45, 0.22, 2.4)
+		Sfx.play("boss_roar", -8.0, 1.22)
 
 func _clamp_pos() -> void:
 	var r: Rect2 = world.play_rect() if world != null else GameData.PLAY_RECT
@@ -671,6 +746,14 @@ func _update_visual(delta: float) -> void:
 		ring_node.scale = Vector3(rr, 1.0, rr)
 		var rm: StandardMaterial3D = ring_node.material_override
 		rm.albedo_color = Color(1.0, 0.22, 0.16, 0.6 + 0.35 * pul)
+	# v0.8.0 — 정예 요괴 금빛 링 (항상 표시 · 맥동)
+	if is_named_elite and alive:
+		var gpul: float = 0.5 + 0.5 * sin(time_alive * 5.5)
+		var grr: float = maxf(radius + 0.72, shadow_w + 0.45) + 0.16 * gpul
+		ring_node.visible = true
+		ring_node.scale = Vector3(grr, 1.0, grr)
+		var gmat: StandardMaterial3D = ring_node.material_override
+		gmat.albedo_color = Color(1.0, 0.8, 0.26, 0.72 + 0.28 * gpul)
 	# 미니 체력바
 	var show_bar: bool = (not is_boss or (world != null and world.in_dungeon())) and hit_bar_t > 0.0 and hp < max_hp and alive
 	hpbar.visible = show_bar

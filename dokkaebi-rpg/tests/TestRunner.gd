@@ -865,7 +865,7 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.test_btn_rects.size() == 29, "TEST modal renders 29 buttons (28 actions + close) in 4 columns")
+	_check(main.hud.test_btn_rects.size() == 32, "TEST modal renders 32 buttons (31 actions + close) in 4 columns")
 	main.hud.modal_open = false
 
 	# ---------------- 24. 상단 지역 배너/토스트 지원 문자 (이모지 네모 깨짐 수정) ----------------
@@ -983,8 +983,8 @@ func _ready() -> void:
 	p2.dead = false
 
 	# ---------------- 26. GameData v0.3.0 정적 검증 ----------------
-	_check(GameData.VERSION == "0.7.0" and GameData.SAVE_VER == 7, "GameData VERSION 0.7.0 / SAVE_VER 7")
-	_check(GameData.RARITY_NAMES.size() == 5 and GameData.RARITY_NAMES[4] == "전설", "rarity tier adds 전설 (5 tiers)")
+	_check(GameData.VERSION == "0.8.0" and GameData.SAVE_VER == 8, "GameData VERSION 0.8.0 / SAVE_VER 8")
+	_check(GameData.RARITY_NAMES.size() == 6 and GameData.RARITY_NAMES[4] == "전설" and GameData.RARITY_NAMES[5] == "신화", "rarity tiers: 전설 + v0.8 신화 (6 tiers)")
 	var t26_ids: Array = GameData.blueprint_all_ids()
 	_check(t26_ids.size() == 27, "27 blueprints exist (희귀·영웅·전설 x 9부위) [%d]" % t26_ids.size())
 	var t26_bp_ok := true
@@ -1451,7 +1451,7 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.test_btn_rects.size() == 29, "TEST modal renders 29 buttons (28 actions + close) in 4 columns")
+	_check(main.hud.test_btn_rects.size() == 32, "TEST modal renders 32 buttons (31 actions + close) in 4 columns")
 	var t33_has_offline := false
 	for t33_b in main.hud.test_btn_rects:
 		if str(t33_b["action"]) == "offline":
@@ -1466,7 +1466,7 @@ func _ready() -> void:
 	w2.save_game()
 	var t34_raw: String = FileAccess.get_file_as_string("user://save.json")
 	var t34_d: Dictionary = JSON.parse_string(t34_raw)
-	_check(int(t34_d.get("ver", 0)) == 7 and int(t34_d.get("saved_at", 0)) > 0, "save v6 stores saved_at timestamp")
+	_check(int(t34_d.get("ver", 0)) == 8 and int(t34_d.get("saved_at", 0)) > 0, "save v8 stores saved_at timestamp")
 	_check(int(t34_d.get("gold_coin", -1)) == 77 and int(t34_d.get("tower_best", 0)) == 3 and t34_d.has("blueprints") and t34_d.has("market_listings") and t34_d.has("dungeon_best"), "save v3 stores 금전/도안/탑기록/거래소/비경기록")
 	# 저장 시각을 2시간 전으로 조작 후 재시작 시뮬레이션
 	t34_d["saved_at"] = int(Time.get_unix_time_from_system()) - 7200
@@ -1758,8 +1758,8 @@ func _ready() -> void:
 	w2.auto_hunt = false
 	_check(not w2.enter_arena("no_such_arena"), "invalid arena id rejected")
 	p2.guild_contrib = 0; p2.gold_coin = 0; p2.sect_tokens = 0; p2.stones = 0
-	p2.arena_clears = {"arena_defense": 0, "arena_relic": 0, "arena_trial": 0}
-	p2.arena_best = {"arena_defense": 0, "arena_relic": 0, "arena_trial": 0}
+	p2.arena_clears = {"arena_defense": 0, "arena_relic": 0, "arena_trial": 0, "arena_garden": 0}
+	p2.arena_best = {"arena_defense": 0, "arena_relic": 0, "arena_trial": 0, "arena_garden": 0}
 	p2.daily_prog["d_arena"] = 0; p2.weekly_prog["w_arena"] = 0
 	# 단계 데이터
 	_check(GameData.ARENA_DEFENSE_MAX_STAGE == 10 and GameData.ARENA_DEFENSE_STAGES.size() == 10, "v0.6: 결계지 수호전 10단계 데이터")
@@ -2109,7 +2109,7 @@ func _ready() -> void:
 	w2.pending_offline = {}
 	w2.save_game()
 	var t41_d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t41_d.get("ver", 0)) == 7 and int(t41_d.get("gi_stones", -1)) == 42 and int(t41_d.get("sect_tokens", -1)) == 7 and int(t41_d.get("skill_awaken_lv", -1)) == 3, "save v6 stores 기운석·증표·도술 각성")
+	_check(int(t41_d.get("ver", 0)) == 8 and int(t41_d.get("gi_stones", -1)) == 42 and int(t41_d.get("sect_tokens", -1)) == 7 and int(t41_d.get("skill_awaken_lv", -1)) == 3, "save v6 stores 기운석·증표·도술 각성")
 	_check(t41_d.has("skill_bt") and t41_d.has("gi_nodes") and t41_d.has("inner_path") and t41_d.has("arena_best") and t41_d.has("arena_clears"), "save v4 stores 도술 돌파·기운 노드·내면의 길·전장 기록")
 	main.show_title()
 	await get_tree().process_frame
@@ -2156,7 +2156,7 @@ func _ready() -> void:
 	main.open_menu(5)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(menu3.lantern_rects.size() == 3 and menu3.guild_shop_rects.size() == 6 and menu3.guild_arena_rects.size() == 3 and menu3.guild_shop_chip_rects.size() == 2, "문파 tab: 3 lanterns + 6 shop items + 3 arena entries + shop pager")
+	_check(menu3.lantern_rects.size() == 3 and menu3.guild_shop_rects.size() == 6 and menu3.guild_arena_rects.size() == 4 and menu3.guild_shop_chip_rects.size() == 2, "문파 tab: 3 lanterns + 6 shop items + 4 arena entries + shop pager")
 	menu3._execute({"kind": "guild_page", "page": 1})
 	menu3.queue_redraw()
 	await get_tree().process_frame
@@ -2172,7 +2172,7 @@ func _ready() -> void:
 	menu3.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(menu3.dn_btn_rects.size() == 3 and str(menu3.dn_btn_rects[0]["id"]) == "arena_defense" and str(menu3.dn_btn_rects[1]["id"]) == "arena_relic" and str(menu3.dn_btn_rects[2]["id"]) == "arena_trial", "비경 tab 전장 mode lists 3 arena cards")
+	_check(menu3.dn_btn_rects.size() == 4 and str(menu3.dn_btn_rects[0]["id"]) == "arena_defense" and str(menu3.dn_btn_rects[1]["id"]) == "arena_relic" and str(menu3.dn_btn_rects[2]["id"]) == "arena_trial" and str(menu3.dn_btn_rects[3]["id"]) == "arena_garden", "비경 tab 전장 mode lists 4 arena cards")
 	main.close_menu()
 	await get_tree().process_frame
 	var t42_dr: Rect2 = main.hud._dungeon_btn_rect()
@@ -2184,7 +2184,7 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.modal_open and main.hud.modal_kind == "arena" and main.hud.am_btn_rects.size() == 3, "HUD 전장 button opens arena modal with 3 arenas")
+	_check(main.hud.modal_open and main.hud.modal_kind == "arena" and main.hud.am_btn_rects.size() == 4, "HUD 전장 button opens arena modal with 4 battlefields")
 	main.hud._arena_modal_press(Vector2(4, 4))
 	_check(not main.hud.modal_open, "arena modal closes on outside tap")
 	p2.level = 5; p2.recalc(); p2.hp = p2.max_hp; p2.mp = p2.max_mp
@@ -2647,7 +2647,7 @@ func _ready() -> void:
 	t58_w.save_game()
 	await get_tree().process_frame
 	var t58_d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t58_d.get("ver", 0)) == 7 and t58_d["chests"].has("pass") and (t58_d["chests"]["cave"] as Array).size() == 3, "v0.6: 저장 v6 — 8개 구역 상자 상태 포함 · 이어하기 호환")
+	_check(int(t58_d.get("ver", 0)) == 8 and t58_d["chests"].has("pass") and (t58_d["chests"]["cave"] as Array).size() == 3, "v0.6: 저장 v6 — 8개 구역 상자 상태 포함 · 이어하기 호환")
 	var menu5: Menu = main.menu
 	main.open_menu(0)
 	await get_tree().process_frame
@@ -2675,7 +2675,7 @@ func _ready() -> void:
 	var w6: World = main.world
 	var p6: Player = w6.player
 	var menu6: Menu = main.menu
-	_check(GameData.VERSION == "0.7.0" and GameData.SAVE_VER == 7 and GameData.ARENA_ORDER.size() == 3 and GameData.ARENA_ORDER[2] == "arena_trial", "v0.7: 버전 0.7.0 · 저장 v7 · 문파전 3종")
+	_check(GameData.VERSION == "0.8.0" and GameData.SAVE_VER == 8 and GameData.ARENA_ORDER.size() == 4 and GameData.ARENA_ORDER[2] == "arena_trial" and GameData.ARENA_ORDER[3] == "arena_garden", "v0.8: 버전 0.8.0 · 저장 v8 · 전장 4종(미혹의 정원)")
 	# --- 보상 감소 공식 ---
 	_check(GameData.reward_state(1000.0, 1400.0) == "high_risk" and absf(GameData.reward_factor(1000.0, 1400.0) - 0.2) < 0.0001, "v0.6: 권장 전투력이 내 전투력보다 30%% 초과 → 보상 20%% (고위험)")
 	_check(GameData.reward_state(1000.0, 1000.0) == "normal" and absf(GameData.reward_factor(1000.0, 1000.0) - 1.0) < 0.0001, "v0.6: 권장 전투력 근접 → 보상 100%%")
@@ -2951,7 +2951,7 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.am_btn_rects.size() == 3 and not main.hud.am_stage_mode, "v0.6: HUD 전장 모달 — 3종 카드")
+	_check(main.hud.am_btn_rects.size() == 4 and not main.hud.am_stage_mode, "v0.8: HUD 전장 모달 — 4종 카드")
 	main.hud._arena_modal_press((main.hud.am_btn_rects[0]["rect"] as Rect2).position + (main.hud.am_btn_rects[0]["rect"] as Rect2).size * 0.5)
 	main.hud.queue_redraw()
 	await get_tree().process_frame
@@ -2975,7 +2975,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	w6.save_game()
 	var t59_sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t59_sd.get("ver", 0)) == 7 and int(t59_sd.get("gokok", -1)) == 7 and int(t59_sd.get("mirror_best", -1)) == 5 and str(t59_sd.get("guardian_eq", "")) == "lotus", "v0.6: 저장 v6 — 곡옥·이면·가호 장착 저장")
+	_check(int(t59_sd.get("ver", 0)) == 8 and int(t59_sd.get("gokok", -1)) == 7 and int(t59_sd.get("mirror_best", -1)) == 5 and str(t59_sd.get("guardian_eq", "")) == "lotus", "v0.6: 저장 v6 — 곡옥·이면·가호 장착 저장")
 	_check(t59_sd.has("guardians") and t59_sd.has("daily_prog") and t59_sd.has("weekly_prog") and int(t59_sd["daily_key"]) != 0, "v0.6: 저장 v6 — 가호·숙제 진행/키 저장")
 	main.show_title()
 	await get_tree().process_frame
@@ -3177,7 +3177,7 @@ func _ready() -> void:
 	p7.combo_total = 9
 	w7.save_game()
 	var t7_sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t7_sd.get("ver", 0)) == 7 and str(t7_sd.get("hat", "")) == "gat" and str(t7_sd.get("weapon_skin", "")) == "dawn_sword" and str(t7_sd.get("dye", "")) == "midnight" and str(t7_sd.get("aura", "")) == "dawn", "v0.7: 저장 v7 — 갓·무기 외형·염색·오라 저장")
+	_check(int(t7_sd.get("ver", 0)) == 8 and str(t7_sd.get("hat", "")) == "gat" and str(t7_sd.get("weapon_skin", "")) == "dawn_sword" and str(t7_sd.get("dye", "")) == "midnight" and str(t7_sd.get("aura", "")) == "dawn", "v0.7: 저장 v7 — 갓·무기 외형·염색·오라 저장")
 	_check((t7_sd.get("guild_buffs", []) as Array).size() == 3 and int((t7_sd["guild_buffs"] as Array)[0]) == 2 and int((t7_sd.get("guild_warehouse", {}) as Dictionary).get("stones", 0)) == 3 and int(t7_sd.get("world_boss_kills", 0)) == 2 and int(t7_sd.get("combo_total", 0)) == 9, "v0.7: 저장 v7 — 문파 창고/버프·월드 보스·연계 콤보 기록")
 	main.show_title()
 	await get_tree().process_frame
@@ -3210,6 +3210,435 @@ func _ready() -> void:
 			t7_tabs_ok2 = false
 	_check(t7_tabs_ok2, "v0.7: 메뉴 14탭 전체 렌더 무오류")
 	main.close_menu()
+	await get_tree().process_frame
+
+	# ---------------- 61. v0.8.0 — 미혹의 정원 로그라이트 · 신화 장비/승급 · 필드 정예 요괴 · 타격감 2차 ----------------
+	# --- 61a. GameData 정적 검증 ---
+	_check(GameData.GARDEN_STAGE_COUNT == 5 and GameData.GARDEN_STAGES.size() == 5 and bool(GameData.GARDEN_STAGES[4].get("boss", false)), "v0.8: 미혹의 정원 5스테이지 · 5스테이지 최종 보스")
+	_check(GameData.GARDEN_BLESSINGS.size() >= 10, "v0.8: 영험한 기운 카드 풀 10종+ [%d]" % GameData.GARDEN_BLESSINGS.size())
+	var t8_bids := {}
+	for tb in GameData.GARDEN_BLESSINGS:
+		t8_bids[str(tb["id"])] = tb
+	_check(t8_bids.has("combo_power") and t8_bids.has("lifesteal") and t8_bids.has("cdr") and t8_bids.has("chain_bolt"), "v0.8: 기운 예시 4종(연계 위력·흡혈·쿨타임·뇌전 연쇄) 포함")
+	_check(absf(float(t8_bids["combo_power"]["value"]) - 0.35) < 0.001 and absf(float(t8_bids["lifesteal"]["value"]) - 0.08) < 0.001 and absf(float(t8_bids["cdr"]["value"]) - 0.20) < 0.001, "v0.8: 기운 수치 — 콤보 +35% · 흡혈 +8% · 쿨타임 -20%")
+	var t8_rw_win: Dictionary = GameData.garden_reward(5, true)
+	_check(int(t8_rw_win["gokok"]) == 7 and int(t8_rw_win["myth_stones"]) == 7 and int(t8_rw_win["contrib"]) == 90 and int(t8_rw_win["tokens"]) == 8 and int(t8_rw_win["yd_high"]) == 4 and int(t8_rw_win["exp"]) == 440, "v0.8: 정원 완주 보상 — 곡옥 7(5+2) · 신화 승급석 7 · 공헌 90 · 증표 8 · 상급 영단 4 · EXP 440")
+	var t8_rw_zero: Dictionary = GameData.garden_reward(0, false)
+	_check(int(t8_rw_zero["gokok"]) == 0 and int(t8_rw_zero["myth_stones"]) == 0 and int(t8_rw_zero["contrib"]) == 0, "v0.8: 정원 0스테이지 보상은 0")
+	_check(GameData.DUNGEONS.has("arena_garden") and str(GameData.DUNGEONS["arena_garden"]["kind"]) == "arena_garden" and bool(GameData.DUNGEONS["arena_garden"]["arena"]) and ResourceLoader.exists("res://assets/img/icon_garden.png"), "v0.8: DUNGEONS arena_garden 정의 + 아이콘")
+	_check(GameData.MYTH_COST["myth_stones"] == 3 and GameData.MYTH_COST["gokok"] == 5 and GameData.GEAR_SETS.has("myth") and GameData.GEAR_SETS["myth"]["tiers"].size() == 3, "v0.8: 신화 승급 비용(승급석3·곡옥5) · 신화 세트 2/4/6")
+	_check(int(GameData.GEAR_SETS["myth"]["tiers"][0]["count"]) == 2 and int(GameData.GEAR_SETS["myth"]["tiers"][1]["count"]) == 4 and int(GameData.GEAR_SETS["myth"]["tiers"][2]["count"]) == 6 and GameData.MYTH_UNIQUES.size() == 6, "v0.8: 신화 세트 2·4·6 + 6부위 고유 옵션")
+	_check(ResourceLoader.exists("res://assets/img/icon_mythstone.png"), "v0.8: 신화 승급석 아이콘 존재")
+	_check(not FileAccess.get_file_as_string("res://scripts/GameData.gd").contains("🌿"), "v0.8: 폰트 미지원 이모지 🌿 미사용 (♣ 글리프 사용)")
+
+	# --- 61b. 신화 장비 · 승급 대장간 ---
+	main.show_title()
+	await get_tree().process_frame
+	main.start_new()
+	await get_tree().process_frame
+	var w8a: World = main.world
+	var p8a: Player = w8a.player
+	var t8_gear_ok := true
+	for t8_sl in GameData.GEAR_SLOTS:
+		var t8_wt: String = "sword" if t8_sl == "weapon" else ""
+		var t8_leg: Dictionary = GameData.make_gear(t8_sl, 4, 12, t8_wt, 1.0, true)
+		var t8_my: Dictionary = GameData.make_gear(t8_sl, 5, 12, t8_wt, 1.0, true)
+		if int(t8_my["rarity"]) != 5 or str(t8_my.get("set", "")) != "myth" or not str(t8_my["name"]).begins_with("천상") or GameData.gear_power(t8_my) <= GameData.gear_power(t8_leg):
+			t8_gear_ok = false
+	_check(t8_gear_ok, "v0.8: 신화 등급 6부위 생성 — rarity 5 · 세트 myth · '천상' 명칭 · 전설 대비 전투력 상승")
+	var t8_sw: Dictionary = GameData.make_gear("weapon", 5, 12, "sword", 1.0, true)
+	_check(str(t8_sw["name"]) == "천상 도검", "v0.8: 신화 무기명 '천상 도검'")
+	# 전설 6부위 vs 신화 6부위 전투력·세트·고유 옵션
+	p8a.level = 20
+	for t8_sl2 in GameData.GEAR_SLOTS:
+		p8a.equipped[t8_sl2] = GameData.make_gear(t8_sl2, 4, 12, "sword" if t8_sl2 == "weapon" else "", 1.0, true)
+	p8a.recalc()
+	var t8_pow_leg: float = p8a.power()
+	for t8_sl3 in GameData.GEAR_SLOTS:
+		p8a.equipped[t8_sl3] = GameData.make_gear(t8_sl3, 5, 12, "sword" if t8_sl3 == "weapon" else "", 1.0, true)
+	p8a.recalc()
+	_check(p8a.power() > t8_pow_leg, "v0.8: 신화 6부위 전투력 > 전설 6부위 (%.0f > %.0f)" % [p8a.power(), t8_pow_leg])
+	_check(int(p8a.gear_set_counts.get("myth", 0)) == 6, "v0.8: 신화 세트 6부위 카운트")
+	_check(absf(p8a.skill_mult - 1.38) < 0.001, "v0.8: 신화 고유(무기 +12%%/장갑 +8%%) + 4세트 스킬 피해 +18%% = 1.38 (%.3f)" % p8a.skill_mult)
+	_check(absf(p8a.crit_mult - 2.10) < 0.001, "v0.8: 치명타 피해 +25%%(투구 고유) + 4세트 +25%% (%.2f)" % p8a.crit_mult)
+	_check(absf(p8a.all_dmg_bonus - 0.22) < 0.001 and absf(p8a.dmg_reduce - 0.20) < 0.001 and absf(p8a.lifesteal - 0.09) < 0.001 and absf(p8a.cooldown_reduce - 0.08) < 0.001, "v0.8: 6세트 모든 피해 +22% · 받는 피해 -12%(+법의 고유 8%) · 흡혈 +5%(+허리띠 4%) · 쿨타임 -8%")
+	_check(p8a.accuracy >= 30.0, "v0.8: 신화 장갑 고유 명중 +30 (accuracy %.0f)" % p8a.accuracy)
+	# 2세트 vs 세트 없는 동일 스펙 비교
+	for t8_sl4 in GameData.GEAR_SLOTS:
+		p8a.equipped[t8_sl4] = null
+	p8a.equipped["weapon"] = GameData.make_gear("weapon", 5, 12, "sword", 1.0, true)
+	p8a.equipped["armor"] = GameData.make_gear("armor", 5, 12, "", 1.0, true)
+	p8a.recalc()
+	var t8_atk2: float = p8a.atk
+	var t8_hp2: float = p8a.max_hp
+	var t8_armor_ns: Dictionary = (p8a.equipped["armor"] as Dictionary).duplicate(true)
+	t8_armor_ns["set"] = "none"
+	p8a.equipped["armor"] = t8_armor_ns
+	p8a.recalc()
+	_check(int(p8a.gear_set_counts.get("myth", 0)) == 1 and t8_atk2 > p8a.atk and t8_hp2 > p8a.max_hp, "v0.8: 신화 2세트 공격력 +10% · 체력 +10% 적용")
+	for t8_sl5 in GameData.GEAR_SLOTS:
+		p8a.equipped[t8_sl5] = null
+	p8a.recalc()
+	# 승급 (전설 → 신화): 투자 유지 + 스탯 상승 + 재료 차감
+	var t8_lit: Dictionary = GameData.make_gear("helm", 4, 10, "", 1.0, true)
+	t8_lit["enh"] = 10
+	t8_lit["opened"] = 1
+	t8_lit["break_lv"] = 1
+	t8_lit["awaken"] = 1
+	var t8_old_def: int = int(t8_lit["def"])
+	var t8_old_crit: float = float(t8_lit["crit"])
+	w8a.give_gear(t8_lit, true)
+	var t8_idx: int = p8a.gear_inv.size() - 1
+	p8a.myth_stones = 3
+	p8a.gokok = 5
+	var t8_prom: bool = w8a.promote_mythic("inv", str(t8_idx))
+	var t8_it: Dictionary = p8a.gear_inv[t8_idx]
+	_check(t8_prom and int(t8_it["rarity"]) == 5 and str(t8_it["name"]) == "천상 투관" and str(t8_it.get("set", "")) == "myth", "v0.8: 전설 → 신화 승급 성공 (천상 투관 · 세트 myth)")
+	_check(int(t8_it["enh"]) == 10 and int(t8_it["opened"]) == 1 and int(t8_it["break_lv"]) == 1 and int(t8_it["awaken"]) == 1, "v0.8: 승급 시 강화·개방·돌파·각성 투자 유지")
+	_check(int(t8_it["def"]) > t8_old_def and float(t8_it["crit"]) > t8_old_crit, "v0.8: 승급 시 기본 스탯 상승 (방어 %d→%d)" % [t8_old_def, int(t8_it["def"])])
+	_check(p8a.myth_stones == 0 and p8a.gokok == 0, "v0.8: 승급 재료 차감 (신화 승급석 3 · 곡옥 5)")
+	w8a.give_gear(GameData.make_gear("gloves", 4, 10, "", 1.0, true), true)
+	var t8_idx2: int = p8a.gear_inv.size() - 1
+	_check(not w8a.promote_mythic("inv", str(t8_idx2)) and int(p8a.gear_inv[t8_idx2]["rarity"]) == 4, "v0.8: 재료 부족 시 승급 거부 · 전설 유지")
+	# TEST 패널 버튼 3종 + 동작
+	main.hud.modal_open = true
+	main.hud.modal_kind = "test"
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t8_has_actions := {"mythgear": false, "mythstone": false, "elite": false}
+	for t8_b in main.hud.test_btn_rects:
+		if t8_has_actions.has(str(t8_b["action"])):
+			t8_has_actions[str(t8_b["action"])] = true
+	_check(t8_has_actions["mythgear"] and t8_has_actions["mythstone"] and t8_has_actions["elite"], "v0.8: TEST 패널 — 신화 장비 지급 · 신화 승급석 · 필드 정예 소환 버튼")
+	main.hud.modal_open = false
+	var t8_ms0: int = p8a.myth_stones
+	w8a.run_test_action("mythstone")
+	_check(p8a.myth_stones == t8_ms0 + 10, "v0.8: TEST 신화 승급석 +10 지급")
+	var t8_mg0 := 0
+	for t8_g0 in p8a.gear_inv:
+		if int(t8_g0.get("rarity", 0)) == 5:
+			t8_mg0 += 1
+	w8a.run_test_action("mythgear")
+	var t8_mg1 := 0
+	var t8_slots_seen := {}
+	for t8_g1 in p8a.gear_inv:
+		if int(t8_g1.get("rarity", 0)) == 5:
+			t8_mg1 += 1
+	for t8_g2 in p8a.gear_inv.slice(p8a.gear_inv.size() - 6):
+		if int(t8_g2.get("rarity", 0)) == 5:
+			t8_slots_seen[str(t8_g2["slot"])] = true
+	_check(t8_mg1 == t8_mg0 + 6 and t8_slots_seen.size() == 6, "v0.8: TEST 신화 장비 6부위 지급 (무기·법의·투구·장갑·팔찌·허리띠)")
+	# 대장간 신화 승급 UI
+	main.open_menu(6)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t8_menu: Menu = main.menu
+	t8_menu._execute({"kind": "forge_myth_toggle"})
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(t8_menu.forge_myth_mode and t8_menu.forge_myth_btn_rects.size() >= 1, "v0.8: [대장간] 신화 승급 모드 — 전설 후보 카드 렌더")
+	p8a.gokok = 20
+	t8_menu.forge_myth_page = 0
+	t8_menu.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t8_click_ok := false
+	for t8_mb in t8_menu.forge_myth_btn_rects:
+		if str(t8_mb["src"]) == "inv" and str(t8_mb["key"]) == str(t8_idx2):
+			t8_menu._execute({"kind": "forge_myth", "src": "inv", "key": str(t8_idx2)})
+			t8_click_ok = true
+			break
+	_check(t8_click_ok and int(p8a.gear_inv[t8_idx2]["rarity"]) == 5 and p8a.myth_stones == 7 and p8a.gokok == 15, "v0.8: [대장간] 카드 승급 실행 — 장갑 신화 승급 · 승급석 10→7 · 곡옥 20→15")
+	t8_menu._execute({"kind": "forge_myth_toggle"})
+	main.close_menu()
+	await get_tree().process_frame
+
+	# --- 61c. 미혹의 정원 로그라이트 (5스테이지 · 기운 3택1 · AUTO) ---
+	main.show_title()
+	await get_tree().process_frame
+	main.start_new()
+	await get_tree().process_frame
+	var w8: World = main.world
+	var p8: Player = w8.player
+	_check(w8.enter_arena("arena_garden"), "v0.8: 미혹의 정원 입장")
+	_check(w8.in_garden() and w8.is_arena() and w8.arena_mode() == "garden" and w8.garden_phase == "rest", "v0.8: 정원 모드 상태 (garden/rest)")
+	w8.auto_hunt = false
+	_step(w8, 19)
+	_check(w8.garden_phase == "fight" and w8.garden_stage == 1 and w8._dungeon_alive_count() == 4, "v0.8: 스테이지 1 · 적 4마리 스폰")
+	var t8_gi_before: int = p8.gokok
+	var t8_my_before: int = p8.myth_stones
+	var t8_con_before: int = p8.guild_contrib
+	var t8_tok_before: int = p8.sect_tokens
+	var t8_ydh_before: int = int(p8.yeongdan.get("high", 0))
+	# 스테이지 1 격파 → 기운 3택1
+	for t8_m1 in w8.monsters.duplicate():
+		if is_instance_valid(t8_m1) and t8_m1.alive:
+			t8_m1.take_damage(99999999.0, false, p8.pos, 0.0, 0.0)
+	_step(w8, 3)
+	_check(w8.garden_phase == "blessing" and w8.garden_choices.size() == 3, "v0.8: 스테이지 1 격파 → 영험한 기운 3장 제시")
+	w8._open_garden_blessings(["fury", "cdr", "chain_bolt"])
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.garden_card_rects.size() == 3 and main.hud.garden_auto_rect.size.x > 100.0, "v0.8: HUD 기운 선택 카드 3장 + AUTO 토글 렌더")
+	var t8_atk0: float = p8.atk
+	var t8_card0: Rect2 = main.hud.garden_card_rects[0]["rect"]
+	main.hud._garden_pick_press(t8_card0.position + t8_card0.size * 0.5)
+	_check(w8.garden_phase == "rest" and w8.garden_picks == 1 and w8.garden_blessing_count("fury") == 1, "v0.8: 카드 탭 → 기운 [타오르는 분노] 선택 · 누적 1")
+	_check(absf(p8.atk / t8_atk0 - 1.15) < 0.01, "v0.8: 기운 [공격력 +15%%] 즉시 반영 (%.1f → %.1f)" % [t8_atk0, p8.atk])
+	# 스테이지 2
+	var t8_g2 := 0
+	while w8.garden_phase != "fight" and t8_g2 < 80:
+		_step(w8, 1)
+		t8_g2 += 1
+	_check(w8.garden_stage == 2 and w8.garden_phase == "fight" and w8._dungeon_alive_count() == 5, "v0.8: 스테이지 2 스폰 (적 5마리)")
+	for t8_m2 in w8.monsters.duplicate():
+		if is_instance_valid(t8_m2) and t8_m2.alive:
+			t8_m2.take_damage(99999999.0, false, p8.pos, 0.0, 0.0)
+	_step(w8, 3)
+	w8._open_garden_blessings(["cdr", "lifesteal", "guard"])
+	w8.garden_pick_blessing(0)
+	_check(w8.garden_phase == "rest" and absf(p8.garden_cdr - 0.20) < 0.001, "v0.8: 기운 [시간의 가속] 도술 쿨타임 -20% 누적")
+	p8.skill_cd[0] = 0.0
+	p8.mp = p8.max_mp
+	var t8_cd_ok: bool = w8.cast_skill(0, Vector2.RIGHT)
+	var t8_cd_exp: float = float(GameData.SKILLS[str(p8.deck[0])]["cd"]) * 0.8
+	_check(t8_cd_ok and absf(p8.skill_cd[0] - t8_cd_exp) < 0.05, "v0.8: 쿨타임 보정 실제 적용 (fireball %.2fs → %.2fs)" % [float(GameData.SKILLS[str(p8.deck[0])]["cd"]), t8_cd_exp])
+	# 스테이지 3
+	t8_g2 = 0
+	while w8.garden_phase != "fight" and t8_g2 < 80:
+		_step(w8, 1)
+		t8_g2 += 1
+	for t8_m3 in w8.monsters.duplicate():
+		if is_instance_valid(t8_m3) and t8_m3.alive:
+			t8_m3.take_damage(99999999.0, false, p8.pos, 0.0, 0.0)
+	_step(w8, 3)
+	w8._open_garden_blessings(["lifesteal", "combo_power", "chain_bolt"])
+	w8.garden_pick_blessing(0)
+	_check(absf(p8.garden_lifesteal - 0.08) < 0.001, "v0.8: 기운 [핏빛 갈증] 흡혈 +8%")
+	var t8_lm := Monster.new()
+	t8_lm.setup(w8, "toad", maxi(1, p8.level), p8.pos + Vector2(2.0, 0.0), 300.0)
+	w8.add_child(t8_lm)
+	w8.monsters.append(t8_lm)
+	p8.hp = p8.max_hp * 0.5
+	var t8_hp0: float = p8.hp
+	var t8_dmg_ls: int = w8.player_damage(t8_lm, 2.0, 0.0, p8.pos, {})
+	_check(t8_dmg_ls > 0 and p8.hp > t8_hp0 and w8.garden_healed > 0.0, "v0.8: 흡혈 — 가한 피해의 8%% 회복 (%.1f → %.1f)" % [t8_hp0, p8.hp])
+	t8_lm.take_damage(99999999.0, false, p8.pos, 0.0, 0.0)
+	# 스테이지 4
+	t8_g2 = 0
+	while w8.garden_phase != "fight" and t8_g2 < 80:
+		_step(w8, 1)
+		t8_g2 += 1
+	for t8_m4 in w8.monsters.duplicate():
+		if is_instance_valid(t8_m4) and t8_m4.alive:
+			t8_m4.take_damage(99999999.0, false, p8.pos, 0.0, 0.0)
+	_step(w8, 3)
+	w8._open_garden_blessings(["combo_power", "chain_bolt", "guard"])
+	w8.garden_pick_blessing(0)
+	_check(absf(p8.garden_combo_mult - 0.35) < 0.001, "v0.8: 기운 [타오르는 연계] 콤보 위력 +35%")
+	var t8_cm := Monster.new()
+	t8_cm.setup(w8, "kid", maxi(1, p8.level), p8.pos + Vector2(2.0, 0.0), 300.0)
+	w8.add_child(t8_cm)
+	w8.monsters.append(t8_cm)
+	t8_cm.apply_status("mark", 8.0, p8.atk)
+	t8_cm.apply_status("burn", 8.0, p8.atk)
+	_check(w8.combo_last == "업화 폭발" and w8.combo_last_t > 0.0, "v0.8: 기운 강화 상태에서 연계 콤보 [업화 폭발] 발동")
+	w8.apply_garden_blessing("chain_bolt")
+	_check(absf(p8.garden_chain_chance - 0.30) < 0.001 and p8.garden_chain_targets >= 2, "v0.8: 기운 [뇌전 연쇄] — 30% 확률 · 대상 2명 추가")
+	var t8_ch1 := Monster.new()
+	var t8_ch2 := Monster.new()
+	t8_ch1.setup(w8, "kid", maxi(1, p8.level), p8.pos + Vector2(2.6, 1.0), 300.0)
+	t8_ch2.setup(w8, "kid", maxi(1, p8.level), p8.pos + Vector2(2.6, -1.0), 300.0)
+	w8.add_child(t8_ch1)
+	w8.add_child(t8_ch2)
+	w8.monsters.append(t8_ch1)
+	w8.monsters.append(t8_ch2)
+	var t8_ch0: int = w8.garden_chain_total
+	w8._garden_chain_bolt(t8_cm, 1.0, false)
+	_check(w8.garden_chain_total >= t8_ch0 + 1 and t8_ch1.hp < t8_ch1.max_hp, "v0.8: 뇌전 연쇄 — 주변 적에게 연쇄 번개 피해")
+	for t8_dm in [t8_cm, t8_ch1, t8_ch2]:
+		if is_instance_valid(t8_dm) and t8_dm.alive:
+			t8_dm.take_damage(99999999.0, false, p8.pos, 0.0, 0.0)
+	# 스테이지 5 — 최종 보스
+	t8_g2 = 0
+	while w8.garden_phase != "fight" and t8_g2 < 80:
+		_step(w8, 1)
+		t8_g2 += 1
+	var t8_boss: Monster = w8.dungeon_boss()
+	_check(w8.garden_stage == 5 and t8_boss != null and t8_boss.is_boss and t8_boss.mname == "미혹의 정원 주인 · 환향 요녀", "v0.8: 스테이지 5 — 최종 보스 [미혹의 정원 주인 · 환향 요녀] 강림")
+	for t8_m5 in w8.monsters.duplicate():
+		if is_instance_valid(t8_m5) and t8_m5.alive:
+			t8_m5.take_damage(99999999.0, false, p8.pos, 0.0, 0.0)
+	_step(w8, 5)
+	await get_tree().process_frame
+	_check(not w8.in_garden() and w8.dungeon_id == "" and int(p8.arena_best.get("arena_garden", 0)) == 5 and int(p8.arena_clears.get("arena_garden", 0)) == 1, "v0.8: 최종 보스 격파 → 정원 정복 · 최고 5스테이지 · 완료 1회 기록")
+	_check(p8.gokok == t8_gi_before + 7 and p8.myth_stones == t8_my_before + 7 and p8.guild_contrib == t8_con_before + 90 and p8.sect_tokens == t8_tok_before + 8 and int(p8.yeongdan.get("high", 0)) == t8_ydh_before + 4, "v0.8: 정원 완주 보상 지급 — 곡옥+7 · 신화 승급석+7 · 공헌+90 · 증표+8 · 상급 영단+4")
+	_check(w8.dungeon_last_result.contains("정원 정복"), "v0.8: 최근 결과 기록 — 정원 정복")
+	_check(not p8.has_garden_mods() and absf(p8.garden_atk_pct) < 0.001 and absf(p8.garden_lifesteal) < 0.001, "v0.8: 정원 종료 시 기운(축복) 보정 초기화")
+	# AUTO 최적 기운 자동 선택
+	_check(w8.enter_arena("arena_garden"), "v0.8: 정원 재입장 (AUTO 테스트)")
+	w8.auto_hunt = false
+	var t8_g3 := 0
+	while w8.garden_phase != "fight" and t8_g3 < 80:
+		_step(w8, 1)
+		t8_g3 += 1
+	for t8_m6 in w8.monsters.duplicate():
+		if is_instance_valid(t8_m6) and t8_m6.alive:
+			t8_m6.take_damage(99999999.0, false, p8.pos, 0.0, 0.0)
+	_step(w8, 3)
+	w8._open_garden_blessings(["wind", "chain_bolt", "fury"])
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(w8.garden_best_blessing_index() == 1, "v0.8: AUTO 최적 기운 점수 — [뇌전 연쇄] 1순위 (16 > 12 > 8)")
+	main.hud._garden_pick_press(main.hud.garden_auto_rect.position + main.hud.garden_auto_rect.size * 0.5)
+	_check(p8.garden_auto and w8.garden_phase == "blessing", "v0.8: HUD AUTO 토글 ON — 자동 선택 대기")
+	_step(w8, 22)
+	_check(w8.garden_phase == "rest" and w8.garden_blessing_count("chain_bolt") == 1 and w8.garden_picks == 1, "v0.8: AUTO 모드 — 최적 기운 [뇌전 연쇄] 자동 선택")
+	w8.exit_dungeon(true)
+	await get_tree().process_frame
+	_check(not w8.in_dungeon() and not p8.has_garden_mods(), "v0.8: 정원 중도 귀환 — 필드 복귀 · 기운 초기화")
+
+	# --- 61d. 필드 정예 요괴(네임드) & 주기 출현 · 이면 사냥터 ---
+	var t8_elite: Monster = w8.test_spawn_field_elite()
+	_check(w8.zone_id == "bamboo" and t8_elite != null and t8_elite.is_named_elite and t8_elite.is_elite and t8_elite.mname.begins_with("정예"), "v0.8: 필드 정예 요괴 출현 (금빛 네임드 · bamboo)")
+	_check(t8_elite.name_label != null and t8_elite.name_label.text == t8_elite.mname, "v0.8: 정예 머리 위 금빛 이름표")
+	var t8_ref := Monster.new()
+	t8_ref.setup(w8, t8_elite.kind, w8._zone_monster_level(GameData.ZONES["bamboo"]), Vector2(0, 0), 1.0, 1.0)
+	_check(absf(t8_elite.max_hp / t8_ref.max_hp - 4.0) < 0.05 and absf(t8_elite.atk / t8_ref.atk - 1.4) < 0.05, "v0.8: 정예 HP ×4 · 공격 ×1.4 (HP %.0f/%.0f)" % [t8_elite.max_hp, t8_ref.max_hp])
+	t8_ref.free()
+	t8_elite.show_ring = false
+	t8_elite.spawn_t = 0.0
+	t8_elite._update_visual(0.05)
+	var t8_ring_col: Color = (t8_elite.ring_node.material_override as StandardMaterial3D).albedo_color
+	_check(t8_elite.ring_node.visible and t8_ring_col.r > 0.9 and t8_ring_col.g > 0.7 and t8_ring_col.b < 0.45, "v0.8: 정예 금빛 링 상시 표시")
+	w8.telegraphs.clear()
+	p8.pos = t8_elite.pos + Vector2(1.4, 0.0)
+	t8_elite.aggro = true
+	t8_elite.stun = 0.0
+	t8_elite.elite_skill_cd = 0.0
+	t8_elite.update(0.05)
+	var t8_tp_ok: bool = w8.telegraphs.size() == 1 and w8.telegraphs[0].has("col") and Color(w8.telegraphs[0]["col"]).r > 0.9 and Color(w8.telegraphs[0]["col"]).g > 0.5
+	_check(t8_tp_ok, "v0.8: 정예 전용 스킬 예고 — 주황 장판 1개 (대형 강타)")
+	t8_elite.elite_skill_cd = 0.0
+	t8_elite.update(0.05)
+	_check(w8.telegraphs.size() == 4, "v0.8: 정예 전용 스킬 2패턴 — 삼연 연쇄 폭발 (장판 3개 추가)")
+	w8.telegraphs.clear()
+	var t8_gi1: int = p8.gi_stones
+	var t8_st1: int = p8.stones
+	var t8_rf: float = w8.current_reward_factor()
+	var t8_loot_types := {}
+	t8_elite.take_damage(99999999.0, false, p8.pos, 0.0, 0.0)
+	for t8_l in w8.loots.duplicate():
+		if is_instance_valid(t8_l):
+			t8_loot_types[t8_l.kind] = true
+			w8.pickup_loot(t8_l)
+	var t8_elite_min: int = maxi(1, int(round(2.0 * maxf(0.5, t8_rf))))
+	_check(p8.gi_stones >= t8_gi1 + t8_elite_min and p8.stones >= t8_st1 + t8_elite_min and t8_loot_types.has("gistone") and t8_loot_types.has("stone"), "v0.8: 정예 토벌 — 기운석·강화석 확정 드랍 (기운석 +%d · 강화석 +%d · 보상계수 %.1f)" % [p8.gi_stones - t8_gi1, p8.stones - t8_st1, t8_rf])
+	_check(w8._named_elite_count() == 0, "v0.8: 정예 처치 후 카운트 0")
+	# 주기 출현 (필드)
+	w8.elite_spawn_t = 0.01
+	_step(w8, 2)
+	_check(w8._named_elite_count() == 1 and w8.named_elite_total >= 2, "v0.8: 필드 사냥터 주기적 정예 출현 타이머")
+	for t8_m7 in w8.monsters.duplicate():
+		if is_instance_valid(t8_m7) and t8_m7.alive:
+			t8_m7.take_damage(99999999.0, false, p8.pos, 0.0, 0.0)
+	_step(w8, 2)
+	# 이면 사냥터 정예
+	_check(w8.enter_mirror(3), "v0.8: 이면 사냥터 3단계 입장 (정예 테스트)")
+	w8.auto_hunt = false
+	w8.elite_spawn_t = 0.01
+	_step(w8, 2)
+	var t8_me: Monster = null
+	for t8_mm in w8.monsters:
+		if is_instance_valid(t8_mm) and t8_mm.alive and t8_mm.is_named_elite:
+			t8_me = t8_mm
+			break
+	_check(w8.zone_id == "mirror" and t8_me != null and t8_me.is_named_elite, "v0.8: 이면 사냥터 3단계에도 정예 요괴 출현")
+	for t8_m8 in w8.monsters.duplicate():
+		if is_instance_valid(t8_m8) and t8_m8.alive:
+			t8_m8.take_damage(99999999.0, false, p8.pos, 0.0, 0.0)
+	w8.travel_to_zone("village")
+	await get_tree().process_frame
+	for t8_l2 in w8.loots.duplicate():
+		if is_instance_valid(t8_l2):
+			w8.pickup_loot(t8_l2)
+
+	# --- 61e. 타격감 2차: 콤보 대미지 텍스트 크기·색상 차등 ---
+	w8.auto_hunt = false
+	var t8_dum := Monster.new()
+	t8_dum.setup(w8, "toad", maxi(1, p8.level), p8.pos + Vector2(2.2, 0.0), 800.0)
+	w8.add_child(t8_dum)
+	w8.monsters.append(t8_dum)
+	w8.hit_combo_n = 0
+	w8.hit_combo_t = 0.0
+	w8.player_damage(t8_dum, 0.02, 0.0, p8.pos, {})
+	var t8_s1: int = w8.last_popup_size
+	var t8_c1: Color = w8.last_popup_color
+	var t8_n1: int = w8.hit_combo_n
+	for t8_k in 12:
+		w8.player_damage(t8_dum, 0.02, 0.0, p8.pos, {})
+	var t8_s2: int = w8.last_popup_size
+	var t8_c2: Color = w8.last_popup_color
+	_check(t8_n1 == 1 and w8.hit_combo_n == 13 and t8_s2 > t8_s1 and t8_c2.g < t8_c1.g - 0.05, "v0.8: 연타 콤보 대미지 텍스트 크기 상승(%d→%d) · 색상 주황 계열로 변화" % [t8_s1, t8_s2])
+	w8.player_damage(t8_dum, 0.02, 1.0, p8.pos, {})
+	var t8_s3: int = w8.last_popup_size
+	var t8_c3: Color = w8.last_popup_color
+	_check(t8_s3 >= 42 and t8_s3 > t8_s2 and t8_c3.r > 0.95 and t8_c3.g < 0.6, "v0.8: 치명타 텍스트 차등 — 크기 %d(>%d) · 적금/주황빛 색상" % [t8_s3, t8_s2])
+	_step(w8, 26)
+	_check(w8.hit_combo_t <= 0.0, "v0.8: 1.2초 후 연타 콤보 초기화")
+	w8.player_damage(t8_dum, 0.02, 0.0, p8.pos, {})
+	_check(w8.hit_combo_n == 1 and w8.last_popup_size == t8_s1, "v0.8: 콤보 초기화 후 첫 타격은 기본 크기 텍스트")
+	w8.monsters.erase(t8_dum)
+	t8_dum.queue_free()
+
+	# --- 61f. 저장 v8 왕복 · v7 호환 · UI 겹침 ---
+	p8.myth_stones = 6
+	p8.garden_auto = true
+	var t8_save_mg: Dictionary = GameData.make_gear("weapon", 5, maxi(6, p8.level), "sword", 1.0, true)
+	w8.give_gear(t8_save_mg, true)
+	w8.equip_gear_from_inv(p8.gear_inv.size() - 1)
+	w8.travel_to_zone("village")
+	await get_tree().process_frame
+	w8.save_game()
+	var t8_sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
+	_check(int(t8_sd.get("ver", 0)) == 8 and int(t8_sd.get("myth_stones", -1)) == 6 and bool(t8_sd.get("garden_auto", false)), "v0.8: 저장 v8 — 신화 승급석 · AUTO 기운 선택 저장")
+	_check(int((t8_sd.get("equipped", {}) as Dictionary).get("weapon", {}).get("rarity", 0)) == 5 and int((t8_sd.get("arena_best", {}) as Dictionary).get("arena_garden", 0)) == 5, "v0.8: 저장 v8 — 신화 장비 장착 · 정원 최고 기록 저장")
+	main.show_title()
+	await get_tree().process_frame
+	main.continue_game()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t8_wb: World = main.world
+	var t8_pb: Player = t8_wb.player
+	_check(t8_pb.myth_stones == 6 and t8_pb.garden_auto and int((t8_pb.equipped.get("weapon") as Dictionary).get("rarity", 0)) == 5 and int(t8_pb.arena_best.get("arena_garden", 0)) == 5, "v0.8: 이어하기 — 신화 승급석·AUTO·신화 장비·정원 기록 복원")
+	_check(int(t8_pb.gear_set_counts.get("myth", 0)) == 1 and not t8_pb.has_garden_mods(), "v0.8: 이어하기 후 신화 세트 재계산 · 정원 기운 보정 없음")
+	var t8_old: Dictionary = GameData.new_save()
+	t8_old["ver"] = 7
+	t8_old.erase("myth_stones")
+	t8_old.erase("garden_auto")
+	(t8_old["arena_clears"] as Dictionary).erase("arena_garden")
+	(t8_old["arena_best"] as Dictionary).erase("arena_garden")
+	main._start_game(t8_old)
+	await get_tree().process_frame
+	var t8_pm: Player = main.world.player
+	_check(t8_pm.myth_stones == 0 and not t8_pm.garden_auto and int(t8_pm.arena_best.get("arena_garden", -1)) == 0 and int(t8_pm.arena_clears.get("arena_garden", -1)) == 0, "v0.8: v7 세이브 호환 — 신화 승급석·AUTO·정원 기록 기본값 보충")
+	# HUD 전장 모달 4카드 겹침 없음
+	main.hud._open_arena_modal()
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t8_am_ok: bool = main.hud.am_btn_rects.size() == 4
+	for t8_ai in main.hud.am_btn_rects.size():
+		var t8_ar: Rect2 = main.hud.am_btn_rects[t8_ai]["rect"]
+		if not main.hud.am_panel_rect.encloses(t8_ar):
+			t8_am_ok = false
+		if t8_ai > 0 and t8_ar.position.y < (main.hud.am_btn_rects[t8_ai - 1]["rect"] as Rect2).end.y:
+			t8_am_ok = false
+	_check(t8_am_ok and str(main.hud.am_btn_rects[3]["id"]) == "arena_garden", "v0.8: HUD 전장 모달 4카드(미혹의 정원) 겹침 없음")
+	main.hud._arena_modal_press(Vector2(4, 4))
 	await get_tree().process_frame
 
 	# ---------------- 마무리 ----------------

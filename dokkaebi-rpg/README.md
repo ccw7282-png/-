@@ -1,11 +1,35 @@
 # 👹 도깨비전 : 여명록 (Dokkaebi Chronicle: Dawn Record)
 
-**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.7.0 (상태이상 연계 콤보 · 월드 보스 2종 · 8구역 분위기 · 외형 실제 비주얼 연동 · 문파 창고/공헌 버프 · UI 정리)**
+**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.8.0 (미혹의 정원 로그라이트 · 신화 등급/승급 · 필드 정예 요괴 · 타격감 2차)**
 
 Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.5D(K-판타지) 액션 RPG입니다.
 3D 한옥 마을·대나무숲·안개 고개·혈월 제단 위에 **2D 빌보드 스프라이트**(`Sprite3D`)로 캐릭터·요괴·보스·상자를 올린
 **2.5D 하이브리드 비주얼**과, 무직업 4계열 도술 덱·각성비기(궁극기)·안개보 회피·후판정 보스전을 구현했습니다.
 세계관·명칭·스토리·아트·사운드는 **100% 오리지널 제작물**이며 특정 상용 게임의 고유 명사·이미지를 사용하지 않습니다.
+
+### 🌿 v0.8.0 — 미혹의 정원 로그라이트 · 신화 등급/승급 · 필드 정예 요괴 · 타격감 2차
+
+| 타이틀 (v0.8.0) | 미혹의 정원 — 영험한 기운 3택1 | 테스트 패널 (4열 32버튼 — 신화·정예) |
+|---|---|---|
+| ![t080](docs/screenshots_v0.8.0/01_title_v080.png) | ![b080](docs/screenshots_v0.8.0/07_garden_blessing_3pick_v080.png) | ![test080](docs/screenshots_v0.8.0/02_test_modal_32_v080.png) |
+
+| HUD 전장 모달 — 4전장 (미혹의 정원) | 정원 1스테이지 (천화폭렬) | 정원 4단계 — 기운 4중첩 · AUTO |
+|---|---|---|
+| ![am080](docs/screenshots_v0.8.0/03_arena_modal_4_v080.png) | ![g1080](docs/screenshots_v0.8.0/08_garden_stage1_ultimate_v080.png) | ![g4080](docs/screenshots_v0.8.0/13_garden_stage4_four_blessings_v080.png) |
+
+| 대장간 — 전설 → 신화 승급 후보 | 신화 승급 완료 | 장비 — [신화] 천상 도검 (적금/보라빛 2중 프레임 · 고유 옵션) |
+|---|---|---|
+| ![fm080](docs/screenshots_v0.8.0/17_forge_myth_candidate_v080.png) | ![fp080](docs/screenshots_v0.8.0/18_forge_myth_promoted_v080.png) | ![gd080](docs/screenshots_v0.8.0/19_gear_myth_detail_v080.png) |
+
+| 신화 6부위 장착 | 필드 정예 요괴 출현 (금빛 링 · HP ×4) | 정예 전용 스킬 예고 (삼연 폭발) |
+|---|---|---|
+| ![ge080](docs/screenshots_v0.8.0/20_gear_myth_equipped_v080.png) | ![es080](docs/screenshots_v0.8.0/22_field_elite_spawn_v080.png) | ![et080](docs/screenshots_v0.8.0/24_elite_telegraph_triple_v080.png) |
+
+| 이면 사냥터 3단계 정예 | AUTO 전투 — 콤보 대미지 텍스트 | 메뉴 비경 — 문파 전장 4종 |
+|---|---|---|
+| ![me080](docs/screenshots_v0.8.0/33_mirror_elite_spawn_v080.png) | ![ac080](docs/screenshots_v0.8.0/25_auto_combat_combo_v080.png) | ![ml080](docs/screenshots_v0.8.0/29_menu_arena4_list_v080.png) |
+
+> v0.8.0 상세: `docs/RELEASE_NOTES_v0.8.0.md` · 자동 테스트 **847 통과 / 0 실패** · 웹 검수 34장 `docs/screenshots_v0.8.0/`.
 
 ### 🔥 v0.7.0 — 상태이상 연계 콤보 · 월드 보스 · 외형 실제 반영 · 문파 창고/버프
 

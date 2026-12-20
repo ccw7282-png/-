@@ -53,6 +53,9 @@ func setup(p_world, p_kind: String, p_pos: Vector2, p_amount: int = 0, p_item: D
 	elif kind == "gokok":
 		tex = Ui.texture("res://assets/img/icon_gi.png")
 		color = Color(1.0, 0.86, 0.4)
+	elif kind == "mythstone":
+		tex = Ui.texture("res://assets/img/icon_mythstone.png")
+		color = Color(1.0, 0.72, 0.96)
 	elif kind == "yeongdan":
 		var tier: String = str(item.get("tier", "low"))
 		color = GameData.YEONGDAN_COLORS.get(tier, Color(0.45, 0.9, 0.55))

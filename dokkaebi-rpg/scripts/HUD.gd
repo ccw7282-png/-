@@ -65,6 +65,10 @@ var mirror_close_rect := Rect2()
 var mirror_panel_rect := Rect2()
 var am_stage_mode := false
 var am_back_rect := Rect2()
+# ---- v0.8.0 미혹의 정원 영험한 기운 선택 카드 ----
+var garden_card_rects: Array = []
+var garden_auto_rect := Rect2()
+var garden_panel_rect := Rect2()
 var toast_draw_rects: Array = []
 var _skill_tex: Array = []
 var _ult_tex: Texture2D = null
@@ -341,6 +345,15 @@ func _gui_input(event: InputEvent) -> void:
 			_modal_press(event.position)
 			accept_event()
 		return
+	# v0.8.0 — 미혹의 정원 기운 카드 선택 (3택1)
+	if world.in_garden() and world.garden_phase == "blessing":
+		if event is InputEventScreenTouch and event.pressed:
+			_garden_pick_press(event.position)
+			accept_event()
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			_garden_pick_press(event.position)
+			accept_event()
+		return
 	if world.sleep_mode:
 		if (event is InputEventScreenTouch and event.pressed) or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed) or event is InputEventScreenDrag:
 			world.set_sleep(false)
@@ -560,6 +573,8 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.0, 0.0, 0.55))
 		Ui.ctext(self, Rect2(0, size.y * 0.5 - 70, size.x, 60), "쓰 러 졌 다", 54, Color(1.0, 0.4, 0.35), Ui.serif(), 8)
 		Ui.ctext(self, Rect2(0, size.y * 0.5 + 4, size.x, 30), "잠시 후 구역 입구에서 다시 일어납니다  %.1f" % maxf(0.0, p.dead_t), 22, Ui.TEXT, Ui.sans(), 4)
+	if world.in_garden() and world.garden_phase == "blessing":
+		_draw_garden_pick()
 	if modal_open:
 		if modal_kind == "yeongdan":
 			_draw_yeongdan_modal()
@@ -575,6 +590,77 @@ func _draw() -> void:
 			_draw_mirror_modal()
 		else:
 			_draw_test_modal()
+
+## v0.8.0 — 영험한 기운 3택1 카드 선택 연출
+func _draw_garden_pick() -> void:
+	if not world.in_garden() or world.garden_phase != "blessing":
+		return
+	var p: Player = world.player
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.02, 0.07, 0.62))
+	var w := 1040.0
+	var h := 470.0
+	var r := Rect2(size.x * 0.5 - w * 0.5, size.y * 0.5 - h * 0.5 - 6.0, w, h)
+	garden_panel_rect = r
+	var x := r.position.x
+	var y := r.position.y
+	Ui.panel(self, r, Color(0.06, 0.045, 0.095, 0.985), Color(0.72, 0.52, 1.0), 16, 2, 8)
+	Ui.ltext(self, Vector2(x + 24.0, y + 12.0), "영험한 기운 — 3장 중 1장 선택", 27, Color(0.86, 0.72, 1.0), Ui.serif(), 3)
+	var sd: Dictionary = GameData.GARDEN_STAGES[clampi(world.garden_stage - 1, 0, GameData.GARDEN_STAGE_COUNT - 1)]
+	Ui.ltext(self, Vector2(x + 24.0, y + 48.0), "%s 격파 보상 · 누적 기운 %d개 · 선택한 기운은 이번 연전 내내 중첩됩니다" % [str(sd["title"]), world.garden_picks], 13, Ui.TEXT_DIM)
+	# AUTO 최적 기운 자동 선택 토글
+	garden_auto_rect = Rect2(x + w - 296.0, y + 16.0, 272.0, 40.0)
+	var on: bool = p.garden_auto
+	Ui.panel(self, garden_auto_rect, Color(0.2, 0.32, 0.16, 0.95) if on else Color(0.12, 0.1, 0.09, 0.95), Color(0.55, 1.0, 0.62) if on else Color(0.48, 0.42, 0.34), 9, 2 if on else 1, 0)
+	Ui.ctext(self, garden_auto_rect, "AUTO 최적 기운 자동 선택 · %s" % ("ON" if on else "OFF"), 14, Color(0.82, 1.0, 0.86) if on else Ui.TEXT_DIM, Ui.serif(), 1)
+	garden_card_rects.clear()
+	var defs: Array = world.garden_choice_defs()
+	var cw := 318.0
+	var ch := 330.0
+	var gap := 14.0
+	var sx := x + (w - (cw * 3.0 + gap * 2.0)) * 0.5
+	var sy := y + 92.0
+	for i in defs.size():
+		if i >= 3:
+			break
+		var b: Dictionary = defs[i]
+		if b.is_empty():
+			continue
+		var col: Color = b.get("color", Color(0.82, 0.68, 1.0))
+		var cr := Rect2(sx + float(i) * (cw + gap), sy, cw, ch)
+		Ui.panel(self, cr, Color(col.r * 0.16 + 0.035, col.g * 0.14 + 0.03, col.b * 0.2 + 0.055, 0.98), col, 14, 2, 5)
+		Ui.panel(self, Rect2(cr.position.x + 12.0, cr.position.y + 12.0, cr.size.x - 24.0, 84.0), Color(col.r * 0.3, col.g * 0.24, col.b * 0.36, 0.95), Color(col.r, col.g, col.b, 0.8), 10, 1, 0)
+		Ui.ctext(self, Rect2(cr.position.x + 12.0, cr.position.y + 12.0, cr.size.x - 24.0, 84.0), str(b.get("glyph", "★")), 52, col.lightened(0.3), Ui.serif(), 2)
+		Ui.ctext(self, Rect2(cr.position.x + 10.0, cr.position.y + 106.0, cr.size.x - 20.0, 34.0), str(b["name"]), 24, col.lightened(0.25), Ui.serif(), 2)
+		var owned: int = world.garden_blessing_count(str(b["id"]))
+		if owned > 0:
+			Ui.ctext(self, Rect2(cr.position.x + 10.0, cr.position.y + 140.0, cr.size.x - 20.0, 22.0), "보유 중첩 ×%d → ×%d" % [owned, owned + 1], 13, Ui.GOLD, Ui.sans(), 1)
+		else:
+			Ui.ctext(self, Rect2(cr.position.x + 10.0, cr.position.y + 140.0, cr.size.x - 20.0, 22.0), "새로운 기운", 13, Color(0.72, 0.68, 0.86), Ui.sans(), 1)
+		var dy := _wrap_text(Vector2(cr.position.x + 18.0, cr.position.y + 172.0), str(b["desc"]), cr.size.x - 36.0, 16, Ui.TEXT, 24)
+		var br := Rect2(cr.position.x + 26.0, cr.end.y - 58.0, cr.size.x - 52.0, 42.0)
+		Ui.panel(self, br, Color(0.22, 0.16, 0.3, 0.95), col, 9, 2, 0)
+		Ui.ctext(self, br, "이 기운 받기", 17, col.lightened(0.25), Ui.serif(), 1)
+		garden_card_rects.append({"rect": cr, "idx": i})
+	Ui.ctext(self, Rect2(x, y + h - 34.0, w, 24.0), "카드를 탭하면 즉시 적용 · 다음 스테이지로 이어집니다 (전투는 멈춰 있음)", 12, Ui.TEXT_DIM)
+
+func _garden_pick_press(pos: Vector2) -> void:
+	if world == null or world.player == null:
+		return
+	if garden_auto_rect.has_point(pos):
+		var p: Player = world.player
+		p.garden_auto = not p.garden_auto
+		if p.garden_auto:
+			world.garden_pick_t = 0.25
+			toast("AUTO — 가장 좋은 기운을 자동으로 선택합니다", Color(0.82, 1.0, 0.86))
+		else:
+			toast("AUTO 기운 자동 선택 해제", Ui.TEXT_DIM)
+		Sfx.play("click", -4.0)
+		return
+	for c in garden_card_rects:
+		if (c["rect"] as Rect2).has_point(pos):
+			if world.garden_pick_blessing(int(c["idx"])):
+				Sfx.play("click", -3.0, 1.15)
+			return
 
 func _draw_vignette() -> void:
 	if vignette <= 0.0:
@@ -684,6 +770,28 @@ func _draw_quest_panel() -> void:
 		elif world.auto_hunt and world.quest_auto_tap:
 			hint_txt = "● 길잡이 진행 중 — 자동 이동·사냥"
 		_clip(Vector2(x + 18, y + h - 39), hint_txt, w - 36.0, 13, Ui.GREEN if (world.auto_hunt and world.quest_auto_tap) else Color(0.9, 0.8, 0.58), true)
+
+func _wrap_text(pos: Vector2, text: String, max_w: float, sz: int, color: Color, line_h: int = 18) -> float:
+	var f: Font = Ui.sans()
+	var y := pos.y
+	var lines: Array = []
+	var cur := ""
+	for ch in text:
+		if ch == "\n":
+			lines.append(cur)
+			cur = ""
+			continue
+		if f.get_string_size(cur + ch, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > max_w and cur != "":
+			lines.append(cur)
+			cur = ch
+		else:
+			cur += ch
+	if cur != "":
+		lines.append(cur)
+	for ln in lines:
+		draw_string(f, Vector2(pos.x, y + f.get_ascent(sz)), ln, HORIZONTAL_ALIGNMENT_LEFT, max_w, sz, color)
+		y += line_h
+	return y
 
 func _clip(pos: Vector2, text: String, max_w: float, sz: int, color: Color, center: bool = false) -> void:
 	var f: Font = Ui.sans()
@@ -887,7 +995,16 @@ func _draw_arena_bar() -> void:
 	Ui.rtext(self, Vector2(x + w - 66.0, 6.0), world.dungeon_timer_text(), 16, Ui.GOLD, Ui.sans(), 2)
 	dungeon_leave_rect = Rect2(x + w - 58.0, 4.0, 50.0, 23.0)
 	Ui.button(self, dungeon_leave_rect, "나가기", {"size": 11})
-	if mode == "defense":
+	if mode == "garden":
+		var bm: Monster = world.dungeon_boss()
+		if bm != null:
+			var bar_r := Rect2(x + 10.0, 28.0, w - 20.0, 15.0)
+			Ui.bar(self, bar_r, bm.hp_ratio(), Color(0.82, 0.42, 1.0), Color(0.05, 0.02, 0.06, 0.9), 5)
+			Ui.ctext(self, bar_r, "%s  %s / %s" % [bm.mname, Ui.fmt(int(ceil(bm.hp))), Ui.fmt(int(ceil(bm.max_hp)))], 11, Color(1, 0.95, 1.0), Ui.sans(), 3)
+		else:
+			_clip(Vector2(x + 10.0, 27.0), world.dungeon_progress_text(), w - 20.0, 11, Color(0.92, 0.84, 1.0))
+		_clip(Vector2(x + 10.0, 45.0), "기운: " + world.garden_mods_summary(), w - 20.0, 10, Color(0.78, 0.68, 1.0))
+	elif mode == "defense":
 		var pct: float = world.arena_lantern_pct()
 		var bar_r := Rect2(x + 10.0, 25.0, 160.0, 15.0)
 		var lc: Color = Color(0.55, 0.85, 1.0) if pct > 0.35 else Color(1.0, 0.55, 0.4)
@@ -1362,25 +1479,26 @@ func _draw_arena_modal() -> void:
 	var x := r.position.x
 	var y := r.position.y
 	Ui.panel(self, r, Color(0.055, 0.06, 0.07, 0.985), Ui.GOLD, 16, 2, 8)
-	Ui.ltext(self, Vector2(x + 24, y + 12), "문파 전장 — 실시간 3종", 28, Ui.GOLD, Ui.serif(), 3)
-	Ui.ltext(self, Vector2(x + 24, y + 48), "문파 공헌도 · 금전 · 무용의 증표 · 도안 상자 지급 · 종료 또는 [나가기] 시 필드로 귀환", 13, Ui.TEXT_DIM)
+	Ui.ltext(self, Vector2(x + 24, y + 12), "문파 전장 — 실시간 3종 · 로그라이트 ♣ 미혹의 정원", 27, Ui.GOLD, Ui.serif(), 3)
+	Ui.ltext(self, Vector2(x + 24, y + 48), "공헌도 · 금전 · 증표 · 도안 상자 · 곡옥 · 신화 승급석 지급 · 종료 또는 [나가기] 시 필드로 귀환", 13, Ui.TEXT_DIM)
 	am_btn_rects.clear()
 	for i in GameData.ARENA_ORDER.size():
 		var did: String = str(GameData.ARENA_ORDER[i])
 		var dd: Dictionary = GameData.DUNGEONS[did]
 		var ac: Color = dd["accent"]
-		var cr := Rect2(x + 22.0, y + 76.0 + i * 160.0, w - 44.0, 148.0)
-		Ui.panel(self, cr, Color(0.10, 0.10, 0.11, 0.96), Color(ac.r, ac.g, ac.b, 0.75), 12, 2, 0)
+		var cr := Rect2(x + 22.0, y + 74.0 + i * 118.0, w - 44.0, 110.0)
+		Ui.panel(self, cr, Color(0.10, 0.10, 0.11, 0.96) if did != "arena_garden" else Color(0.10, 0.08, 0.14, 0.96), Color(ac.r, ac.g, ac.b, 0.75), 12, 2, 0)
 		var ic: Texture2D = Ui.texture("res://assets/img/" + str(dd["icon"]))
 		if ic != null:
-			draw_texture_rect(ic, Rect2(cr.position.x + 14.0, cr.position.y + 28.0, 92.0, 92.0), false)
-		Ui.ltext(self, Vector2(cr.position.x + 122.0, cr.position.y + 8.0), str(dd["name"]), 24, ac.lightened(0.15), Ui.serif(), 2)
-		Ui.ltext(self, Vector2(cr.position.x + 122.0, cr.position.y + 42.0), str(dd["sub"]), 14, Ui.TEXT)
-		_clip(Vector2(cr.position.x + 122.0, cr.position.y + 66.0), str(dd["desc"]), cr.size.x - 122.0 - 216.0, 12, Ui.TEXT_DIM)
-		Ui.ltext(self, Vector2(cr.position.x + 122.0, cr.position.y + 108.0), "%s  %s  ·  보상: 공헌도·금전·증표%s" % [str(dd["record_label"]), world.arena_record_text(did), "·도안 상자" if did == "arena_trial" else ""], 14, Ui.GOLD, Ui.sans(), 1)
-		var br := Rect2(cr.end.x - 196.0, cr.position.y + 46.0, 178.0, 56.0)
+			draw_texture_rect(ic, Rect2(cr.position.x + 14.0, cr.position.y + 16.0, 78.0, 78.0), false)
+		Ui.ltext(self, Vector2(cr.position.x + 108.0, cr.position.y + 4.0), str(dd["name"]), 22, ac.lightened(0.15), Ui.serif(), 2)
+		Ui.ltext(self, Vector2(cr.position.x + 108.0, cr.position.y + 32.0), str(dd["sub"]), 13, Ui.TEXT)
+		_clip(Vector2(cr.position.x + 108.0, cr.position.y + 52.0), str(dd["desc"]), cr.size.x - 108.0 - 206.0, 12, Ui.TEXT_DIM)
+		Ui.ltext(self, Vector2(cr.position.x + 108.0, cr.position.y + 82.0), "%s  %s  ·  보상: %s" % [str(dd["record_label"]), world.arena_record_text(did), ("곡옥·신화 승급석·공헌도·증표·상급 영단" if did == "arena_garden" else ("공헌도·금전·증표·도안 상자" if did == "arena_trial" else "공헌도·금전·증표"))], 13, Ui.GOLD, Ui.sans(), 1)
+		var br := Rect2(cr.end.x - 190.0, cr.position.y + 33.0, 172.0, 46.0)
 		var can: bool = not world.player.dead and not world.in_dungeon()
-		Ui.button(self, br, ("1~10단계 선택 ▶" if did == "arena_defense" else "입장 ▶"), {"size": 17 if did == "arena_defense" else 22, "primary": can, "disabled": not can})
+		var btxt: String = "연전 입장 ▶" if did == "arena_garden" else ("1~10단계 선택 ▶" if did == "arena_defense" else "입장 ▶")
+		Ui.button(self, br, btxt, {"size": 15 if did == "arena_defense" else 20, "primary": can, "disabled": not can})
 		am_btn_rects.append({"rect": br, "id": did})
 	am_close_rect = Rect2(x + w - 150.0, y + h - 56.0, 126.0, 40.0)
 	Ui.button(self, am_close_rect, "닫기", {"size": 16})
@@ -1681,7 +1799,7 @@ func _draw_test_modal() -> void:
 	Ui.panel(self, r, Color(0.075, 0.06, 0.05, 0.985), Ui.GOLD, 16, 2, 8)
 	Ui.ltext(self, Vector2(x + 26, y + 14), "개발자 테스트 패널", 28, Ui.GOLD, Ui.serif(), 3)
 	Ui.rtext(self, Vector2(x + w - 26, y + 22), "TEST", 18, Ui.TEXT_DIM, Ui.sans(), 2)
-	Ui.ltext(self, Vector2(x + 26, y + 50), "도술·외형·보스·금전·도안·오프라인·비경·전장·도술 돌파·기운 도구를 즉시 테스트할 수 있습니다", 13, Ui.TEXT_DIM)
+	Ui.ltext(self, Vector2(x + 26, y + 50), "도술·외형·보스·금전·도안·오프라인·비경·전장·신화·정예·도술 돌파·기운 도구를 즉시 테스트할 수 있습니다", 13, Ui.TEXT_DIM)
 	draw_line(Vector2(x + 20, y + 74), Vector2(x + w - 20, y + 74), Color(0.75, 0.6, 0.3, 0.35), 1.5)
 	test_btn_rects.clear()
 	var defs: Array = [
@@ -1713,6 +1831,9 @@ func _draw_test_modal() -> void:
 		["gokok", "곡옥 +5 지급"],
 		["worldboss", "월드 보스 즉시 소환"],
 		["combo", "연계 콤보 시연 (표식+화상)"],
+		["mythgear", "신화 장비 6부위 지급"],
+		["mythstone", "신화 승급석 +10 지급"],
+		["elite", "필드 정예 요괴 소환"],
 		["", "닫기"],
 	]
 	var cols := 4

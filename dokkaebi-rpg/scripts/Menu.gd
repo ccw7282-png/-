@@ -70,6 +70,13 @@ var shop_chip_rects: Array = []
 var exchange_rects: Array = []
 var forge_set := "hunt"
 var forge_set_rects: Array = []
+# ---- v0.8.0 전설 → 신화 승급 ----
+var forge_myth_mode := false
+var forge_myth_rect := Rect2()
+var forge_myth_btn_rects: Array = []
+var forge_myth_page := 0
+var forge_myth_prev := Rect2()
+var forge_myth_next := Rect2()
 var guardian_rects: Array = []
 var daily_rects: Array = []
 var weekly_rects: Array = []
@@ -234,6 +241,9 @@ func _same_target(a: Dictionary, b: Dictionary) -> bool:
 		"shop": return str(a.get("id", "")) == str(b.get("id", ""))
 		"forge_chip": return int(a.get("rarity", -1)) == int(b.get("rarity", -1))
 		"forge_craft": return str(a.get("id", "")) == str(b.get("id", ""))
+		"forge_myth": return str(a.get("src", "")) == str(b.get("src", "")) and str(a.get("key", "")) == str(b.get("key", ""))
+		"forge_myth_page": return int(a.get("dir", 0)) == int(b.get("dir", 0))
+		"forge_myth_toggle": return true
 		"market_buy": return str(a.get("id", "")) == str(b.get("id", ""))
 		"market_sell_gear": return int(a.get("idx", -1)) == int(b.get("idx", -1))
 		"market_quick": return str(a.get("id", "")) == str(b.get("id", ""))
@@ -356,6 +366,15 @@ func _hit_target(pos: Vector2) -> Dictionary:
 			for r in forge_btn_rects:
 				if (r["rect"] as Rect2).has_point(pos):
 					return {"kind": "forge_craft", "id": str(r["id"])}
+			if forge_myth_rect.has_point(pos):
+				return {"kind": "forge_myth_toggle"}
+			for r in forge_myth_btn_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "forge_myth", "src": str(r["src"]), "key": str(r["key"])}
+			if forge_myth_prev.has_point(pos):
+				return {"kind": "forge_myth_page", "dir": -1}
+			if forge_myth_next.has_point(pos):
+				return {"kind": "forge_myth_page", "dir": 1}
 		7:
 			for r in market_buy_rects:
 				if (r["rect"] as Rect2).has_point(pos):
@@ -558,6 +577,7 @@ func _execute(t: Dictionary) -> void:
 			Sfx.play("click", -5.0, 1.05)
 		"forge_set":
 			forge_set = str(t["id"])
+			forge_myth_mode = false
 			forge_msg = ""
 			Sfx.play("click", -4.0, 1.1)
 		"mirror_enter":
@@ -599,8 +619,24 @@ func _execute(t: Dictionary) -> void:
 				world.buy_gold_shop(str(t["id"]))
 		"forge_chip":
 			forge_rarity = clampi(int(t["rarity"]), 2, 4)
+			forge_myth_mode = false
 			forge_msg = ""
 			Sfx.play("click", -4.0, 1.1)
+		"forge_myth_toggle":
+			forge_myth_mode = not forge_myth_mode
+			forge_myth_page = 0
+			forge_msg = ""
+			Sfx.play("click", -4.0, 1.15)
+		"forge_myth_page":
+			forge_myth_page = maxi(0, forge_myth_page + int(t["dir"]))
+			Sfx.play("click", -5.0, 1.1)
+		"forge_myth":
+			var m_src: String = str(t["src"])
+			var m_key = int(str(t["key"])) if m_src == "inv" else str(t["key"])
+			if world.promote_mythic(m_src, m_key):
+				forge_msg = "신화 승급 완료!  [신화] %s" % str((t as Dictionary).get("name", ""))
+			else:
+				forge_msg = ""
 		"forge_craft":
 			var fbid := str(t["id"])
 			var fdef: Dictionary = GameData.blueprint_def(fbid)
@@ -831,6 +867,10 @@ func _draw() -> void:
 	guild_claim_rect = Rect2()
 	forge_chip_rects.clear()
 	forge_btn_rects.clear()
+	forge_myth_btn_rects.clear()
+	forge_myth_rect = Rect2()
+	forge_myth_prev = Rect2()
+	forge_myth_next = Rect2()
 	market_buy_rects.clear()
 	market_sell_gear_rects.clear()
 	market_quick_rects.clear()
@@ -1176,6 +1216,9 @@ func _draw_gear(p: Player) -> void:
 				draw_circle(Vector2(r.end.x - 9.0, r.position.y + 9.0), 4.0, Color(0.55, 0.95, 0.62))
 			if int(it_e.get("awaken", 0)) > 0:
 				Ui.rtext(self, Vector2(r.end.x - 4.0, r.position.y + 48.0), "각%d" % int(it_e.get("awaken", 0)), 10, Color(1.0, 0.8, 0.4), Ui.sans(), 1)
+			if int(it_e.get("rarity", 0)) >= GameData.MYTH_RARITY:
+				draw_rect(r.grow(-2.0), GameData.MYTH_FRAME_PURPLE, false, 2.5)
+				draw_rect(r.grow(-4.5), GameData.MYTH_FRAME_GOLD, false, 1.5)
 			draw_arc(r.position + Vector2(40, 36), 26.0, 0.0, TAU, 28, GameData.RARITY_COLORS[int(it_e.get("rarity", 0))], 2.0, true)
 		equip_slot_rects.append({"rect": r, "type": "gear", "slot": slot})
 	var tal_x := px + 536.0
@@ -1207,9 +1250,13 @@ func _draw_gear(p: Player) -> void:
 		var is_gear: bool = (it as Dictionary).has("slot")
 		var rc: Color = GameData.RARITY_COLORS[int(it.get("rarity", 0))]
 		if is_gear:
+			if int(it.get("rarity", 0)) >= GameData.MYTH_RARITY:
+				draw_rect(detail.grow(-3.0), GameData.MYTH_FRAME_PURPLE, false, 2.5)
+				draw_rect(detail.grow(-6.0), GameData.MYTH_FRAME_GOLD, false, 1.5)
 			Ui.ltext(self, Vector2(dx, dy), "[%s] %s" % [GameData.RARITY_NAMES[int(it.get("rarity", 0))], GameData.gear_display_name(it)], 21, rc, Ui.serif(), 2)
 			Ui.rtext(self, Vector2(detail.end.x - 16.0, dy + 4.0), "전투력 %.0f" % GameData.gear_power(it), 16, Color(0.95, 0.85, 0.62), Ui.sans(), 2)
-			Ui.ltext(self, Vector2(dx, dy + 29.0), "%s  ·  아이템 레벨 %d  ·  %s%s" % [GameData.gear_specialty_text(it), int(it.get("ilvl", 1)), ("장착 중" if sel_kind == "eq_gear" else "가방"), ("  ·  세트: " + str(GameData.GEAR_SETS[it["set"]]["name"])) if (str(it.get("set", "")) != "" and GameData.GEAR_SETS.has(str(it.get("set", "")))) else ""], 13, Ui.TEXT_DIM)
+			var myth_line: String = ("  ·  고유: " + GameData.mythic_unique_text(str(it.get("slot", "")))) if int(it.get("rarity", 0)) >= GameData.MYTH_RARITY else ""
+			Ui.ltext(self, Vector2(dx, dy + 29.0), "%s  ·  아이템 레벨 %d  ·  %s%s%s" % [GameData.gear_specialty_text(it), int(it.get("ilvl", 1)), ("장착 중" if sel_kind == "eq_gear" else "가방"), ("  ·  세트: " + str(GameData.GEAR_SETS[it["set"]]["name"])) if (str(it.get("set", "")) != "" and GameData.GEAR_SETS.has(str(it.get("set", "")))) else "", myth_line], 13, Color(1.0, 0.82, 0.96) if myth_line != "" else Ui.TEXT_DIM)
 			Ui.ltext(self, Vector2(dx, dy + 48.0), GameData.gear_summary(it), 16, Color(1.0, 0.95, 0.84), Ui.sans(), 2)
 			var refund: Dictionary = GameData.gear_refund(it)
 			var inv_line: String = "강화 +%d/%d · 개방 %s · 돌파 %d/%d · 각성 %d/%d   |   투자 환급: %s 엽전 · 강화석 %d · 돌파석 %d (분해 시 100%%)" % [
@@ -1344,7 +1391,10 @@ func _draw_gear(p: Player) -> void:
 		var cr := Rect2(list_r.position.x + 2.0 + col_i * (card_w + 8.0), list_r.position.y + 5.0 + vi * pitch_y, card_w - 4.0, card_h)
 		var is_sel: bool = (e["sub"] == "gear" and sel_kind == "inv_gear" and sel_idx == int(e["idx"])) or (e["sub"] == "tal" and sel_kind == "inv_tal" and sel_idx == int(e["idx"]))
 		var rc2: Color = GameData.RARITY_COLORS[int(it2["rarity"])]
-		Ui.panel(self, cr, Color(0.16, 0.13, 0.1, 0.96) if is_sel else Color(0.13, 0.11, 0.09, 0.95), Ui.GOLD if is_sel else rc2.darkened(0.25), 10, 3 if is_sel else 2, 0)
+		if e["sub"] == "gear":
+			_gear_card_frame(cr, int(it2["rarity"]), is_sel, 10)
+		else:
+			Ui.panel(self, cr, Color(0.16, 0.13, 0.1, 0.96) if is_sel else Color(0.13, 0.11, 0.09, 0.95), Ui.GOLD if is_sel else rc2.darkened(0.25), 10, 3 if is_sel else 2, 0)
 		var icon_path := "res://assets/img/" + str(GameData.GEAR_ICONS[it2["slot"]]) if e["sub"] == "gear" else "res://assets/img/" + str(GameData.TAL_SETS[it2["set"]]["icon"])
 		var ic4: Texture2D = _tex(icon_path)
 		if ic4 != null:
@@ -1600,22 +1650,21 @@ func _draw_guild(p: Player) -> void:
 	var ay := y0 + 20.0 + 3 * 100.0 + 4.0
 	var ar := Rect2(c1x, ay, c1w, 182.0)
 	Ui.panel(self, ar, Color(0.09, 0.10, 0.13, 0.95), Color(0.42, 0.56, 0.72), 10, 2, 0)
-	Ui.ltext(self, Vector2(ar.position.x + 12.0, ar.position.y + 4.0), "문파 전장 — 실시간 3종", 15, Color(0.75, 0.9, 1.0), Ui.serif(), 2)
-	Ui.rtext(self, Vector2(ar.end.x - 12.0, ar.position.y + 7.0), "보상: 공헌도·금전·증표·도안", 9, Ui.TEXT_DIM, Ui.sans(), 1)
-	var cw_ar: float = (c1w - 16.0 - 12.0) / 3.0
+	Ui.ltext(self, Vector2(ar.position.x + 12.0, ar.position.y + 4.0), "문파 전장 4종", 15, Color(0.75, 0.9, 1.0), Ui.serif(), 2)
+	Ui.rtext(self, Vector2(ar.end.x - 12.0, ar.position.y + 7.0), "보상: 공헌도·증표·곡옥·승급석", 9, Ui.TEXT_DIM, Ui.sans(), 1)
+	var cw_ar: float = (c1w - 16.0 - 6.0) / 2.0
 	for i in GameData.ARENA_ORDER.size():
 		var did: String = str(GameData.ARENA_ORDER[i])
 		var dd: Dictionary = GameData.DUNGEONS[did]
 		var ac2: Color = dd["accent"]
-		var cr := Rect2(ar.position.x + 8.0 + i * (cw_ar + 6.0), ar.position.y + 28.0, cw_ar, 144.0)
+		var cr := Rect2(ar.position.x + 8.0 + (i % 2) * (cw_ar + 6.0), ar.position.y + 26.0 + int(i / 2.0) * 74.0, cw_ar, 70.0)
 		Ui.panel(self, cr, Color(ac2.r * 0.14, ac2.g * 0.14, ac2.b * 0.16, 0.95), Color(ac2.r, ac2.g, ac2.b, 0.6), 8, 1, 0)
-		_clip_text(Vector2(cr.position.x + 6.0, cr.position.y + 4.0), str(dd["name"]), cr.size.x - 12.0, 12, ac2.lightened(0.15))
-		_clip_text(Vector2(cr.position.x + 6.0, cr.position.y + 24.0), world.arena_record_text(did), cr.size.x - 12.0, 11, Ui.GOLD)
-		_clip_text(Vector2(cr.position.x + 6.0, cr.position.y + 42.0), str(dd["sub"]), cr.size.x - 12.0, 8, Ui.TEXT_DIM)
-		_clip_text(Vector2(cr.position.x + 6.0, cr.position.y + 58.0), str(dd.get("desc", "")), cr.size.x - 12.0, 8, Ui.TEXT_DIM)
-		var br2 := Rect2(cr.position.x + 6.0, cr.end.y - 34.0, cr.size.x - 12.0, 28.0)
+		_clip_text(Vector2(cr.position.x + 8.0, cr.position.y + 4.0), str(dd["name"]), cr.size.x - 14.0, 12, ac2.lightened(0.15))
+		var g2_txt: String = ("%d/%d 스테이지" % [world.arena_record(did), GameData.GARDEN_STAGE_COUNT]) if did == "arena_garden" else ("%s · %s" % [world.arena_record_text(did), ("180초 수호" if did == "arena_defense" else ("180초 쟁탈" if did == "arena_relic" else "180초 토벌"))])
+		_clip_text(Vector2(cr.position.x + 8.0, cr.position.y + 26.0), g2_txt, cr.size.x - 90.0, 10, Ui.GOLD)
+		var br2 := Rect2(cr.end.x - 78.0, cr.position.y + 20.0, 70.0, 30.0)
 		var can2: bool = not p.dead and not world.in_dungeon()
-		Ui.button(self, br2, ("단계 선택" if did == "arena_defense" else "입장"), {"size": 11, "primary": can2, "disabled": not can2})
+		Ui.button(self, br2, ("단계" if did == "arena_defense" else ("연전" if did == "arena_garden" else "입장")), {"size": 11, "primary": can2, "disabled": not can2})
 		guild_arena_rects.append({"rect": br2, "id": did})
 	# ===== 2열: 문파 창고 + 문파 공헌 버프 =====
 	var c2x := c1x + c1w + 12.0
@@ -1829,21 +1878,29 @@ func _yd_owned_text(p: Player) -> String:
 func _draw_forge(p: Player) -> void:
 	var px := PANEL.position.x + 24.0
 	var py := PANEL.position.y + 80.0
-	Ui.ltext(self, Vector2(px, py), "대장간 — 제작 도안으로 희귀·영웅·전설 장비 제작", 20, Ui.GOLD, Ui.serif(), 2)
+	Ui.ltext(self, Vector2(px, py), "대장간 — 제작 도안으로 희귀·영웅·전설 제작 · 전설 → 신화 승급", 20, Ui.GOLD, Ui.serif(), 2)
 	var total_bp := 0
 	for bpid in p.blueprints.keys():
 		total_bp += int(p.blueprints[bpid])
-	Ui.rtext(self, Vector2(PANEL.end.x - 28.0, py + 3.0), "보유 도안  %d장%s" % [total_bp, ("  ·  " + forge_msg) if forge_msg != "" else ""], 17, Color(1.0, 0.86, 0.52) if forge_msg == "" else Ui.GREEN, Ui.sans(), 2)
+	Ui.rtext(self, Vector2(PANEL.end.x - 28.0, py + 3.0), "도안 %d장 · 신화 승급석 %d · 곡옥 %d%s" % [total_bp, p.myth_stones, p.gokok, ("  ·  " + forge_msg) if forge_msg != "" else ""], 15, Color(1.0, 0.86, 0.52) if forge_msg == "" else Ui.GREEN, Ui.sans(), 2)
 	forge_rarity = clampi(forge_rarity, 2, 4)
 	forge_chip_rects.clear()
 	for i in GameData.BP_RARITIES.size():
 		var r: int = int(GameData.BP_RARITIES[i])
 		var cr := Rect2(px + i * 176.0, py + 34.0, 168.0, 40.0)
-		var on: bool = r == forge_rarity
+		var on: bool = r == forge_rarity and not forge_myth_mode
 		var rc: Color = GameData.RARITY_COLORS[r]
 		Ui.panel(self, cr, Color(rc.r * 0.28, rc.g * 0.28, rc.b * 0.28, 0.95) if on else Color(0.11, 0.095, 0.08, 0.9), rc if on else Color(0.42, 0.36, 0.28), 9, 2 if on else 1, 0)
 		Ui.ctext(self, cr, "%s 등급 (금전 %d~)" % [GameData.RARITY_NAMES[r], int(GameData.BP_COST[r]["coin"])], 15, rc.lightened(0.2) if on else Ui.TEXT_DIM, Ui.serif() if on else Ui.sans(), 1)
 		forge_chip_rects.append({"rect": cr, "rarity": r})
+	# v0.8.0 — 전설 → 신화 승급 토글 칩
+	forge_myth_rect = Rect2(px + 1010.0, py + 34.0, 166.0, 40.0)
+	var mon_m: bool = forge_myth_mode
+	Ui.panel(self, forge_myth_rect, Color(0.28, 0.14, 0.3, 0.96) if mon_m else Color(0.11, 0.095, 0.08, 0.9), GameData.MYTH_FRAME_PURPLE if mon_m else Color(0.42, 0.36, 0.28), 9, 2 if mon_m else 1, 0)
+	Ui.ctext(self, forge_myth_rect, "★ 신화 승급", 15, Color(1.0, 0.82, 0.96) if mon_m else Ui.TEXT_DIM, Ui.serif() if mon_m else Ui.sans(), 1)
+	if forge_myth_mode:
+		_draw_forge_myth(p, px, py)
+		return
 	# v0.6.0 — 영웅/전설 제작 세트 특화 선택 (요귀 사냥꾼 / 전장 투사)
 	if not GameData.GEAR_SETS.has(forge_set):
 		forge_set = "hunt"
@@ -1894,6 +1951,76 @@ func _draw_forge(p: Player) -> void:
 		var br := Rect2(cr.end.x - 88.0, cr.end.y - 46.0, 78.0, 36.0)
 		Ui.button(self, br, "제작", {"size": 15, "primary": can, "disabled": owned < 1})
 		forge_btn_rects.append({"rect": br, "id": bpid})
+
+## v0.8.0 — 신화 등급 전용 적금/보라빛 2중 프레임
+func _gear_card_frame(rect: Rect2, rarity: int, selected: bool, radius: int = 10) -> void:
+	if rarity >= GameData.MYTH_RARITY:
+		Ui.panel(self, rect, Color(0.16, 0.09, 0.2, 0.98) if selected else Color(0.115, 0.075, 0.15, 0.97), GameData.MYTH_FRAME_PURPLE, radius, 3, 4)
+		Ui.panel(self, rect.grow(-3.5), Color(0, 0, 0, 0), GameData.MYTH_FRAME_GOLD, maxi(4, radius - 3), 2, 0)
+	else:
+		var rc2: Color = GameData.RARITY_COLORS[clampi(rarity, 0, GameData.RARITY_COLORS.size() - 1)]
+		Ui.panel(self, rect, Color(0.16, 0.13, 0.1, 0.96) if selected else Color(0.13, 0.11, 0.09, 0.95), Ui.GOLD if selected else rc2.darkened(0.25), radius, 3 if selected else 2, 0)
+
+## v0.8.0 — 대장간 [전설 → 신화 승급] 화면
+func _draw_forge_myth(p: Player, px: float, py: float) -> void:
+	_clip_text(Vector2(px + 592.0, py + 42.0), "전설 1개 + 신화 승급석 %d + 곡옥 %d → 신화 (투자 유지)" % [int(GameData.MYTH_COST["myth_stones"]), int(GameData.MYTH_COST["gokok"])], 452.0, 14, Color(0.9, 0.78, 1.0))
+	var cands: Array = world.myth_candidates()
+	forge_myth_btn_rects.clear()
+	forge_myth_prev = Rect2()
+	forge_myth_next = Rect2()
+	if cands.is_empty():
+		Ui.panel(self, Rect2(px, py + 86.0, PANEL.size.x - 48.0, 150.0), Color(0.09, 0.075, 0.11, 0.95), Color(0.62, 0.42, 0.86), 12, 1, 0)
+		Ui.ctext(self, Rect2(px, py + 86.0, PANEL.size.x - 48.0, 110.0), "승급할 전설 등급 장비가 없습니다\n보스·전설 도안 제작·거래소에서 전설 장비를 마련하세요 (TEST [신화 장비 6부위 지급]으로 확인 가능)", 16, Ui.TEXT_DIM)
+	else:
+		var per_page := 6
+		var pages: int = maxi(1, int(ceil(float(cands.size()) / float(per_page))))
+		forge_myth_page = clampi(forge_myth_page, 0, pages - 1)
+		var cw := 378.0
+		var ch := 190.0
+		var can_promo: bool = world.can_promote_myth()
+		for ci in per_page:
+			var idx: int = forge_myth_page * per_page + ci
+			if idx >= cands.size():
+				break
+			var cd: Dictionary = cands[idx]
+			var it: Dictionary = cd["item"]
+			var col: int = ci % 3
+			var row: int = int(ci / 3.0)
+			var cr := Rect2(px + col * (cw + 12.0), py + 86.0 + row * (ch + 10.0), cw, ch)
+			var rc: Color = GameData.RARITY_COLORS[4]
+			Ui.panel(self, cr, Color(0.12, 0.09, 0.075, 0.96), Color(rc.r, rc.g, rc.b, 0.8), 12, 2, 0)
+			var ic: Texture2D = _tex("res://assets/img/" + str(GameData.GEAR_ICONS.get(str(it["slot"]), "icon_weapon.png")))
+			if ic != null:
+				draw_texture_rect(ic, Rect2(cr.position.x + 10.0, cr.position.y + 10.0, 48.0, 48.0), false)
+			Ui.ltext(self, Vector2(cr.position.x + 64.0, cr.position.y + 4.0), "[전설] %s" % GameData.gear_display_name(it), 16, rc.lightened(0.15), Ui.serif(), 2)
+			Ui.ltext(self, Vector2(cr.position.x + 64.0, cr.position.y + 26.0), "%s · %s  ·  ilvl %d" % [GameData.gear_type_label(it), ("장착 중" if str(cd["src"]) == "eq" else "가방"), int(it.get("ilvl", 1))], 11, Ui.TEXT_DIM, Ui.sans(), 1)
+			_clip_text(Vector2(cr.position.x + 12.0, cr.position.y + 58.0), GameData.gear_summary(it), cr.size.x - 24.0, 11, Ui.TEXT)
+			# 승급 후 신화 미리보기 (고유 옵션 + 스탯 상승)
+			var prev: Dictionary = (it as Dictionary).duplicate(true)
+			GameData.promote_gear_to_mythic(prev)
+			_clip_text(Vector2(cr.position.x + 12.0, cr.position.y + 78.0), "→ [신화] %s" % GameData.gear_summary(prev), cr.size.x - 24.0, 11, Color(1.0, 0.82, 0.96))
+			Ui.panel(self, Rect2(cr.position.x + 10.0, cr.position.y + 100.0, cr.size.x - 20.0, 40.0), Color(0.2, 0.12, 0.24, 0.9), Color(0.72, 0.44, 0.9, 0.7), 7, 1, 0)
+			_clip_text(Vector2(cr.position.x + 18.0, cr.position.y + 104.0), "고유: %s" % GameData.mythic_unique_text(str(it.get("slot", ""))), cr.size.x - 28.0, 11, Color(0.96, 0.8, 1.0))
+			Ui.ltext(self, Vector2(cr.position.x + 18.0, cr.position.y + 122.0), "필요: 신화 승급석 %d · 곡옥 %d" % [int(GameData.MYTH_COST["myth_stones"]), int(GameData.MYTH_COST["gokok"])], 10, Ui.GOLD if can_promo else Color(0.95, 0.58, 0.48))
+			var br := Rect2(cr.end.x - 118.0, cr.end.y - 52.0, 108.0, 42.0)
+			Ui.button(self, br, "신화 승급", {"size": 14, "primary": can_promo})
+			forge_myth_btn_rects.append({"rect": br, "src": str(cd["src"]), "key": str(cd["key"])})
+		if pages > 1:
+			forge_myth_prev = Rect2(px, py + 84.0 + 2.0 * (ch + 10.0) + 4.0, 120.0, 32.0)
+			forge_myth_next = Rect2(px + 132.0, py + 84.0 + 2.0 * (ch + 10.0) + 4.0, 120.0, 32.0)
+			Ui.button(self, forge_myth_prev, "◀ 이전", {"size": 13, "disabled": forge_myth_page <= 0})
+			Ui.button(self, forge_myth_next, "다음 ▶", {"size": 13, "disabled": forge_myth_page >= pages - 1})
+			Ui.ltext(self, Vector2(px + 264.0, py + 88.0 + 2.0 * (ch + 10.0)), "%d / %d 페이지 · 후보 %d개" % [forge_myth_page + 1, pages, cands.size()], 12, Ui.TEXT_DIM)
+	# 신화 세트 효과 안내
+	var info_r := Rect2(px, py + 486.0, PANEL.size.x - 48.0, 104.0)
+	Ui.panel(self, info_r, Color(0.09, 0.07, 0.12, 0.95), Color(0.72, 0.44, 0.9, 0.75), 12, 2, 0)
+	Ui.ltext(self, Vector2(info_r.position.x + 16.0, info_r.position.y + 6.0), "신화 전용 세트 [신화 여명] — 부위 고유 옵션 + 2 / 4 / 6세트", 16, Color(0.96, 0.78, 1.0), Ui.serif(), 2)
+	var tiers: Array = GameData.GEAR_SETS["myth"]["tiers"]
+	for ti in tiers.size():
+		var td: Dictionary = tiers[ti]
+		Ui.ltext(self, Vector2(info_r.position.x + 16.0 + ti * 400.0, info_r.position.y + 34.0), "%d세트: %s" % [int(td["count"]), str(td["desc"])], 13, Ui.GOLD if ti < 2 else Color(1.0, 0.72, 0.5))
+	Ui.ltext(self, Vector2(info_r.position.x + 16.0, info_r.position.y + 62.0), "고유 옵션 — 무기: %s  /  법의: %s  /  투구: %s" % [str(GameData.MYTH_UNIQUES["weapon"]["desc"]), str(GameData.MYTH_UNIQUES["armor"]["desc"]), str(GameData.MYTH_UNIQUES["helm"]["desc"])], 12, Color(0.86, 0.8, 0.95))
+	Ui.ltext(self, Vector2(info_r.position.x + 16.0, info_r.position.y + 80.0), "장갑: %s  /  팔찌: %s  /  허리띠: %s" % [str(GameData.MYTH_UNIQUES["gloves"]["desc"]), str(GameData.MYTH_UNIQUES["bracelet"]["desc"]), str(GameData.MYTH_UNIQUES["belt"]["desc"])], 12, Color(0.86, 0.8, 0.95))
 
 func _draw_market(p: Player) -> void:
 	var px := PANEL.position.x + 24.0
@@ -2018,11 +2145,11 @@ func _draw_market(p: Player) -> void:
 func _draw_dungeon_tab(p: Player) -> void:
 	var px := PANEL.position.x + 24.0
 	var py := PANEL.position.y + 80.0
-	Ui.ltext(self, Vector2(px, py), "비경 · 문파 전장 · 이면 사냥터 — 인스턴스 3종 · 실시간 전장 3종 · 무한 도전 1~20단계", 19, Ui.GOLD, Ui.serif(), 2)
+	Ui.ltext(self, Vector2(px, py), "비경 · 문파 전장 · 이면 사냥터 — 인스턴스 3종 · 전장 4종(미혹의 정원) · 무한 도전 1~20단계", 19, Ui.GOLD, Ui.serif(), 2)
 	Ui.rtext(self, Vector2(PANEL.end.x - 28.0, py + 3.0), "최고 기록  ·  화염 %d웨이브 · 소굴 %d처치 · 탑 %d층" % [int(p.dungeon_best.get("flame", 0)), int(p.dungeon_best.get("den", 0)), p.tower_best], 14, Color(1.0, 0.85, 0.55), Ui.sans(), 2)
 	dn_chip_rects.clear()
 	dn_mode = clampi(dn_mode, 0, 2)
-	var chip_names: Array = ["비경 3종", "문파 전장 3종", "이면 사냥터"]
+	var chip_names: Array = ["비경 3종", "문파 전장 4종", "이면 사냥터"]
 	for k in 3:
 		var cr := Rect2(px + k * 186.0, py + 32.0, 178.0, 38.0)
 		var on: bool = dn_mode == k
@@ -2057,18 +2184,18 @@ func _draw_dungeon_tab(p: Player) -> void:
 			var did2: String = str(GameData.ARENA_ORDER[i])
 			var dd2: Dictionary = GameData.DUNGEONS[did2]
 			var ac2: Color = dd2["accent"]
-			var cr3 := Rect2(px, py + 82.0 + i * 160.0, PANEL.size.x - 48.0, 150.0)
-			Ui.panel(self, cr3, Color(0.09, 0.10, 0.11, 0.96), Color(ac2.r, ac2.g, ac2.b, 0.75), 14, 2, 0)
+			var cr3 := Rect2(px, py + 82.0 + i * 124.0, PANEL.size.x - 48.0, 116.0)
+			Ui.panel(self, cr3, Color(0.09, 0.10, 0.11, 0.96) if did2 != "arena_garden" else Color(0.10, 0.08, 0.14, 0.96), Color(ac2.r, ac2.g, ac2.b, 0.75), 14, 2, 0)
 			var ic2: Texture2D = _tex("res://assets/img/" + str(dd2["icon"]))
 			if ic2 != null:
-				draw_texture_rect(ic2, Rect2(cr3.position.x + 18.0, cr3.position.y + 30.0, 90.0, 90.0), false)
-			Ui.ltext(self, Vector2(cr3.position.x + 126.0, cr3.position.y + 8.0), str(dd2["name"]), 24, ac2.lightened(0.15), Ui.serif(), 2)
-			Ui.ltext(self, Vector2(cr3.position.x + 126.0, cr3.position.y + 42.0), str(dd2["sub"]), 14, Ui.TEXT)
-			_wrap_text(Vector2(cr3.position.x + 126.0, cr3.position.y + 66.0), str(dd2["desc"]), cr3.size.x - 126.0 - 270.0, 12, Ui.TEXT_DIM, 19)
-			Ui.ltext(self, Vector2(cr3.position.x + 126.0, cr3.position.y + 114.0), "%s  %s  ·  보상: 공헌도 · 금전 · 무용의 증표%s" % [str(dd2["record_label"]), world.arena_record_text(did2), " · 도안 상자" if did2 == "arena_trial" else ""], 13, Ui.GOLD, Ui.sans(), 1)
-			var br2 := Rect2(cr3.end.x - 232.0, cr3.position.y + 46.0, 210.0, 60.0)
+				draw_texture_rect(ic2, Rect2(cr3.position.x + 18.0, cr3.position.y + 18.0, 80.0, 80.0), false)
+			Ui.ltext(self, Vector2(cr3.position.x + 112.0, cr3.position.y + 4.0), str(dd2["name"]), 22, ac2.lightened(0.15), Ui.serif(), 2)
+			Ui.ltext(self, Vector2(cr3.position.x + 112.0, cr3.position.y + 32.0), str(dd2["sub"]), 13, Ui.TEXT)
+			_clip_text(Vector2(cr3.position.x + 112.0, cr3.position.y + 52.0), str(dd2["desc"]), cr3.size.x - 112.0 - 222.0, 12, Ui.TEXT_DIM)
+			Ui.ltext(self, Vector2(cr3.position.x + 112.0, cr3.position.y + 86.0), "%s  %s  ·  보상: %s" % [str(dd2["record_label"]), world.arena_record_text(did2), ("곡옥 · 신화 승급석 · 공헌도 · 증표 · 상급 영단" if did2 == "arena_garden" else ("공헌도 · 금전 · 무용의 증표 · 도안 상자" if did2 == "arena_trial" else "공헌도 · 금전 · 무용의 증표"))], 12, Ui.GOLD, Ui.sans(), 1)
+			var br2 := Rect2(cr3.end.x - 222.0, cr3.position.y + 33.0, 200.0, 50.0)
 			var can2: bool = not p.dead and not world.in_dungeon()
-			Ui.button(self, br2, ("1~10단계 선택 ▶" if did2 == "arena_defense" else "입장 ▶"), {"size": 18 if did2 == "arena_defense" else 23, "primary": can2, "disabled": not can2})
+			Ui.button(self, br2, ("연전 입장 ▶" if did2 == "arena_garden" else ("1~10단계 선택 ▶" if did2 == "arena_defense" else "입장 ▶")), {"size": 15 if did2 == "arena_defense" else 20, "primary": can2, "disabled": not can2})
 			dn_btn_rects.append({"rect": br2, "id": did2})
 	else:
 		# v0.6.0 이면 사냥터 1~20단계 (4열×5행)

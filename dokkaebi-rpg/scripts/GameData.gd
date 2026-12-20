@@ -3,16 +3,20 @@ extends RefCounted
 ## 도깨비전: 여명록 — 게임 데이터 / 밸런스 / 정의 (100% 오리지널 한국 설화 세계관)
 
 const GAME_TITLE := "도깨비전: 여명록"
-const VERSION := "0.7.0"
+const VERSION := "0.8.0"
 const IMG := "res://assets/img/"
-const SAVE_VER := 7
+const SAVE_VER := 8
 
 # 재화 3각 순환: 엽전(필드 사냥 → 강화) · 금전(보스·문파·비경·거래소) · 돌파석(비경·분해 → 개방·돌파)
 const CUR_FIELD := "엽전"
 const CUR_COIN := "금전"
 
-const RARITY_NAMES := ["일반", "고급", "희귀", "영웅", "전설"]
-const RARITY_COLORS := [Color(0.80, 0.80, 0.78), Color(0.45, 0.88, 0.52), Color(0.42, 0.68, 1.0), Color(1.0, 0.72, 0.25), Color(1.0, 0.36, 0.32)]
+const RARITY_NAMES := ["일반", "고급", "희귀", "영웅", "전설", "신화"]
+const RARITY_COLORS := [Color(0.80, 0.80, 0.78), Color(0.45, 0.88, 0.52), Color(0.42, 0.68, 1.0), Color(1.0, 0.72, 0.25), Color(1.0, 0.36, 0.32), Color(0.96, 0.42, 0.96)]
+# v0.8.0 — 신화 등급 전용 적금/보라빛 프레임 색
+const MYTH_RARITY := 5
+const MYTH_FRAME_PURPLE := Color(0.86, 0.36, 1.0)
+const MYTH_FRAME_GOLD := Color(1.0, 0.82, 0.38)
 
 # ---------------- 4계열 (무직업 자유 스킬 덱) ----------------
 const FAMILY_ORDER := ["fire", "wind", "curse", "guard"]
@@ -344,10 +348,10 @@ const WORLD_BOSSES := {
 		"spawn_cd": 60.0, "respawn_cd": 75.0, "accent": Color(1.0, 0.62, 0.82),
 		"intro": "월광 구미호 요왕이 안개 기슭 제단에 강림했다!",
 		"rewards": {
-			"S": {"gokok": 2, "legend_bp": 1, "yd_high": 2, "gi": 8, "coin": 5},
-			"A": {"gokok": 1, "legend_bp": 1, "yd_high": 1, "gi": 5, "coin": 3},
-			"B": {"gokok": 0, "legend_bp": 1, "yd_high": 1, "gi": 3, "coin": 2},
-			"C": {"gokok": 0, "legend_bp": 0, "yd_high": 0, "gi": 1, "coin": 1},
+			"S": {"gokok": 2, "myth": 1, "legend_bp": 1, "yd_high": 2, "gi": 8, "coin": 5},
+			"A": {"gokok": 1, "myth": 1, "legend_bp": 1, "yd_high": 1, "gi": 5, "coin": 3},
+			"B": {"gokok": 0, "myth": 0, "legend_bp": 1, "yd_high": 1, "gi": 3, "coin": 2},
+			"C": {"gokok": 0, "myth": 0, "legend_bp": 0, "yd_high": 0, "gi": 1, "coin": 1},
 		},
 	},
 	"iron": {
@@ -355,10 +359,10 @@ const WORLD_BOSSES := {
 		"spawn_cd": 70.0, "respawn_cd": 85.0, "accent": Color(1.0, 0.58, 0.28),
 		"intro": "철갑 도깨비 장군이 구름 제단에 강림했다!",
 		"rewards": {
-			"S": {"gokok": 3, "legend_bp": 2, "yd_high": 3, "gi": 12, "coin": 8},
-			"A": {"gokok": 2, "legend_bp": 1, "yd_high": 2, "gi": 8, "coin": 5},
-			"B": {"gokok": 1, "legend_bp": 1, "yd_high": 1, "gi": 4, "coin": 3},
-			"C": {"gokok": 0, "legend_bp": 0, "yd_high": 0, "gi": 2, "coin": 1},
+			"S": {"gokok": 3, "myth": 2, "legend_bp": 2, "yd_high": 3, "gi": 12, "coin": 8},
+			"A": {"gokok": 2, "myth": 1, "legend_bp": 1, "yd_high": 2, "gi": 8, "coin": 5},
+			"B": {"gokok": 1, "myth": 0, "legend_bp": 1, "yd_high": 1, "gi": 4, "coin": 3},
+			"C": {"gokok": 0, "myth": 0, "legend_bp": 0, "yd_high": 0, "gi": 2, "coin": 1},
 		},
 	},
 }
@@ -804,12 +808,12 @@ const GEAR_SLOT_SPECIALTY := {
 	"gloves": "명중(방어 관통)", "bracelet": "회피(피격 무효)", "belt": "체력 자연회복",
 }
 const GEAR_NAMES := {
-	"weapon": ["무명 부적검", "푸른 기운검", "여명 참월검", "도깨비왕 멸마검", "여명 성검"],
-	"armor": ["무명 도복", "청람 도포", "도깨비 문갑", "적월 천갑", "여명 천갑"],
-	"helm": ["무명 두건", "벼림 투구", "도깨비 철모", "신령 면갑", "여명 투관"],
-	"gloves": ["무명 장갑", "가죽 수갑", "도깨비 철장", "신령 비수", "여명 천장"],
-	"bracelet": ["무명 팔찌", "청옥 수환", "도깨비 염주", "신령 월환", "여명 옥환"],
-	"belt": ["무명 허리띠", "가죽 띠", "도깨비 띠", "신령 옥대", "여명 용대"],
+	"weapon": ["무명 부적검", "푸른 기운검", "여명 참월검", "도깨비왕 멸마검", "여명 성검", "천상 파천검"],
+	"armor": ["무명 도복", "청람 도포", "도깨비 문갑", "적월 천갑", "여명 천갑", "천상 천갑"],
+	"helm": ["무명 두건", "벼림 투구", "도깨비 철모", "신령 면갑", "여명 투관", "천상 투관"],
+	"gloves": ["무명 장갑", "가죽 수갑", "도깨비 철장", "신령 비수", "여명 천장", "천상 천장"],
+	"bracelet": ["무명 팔찌", "청옥 수환", "도깨비 염주", "신령 월환", "여명 옥환", "천상 옥환"],
+	"belt": ["무명 허리띠", "가죽 띠", "도깨비 띠", "신령 옥대", "여명 용대", "천상 용대"],
 }
 const WEAPON_TYPES := {
 	"sword": {"name": "도검", "desc": "방어 + 치명타", "atk_m": 1.00, "icon": "icon_weapon.png"},
@@ -817,7 +821,7 @@ const WEAPON_TYPES := {
 	"fan": {"name": "부채", "desc": "방어 + 명중", "atk_m": 0.95, "icon": "icon_weapon.png"},
 	"bow": {"name": "활", "desc": "체력 + 명중 + 긴 사거리", "atk_m": 0.95, "icon": "icon_weapon.png"},
 }
-const WEAPON_RARITY_WORD := ["무명", "벼림", "영험", "신령", "여명"]
+const WEAPON_RARITY_WORD := ["무명", "벼림", "영험", "신령", "여명", "천상"]
 # ---- v0.2.0 장비 성장(실패 없는 강화) — v0.5.0 상한 +100 확장 (+50 이후 초월 강화 · 돌파/각성 연계) ----
 const ENH_MAX := 100
 const ENH_OPEN_REQ := 50
@@ -1157,10 +1161,21 @@ const DUNGEONS := {
 		"sky": Color(0.14, 0.06, 0.08), "ambient": Color(1.0, 0.72, 0.62), "ambient_e": 0.8, "fog": 0.010, "fog_col": Color(0.52, 0.22, 0.2),
 		"sun_col": Color(1.0, 0.7, 0.55), "sun_e": 1.05, "accent": Color(1.0, 0.55, 0.3),
 	},
+	# v0.8.0 — 솔로 로그라이트 연전 전장 (스테이지마다 영험한 기운 3택1)
+	"arena_garden": {
+		"name": "♣ 미혹의 정원", "sub": "연전 · 기운 선택 로그라이트 — 1~5스테이지", "kind": "arena_garden", "arena": true,
+		"desc": "5스테이지 연전 — 격파마다 영험한 기운 3택1 누적 강화 후 최종 보스 격파. 보상: 곡옥·신화 승급석·공헌도·증표·상급 영단",
+		"icon": "icon_garden.png", "record_unit": "스테이지", "record_label": "최고 격파",
+		"time": 0.0,
+		"gnd": "gnd_fog.jpg", "backdrop": "backdrop_fog.jpg",
+		"sky": Color(0.10, 0.06, 0.18), "ambient": Color(0.82, 0.72, 1.0), "ambient_e": 0.74, "fog": 0.014, "fog_col": Color(0.44, 0.3, 0.66),
+		"sun_col": Color(0.86, 0.76, 1.0), "sun_e": 0.95, "accent": Color(0.72, 0.56, 1.0),
+	},
 }
 
 # ---- v0.4.0 실시간 문파 전장 ----
-const ARENA_ORDER := ["arena_defense", "arena_relic", "arena_trial"]
+const ARENA_ORDER := ["arena_defense", "arena_relic", "arena_trial", "arena_garden"]
+const ARENA_ORDER_NAMES := ["결계지 수호전", "유물 쟁탈전", "요신 토벌령", "♣ 미혹의 정원"]
 const ARENA_DEFENSE_WAVE_EVERY := 6.0
 const ARENA_DEFENSE_START_DELAY := 2.0
 const ARENA_DEFENSE_LANTERN_BASE := 900.0
@@ -1278,7 +1293,73 @@ const GEAR_SETS := {
 			{"count": 4, "desc": "문파전 받는 피해 -10%", "pvp": 0.0, "reduce": 0.10},
 			{"count": 6, "desc": "문파전 가하는 피해 +15% · 받는 피해 -8%", "pvp": 0.15, "reduce": 0.08},
 		]},
+	# v0.8.0 — 최상위 신화 전용 세트 (2/4/6)
+	"myth": {"name": "신화 여명", "color": Color(0.96, 0.42, 0.96), "short": "신화 전용",
+		"tiers": [
+			{"count": 2, "desc": "공격력 +10% · 최대 체력 +10%", "atk_pct": 0.10, "hp_pct": 0.10},
+			{"count": 4, "desc": "스킬 피해 +18% · 치명타 피해 +25%", "skill_pct": 0.18, "crit_mult": 0.25},
+			{"count": 6, "desc": "모든 피해 +22% · 받는 피해 -12% · 흡혈 +5%", "all_dmg": 0.22, "dmg_reduce": 0.12, "lifesteal": 0.05},
+		]},
 }
+## v0.8.0 — 최상위 신화 등급(적금/보라빛) · 전설 → 신화 승급 대장간
+const MYTH_COST := {"myth_stones": 3, "gokok": 5}
+const MYTH_UNIQUES := {
+	"weapon": {"id": "myth_weapon", "title": "천상의 검의", "desc": "스킬 피해 +12% · 궁극 피해 +8%", "skill_mult": 0.12, "ult_mult": 0.08},
+	"armor": {"id": "myth_armor", "title": "불굴의 갑주", "desc": "받는 피해 -8%", "dmg_reduce": 0.08},
+	"helm": {"id": "myth_helm", "title": "통찰의 관", "desc": "치명타 피해 +25%", "crit_mult": 0.25},
+	"gloves": {"id": "myth_gloves", "title": "파천의 손", "desc": "명중 +30 · 스킬 피해 +8%", "acc": 30.0, "skill_mult": 0.08},
+	"bracelet": {"id": "myth_bracelet", "title": "신기의 고리", "desc": "도술 쿨타임 -8% · 궁극 게이지 획득 +15%", "cdr": 0.08, "ult_gain": 0.15},
+	"belt": {"id": "myth_belt", "title": "생명의 띠", "desc": "흡혈 +4% · 최대 체력 +4%", "lifesteal": 0.04, "hp_pct": 0.04},
+}
+const MYTH_STONE_NAME := "신화 승급석"
+const MYTH_STONE_COLOR := Color(1.0, 0.72, 0.96)
+
+static func is_mythic(it) -> bool:
+	return it is Dictionary and not (it as Dictionary).is_empty() and int((it as Dictionary).get("rarity", 0)) >= MYTH_RARITY
+
+static func mythic_unique(slot: String) -> Dictionary:
+	return MYTH_UNIQUES.get(slot, {})
+
+static func mythic_unique_text(slot: String) -> String:
+	var u: Dictionary = MYTH_UNIQUES.get(slot, {})
+	if u.is_empty():
+		return ""
+	return "%s — %s" % [str(u["title"]), str(u["desc"])]
+
+static func mythic_name(slot: String, weapon_type: String = "") -> String:
+	if slot == "weapon" and WEAPON_TYPES.has(weapon_type):
+		return "%s %s" % [WEAPON_RARITY_WORD[MYTH_RARITY], WEAPON_TYPES[weapon_type]["name"]]
+	return str(GEAR_NAMES.get(slot, GEAR_NAMES["weapon"])[MYTH_RARITY])
+
+## v0.8.0 — 전설 장비를 그대로 신화 등급으로 승급 (강화·개방·돌파·각성 투자 유지)
+static func promote_gear_to_mythic(it: Dictionary) -> bool:
+	if not (it is Dictionary) or it.is_empty():
+		return false
+	if str(it.get("kind", "gear")) != "gear" or int(it.get("rarity", 0)) != 4:
+		return false
+	var slot: String = str(it.get("slot", "weapon"))
+	var wt: String = str(it.get("weapon_type", ""))
+	var ilvl: int = maxi(1, int(it.get("ilvl", 1)))
+	var leg: Dictionary = make_gear(slot, 4, ilvl, wt, 1.0, true)
+	var myt: Dictionary = make_gear(slot, MYTH_RARITY, ilvl, wt, 1.0, true)
+	for k in ["atk", "def", "hp"]:
+		var base_leg: float = maxf(1.0, float(leg.get(k, 0)))
+		it[k] = int(round(float(it.get(k, 0)) * float(myt.get(k, 0)) / base_leg))
+	for k in ["crit", "acc", "rng", "eva", "regen"]:
+		it[k] = float(it.get(k, 0.0)) + (float(myt.get(k, 0.0)) - float(leg.get(k, 0.0)))
+	it["rarity"] = MYTH_RARITY
+	it["name"] = mythic_name(slot, wt)
+	it["set"] = "myth"
+	it["price"] = int(round(1500.0 * (1.0 + ilvl * 0.18)))
+	return true
+
+static func gear_set_tier_count(set_id: String, count: int) -> Dictionary:
+	var out: Dictionary = {}
+	var sd: Dictionary = GEAR_SETS.get(set_id, {})
+	for tier in sd.get("tiers", []):
+		if count >= int(tier["count"]):
+			out = tier
+	return out
 ## v0.6.0 — 가호(수호령) 5종: 수집·장착·강화(Lv.1~20)·각성(0~2)
 const GUARDIAN_ORDER := ["dokkaebi", "lotus", "rabbit", "butterfly", "phoenix"]
 const GUARDIAN_MAX_LV := 20
@@ -1417,6 +1498,98 @@ const ARENA_REWARD_RELIC := [
 	{"contrib": 12, "coin": 3, "token": 1, "stones": 1, "exp": 60},
 ]
 
+# =====================================================================
+#  v0.8.0 — 미혹의 정원 (솔로 로그라이트 연전) · 영험한 기운(축복) · 신화 승급 재료
+# =====================================================================
+const GARDEN_STAGE_COUNT := 5
+const GARDEN_STAGES := [
+	{"title": "1단계 · 미혹의 입구", "kinds": ["kid", "kid", "bamboo", "bamboo"], "boss": false, "hp_mul": 0.9, "lv_bonus": 0},
+	{"title": "2단계 · 속삭이는 꽃밭", "kinds": ["bamboo", "toad", "wraith", "kid", "kid"], "boss": false, "hp_mul": 1.0, "lv_bonus": 0},
+	{"title": "3단계 · 뒤틀린 환영", "kinds": ["toad", "wraith", "wraith", "hunter", "bamboo"], "boss": false, "hp_mul": 1.05, "lv_bonus": 1},
+	{"title": "4단계 · 정원의 수호자", "kinds": ["hunter", "bamboo", "toad", "wraith", "toad"], "boss": false, "hp_mul": 1.15, "lv_bonus": 1},
+	{"title": "5단계 · 정원의 주인", "kinds": ["wraith", "toad"], "boss": true, "boss_kind": "boss", "boss_name": "미혹의 정원 주인 · 환향 요녀", "hp_mul": 1.05, "lv_bonus": 1},
+]
+const GARDEN_AUTO_DELAY := 0.9
+const GARDEN_REST_TIME := 1.3
+
+## 영험한 기운(축복 카드) — 스테이지 격파마다 3장 중 1장 선택 · 중첩 누적
+const GARDEN_BLESSINGS := [
+	{"id": "chain_bolt", "name": "뇌전 연쇄", "glyph": "☯", "desc": "적중 시 30% 확률로 최대 2명에게 연쇄 번개", "stat": "chain_chance", "value": 0.30, "targets": 2, "weight": 16.0, "color": Color(0.78, 0.62, 1.0)},
+	{"id": "combo_power", "name": "타오르는 연계", "glyph": "★", "desc": "연계 콤보 위력 +35%", "stat": "combo_mult", "value": 0.35, "weight": 15.0, "color": Color(1.0, 0.56, 0.26)},
+	{"id": "cdr", "name": "시간의 가속", "glyph": "◎", "desc": "도술 쿨타임 -20%", "stat": "cdr", "value": 0.20, "weight": 14.0, "color": Color(0.55, 0.86, 1.0)},
+	{"id": "lifesteal", "name": "핏빛 갈증", "glyph": "♥", "desc": "적에게 준 피해의 8% 흡혈", "stat": "lifesteal", "value": 0.08, "weight": 13.0, "color": Color(0.92, 0.28, 0.34)},
+	{"id": "fury", "name": "타오르는 분노", "glyph": "◆", "desc": "공격력 +15%", "stat": "attack_pct", "value": 0.15, "weight": 12.0, "color": Color(1.0, 0.5, 0.32)},
+	{"id": "vitality", "name": "생명의 뿌리", "glyph": "●", "desc": "최대 체력 +20% · 즉시 20% 회복", "stat": "hp_pct", "value": 0.20, "weight": 11.0, "color": Color(0.5, 0.92, 0.6)},
+	{"id": "sorcery", "name": "도술의 정수", "glyph": "◇", "desc": "스킬 피해 +20%", "stat": "skill_dmg", "value": 0.20, "weight": 11.0, "color": Color(0.72, 0.56, 1.0)},
+	{"id": "precision", "name": "매의 눈", "glyph": "○", "desc": "치명타 확률 +12%", "stat": "crit", "value": 0.12, "weight": 10.0, "color": Color(1.0, 0.82, 0.35)},
+	{"id": "ult_soul", "name": "각성의 불씨", "glyph": "☆", "desc": "궁극 게이지 획득 +25% · 궁극 피해 +15%", "stat": "ult_gain", "value": 0.25, "extra": {"ult_mult": 0.15}, "weight": 9.0, "color": Color(1.0, 0.72, 0.3)},
+	{"id": "guard", "name": "가시 가호", "glyph": "■", "desc": "받는 피해 -10%", "stat": "dmg_reduce", "value": 0.10, "weight": 9.0, "color": Color(0.55, 0.85, 1.0)},
+	{"id": "devastation", "name": "파멸의 일격", "glyph": "▲", "desc": "치명타 피해 +35%", "stat": "crit_dmg", "value": 0.35, "weight": 9.0, "color": Color(1.0, 0.45, 0.28)},
+	{"id": "wind", "name": "바람의 발걸음", "glyph": "△", "desc": "이동속도 +12% · 안개보 쿨타임 -15%", "stat": "move_pct", "value": 0.12, "extra": {"dodge_cd": 0.15}, "weight": 8.0, "color": Color(0.45, 0.95, 0.72)},
+]
+
+static func garden_blessing_by_id(id: String) -> Dictionary:
+	for b in GARDEN_BLESSINGS:
+		if str(b["id"]) == id:
+			return b
+	return {}
+
+## AUTO 모드 최적 기운 점수 — 무게 × 중첩 감쇠 (같은 기운을 거듭 고를수록 효율 하락)
+static func garden_blessing_score(b: Dictionary, counts: Dictionary) -> float:
+	if b.is_empty():
+		return -1.0
+	var bid: String = str(b["id"])
+	var c: int = int(counts.get(bid, 0))
+	var s: float = float(b["weight"]) / (1.0 + float(c) * 0.75)
+	if bid == "cdr" and c >= 2:
+		s *= 0.4
+	if bid == "chain_bolt" and c >= 1:
+		s *= 0.5
+	return s
+
+## 보상: 스테이지당 곡옥·신화 승급석·공헌도·증표 + 2스테이지마다 상급 영단, 완주 보너스
+const GARDEN_REWARDS := {"gokok_per": 1, "myth_per": 1, "contrib_per": 12, "token_per": 1, "yd_high_every": 2,
+	"clear_gokok": 2, "clear_myth": 2, "clear_contrib": 30, "clear_token": 3, "clear_yd_high": 2, "exp_per": 60, "clear_exp": 140}
+
+static func garden_reward(cleared: int, victory: bool) -> Dictionary:
+	var c: int = clampi(cleared, 0, GARDEN_STAGE_COUNT)
+	var rw: Dictionary = GARDEN_REWARDS
+	var gokok: int = c * int(rw["gokok_per"])
+	var myth: int = c * int(rw["myth_per"])
+	var contrib: int = c * int(rw["contrib_per"])
+	var tokens: int = c * int(rw["token_per"])
+	var yd_high: int = int(c / int(rw["yd_high_every"]))
+	var exp_amt: int = c * int(rw["exp_per"])
+	if victory:
+		gokok += int(rw["clear_gokok"])
+		myth += int(rw["clear_myth"])
+		contrib += int(rw["clear_contrib"])
+		tokens += int(rw["clear_token"])
+		yd_high += int(rw["clear_yd_high"])
+		exp_amt += int(rw["clear_exp"])
+	return {"gokok": gokok, "myth_stones": myth, "contrib": contrib, "tokens": tokens, "yd_high": yd_high, "exp": exp_amt}
+
+# =====================================================================
+#  v0.8.0 — 필드 정예 요괴(네임드): 금빛 링 · HP ×4 · 전용 스킬 예고 · 풍성한 드랍
+# =====================================================================
+const ELITE_HP_MULT := 4.0
+const ELITE_ATK_MULT := 1.4
+const ELITE_SPAWN_PERIOD := 18.0
+const ELITE_SPAWN_PERIOD_MIRROR := 12.0
+const ELITE_SKILL_CD := 4.6
+const ELITE_TELEGRAPH_RADIUS := 3.0
+const ELITE_NAMES := {
+	"kid": "정예 · 도깨비 대장", "bamboo": "정예 · 대숲 우두머리", "toad": "정예 · 늪지 두꺼비 왕",
+	"wraith": "정예 · 안갯길 망령대장", "hunter": "정예 · 혈월 추적자", "waste_imp": "정예 · 황무지 약탈 대장",
+	"dune_serpent": "정예 · 모래 이무기 왕", "ruin_golem": "정예 · 고대 수호거신", "shroom": "정예 · 독버섯 대군주",
+	"cave_bat": "정예 · 혈익 박쥐왕", "venom_warden": "정예 · 독룡 수호장", "ruin_knight": "정예 · 폐허 기사단장",
+	"wail_moth": "정예 · 비명 나방여왕", "wraith_lord": "정예 · 망령 대공", "gate_guard": "정예 · 귀문 대장군",
+	"ghostfire": "정예 · 귀화 마도사", "pass_king": "정예 · 고갯마루 귀왕",
+}
+
+static func elite_name_for(kind: String) -> String:
+	return str(ELITE_NAMES.get(kind, "정예 · " + str(MONSTERS.get(kind, {}).get("name", "요괴")) + " 우두머리"))
+
 ## 수련의 탑 영구 보상 (최고층 도달 시 누적 적용)
 const TOWER_MILESTONES := [
 	{"floor": 1, "name": "첫 관문", "desc": "금전 +6", "coin": 6},
@@ -1491,13 +1664,15 @@ static func base_stats(level: int) -> Dictionary:
 	}
 
 static func make_gear(slot: String, rarity: int, ilvl: int, weapon_type: String = "", rv_override: float = -1.0, bound: bool = false) -> Dictionary:
-	rarity = clampi(rarity, 0, 4)
+	rarity = clampi(rarity, 0, MYTH_RARITY)
 	ilvl = maxi(ilvl, 1)
 	var rv := rv_override if rv_override > 0.0 else (0.9 + randf() * 0.2)
 	var it := {"kind": "gear", "slot": slot, "rarity": rarity, "ilvl": ilvl, "name": GEAR_NAMES.get(slot, GEAR_NAMES["weapon"])[rarity],
 		"atk": 0, "def": 0, "hp": 0, "crit": 0.0, "acc": 0.0, "rng": 0.0, "eva": 0.0, "regen": 0.0,
 		"enh": 0, "opened": 0, "break_lv": 0, "awaken": 0, "inv_gold": 0, "inv_stone": 0, "inv_break": 0,
 		"bound": 1 if bound else 0}
+	if rarity >= MYTH_RARITY:
+		it["set"] = "myth"
 	var gf: float = ilvl_growth(ilvl)
 	match slot:
 		"weapon":
@@ -1506,38 +1681,38 @@ static func make_gear(slot: String, rarity: int, ilvl: int, weapon_type: String 
 				weapon_type = str(wk[randi() % wk.size()])
 			it["weapon_type"] = weapon_type
 			it["name"] = "%s %s" % [WEAPON_RARITY_WORD[rarity], WEAPON_TYPES[weapon_type]["name"]]
-			it["atk"] = int(round(([6.0, 12.0, 20.0, 32.0, 48.0][rarity] + ilvl * gf * [1.3, 1.9, 2.6, 3.4, 4.4][rarity]) * rv * float(WEAPON_TYPES[weapon_type]["atk_m"])))
+			it["atk"] = int(round(([6.0, 12.0, 20.0, 32.0, 48.0, 70.0][rarity] + ilvl * gf * [1.3, 1.9, 2.6, 3.4, 4.4, 5.8][rarity]) * rv * float(WEAPON_TYPES[weapon_type]["atk_m"])))
 			match weapon_type:
 				"sword":
-					it["def"] = int(round(([3.0, 5.0, 8.0, 12.0, 16.0][rarity] + ilvl * gf * [0.5, 0.8, 1.1, 1.5, 1.9][rarity]) * rv))
-					it["crit"] = [0.02, 0.035, 0.05, 0.07, 0.095][rarity] + ilvl * 0.0012
+					it["def"] = int(round(([3.0, 5.0, 8.0, 12.0, 16.0, 24.0][rarity] + ilvl * gf * [0.5, 0.8, 1.1, 1.5, 1.9, 2.5][rarity]) * rv))
+					it["crit"] = [0.02, 0.035, 0.05, 0.07, 0.095, 0.125][rarity] + ilvl * 0.0012
 				"staff":
-					it["hp"] = int(round(([36.0, 70.0, 115.0, 175.0, 255.0][rarity] + ilvl * gf * [6.0, 10.0, 14.0, 19.0, 25.0][rarity]) * rv))
-					it["crit"] = [0.015, 0.028, 0.042, 0.06, 0.08][rarity] + ilvl * 0.001
+					it["hp"] = int(round(([36.0, 70.0, 115.0, 175.0, 255.0, 370.0][rarity] + ilvl * gf * [6.0, 10.0, 14.0, 19.0, 25.0, 33.0][rarity]) * rv))
+					it["crit"] = [0.015, 0.028, 0.042, 0.06, 0.08, 0.105][rarity] + ilvl * 0.001
 					it["rng"] = 0.9 + rarity * 0.35
 				"fan":
-					it["def"] = int(round(([3.0, 5.0, 8.0, 12.0, 16.0][rarity] + ilvl * gf * [0.5, 0.8, 1.1, 1.5, 1.9][rarity]) * rv))
-					it["acc"] = [6.0, 10.0, 14.0, 18.0, 24.0][rarity] + ilvl * gf * [0.6, 0.9, 1.2, 1.6, 2.0][rarity]
+					it["def"] = int(round(([3.0, 5.0, 8.0, 12.0, 16.0, 24.0][rarity] + ilvl * gf * [0.5, 0.8, 1.1, 1.5, 1.9, 2.5][rarity]) * rv))
+					it["acc"] = [6.0, 10.0, 14.0, 18.0, 24.0, 32.0][rarity] + ilvl * gf * [0.6, 0.9, 1.2, 1.6, 2.0, 2.6][rarity]
 				"bow":
-					it["hp"] = int(round(([24.0, 46.0, 76.0, 116.0, 170.0][rarity] + ilvl * gf * [4.0, 7.0, 10.0, 13.0, 17.0][rarity]) * rv))
-					it["acc"] = [8.0, 12.0, 16.0, 20.0, 26.0][rarity] + ilvl * gf * [0.8, 1.1, 1.4, 1.8, 2.2][rarity]
+					it["hp"] = int(round(([24.0, 46.0, 76.0, 116.0, 170.0, 245.0][rarity] + ilvl * gf * [4.0, 7.0, 10.0, 13.0, 17.0, 22.0][rarity]) * rv))
+					it["acc"] = [8.0, 12.0, 16.0, 20.0, 26.0, 34.0][rarity] + ilvl * gf * [0.8, 1.1, 1.4, 1.8, 2.2, 2.8][rarity]
 					it["rng"] = 1.1 + rarity * 0.4
 		"armor":
-			it["def"] = int(round(([5.0, 9.0, 14.0, 21.0, 30.0][rarity] + ilvl * gf * [0.9, 1.3, 1.9, 2.6, 3.4][rarity]) * rv))
-			it["hp"] = int(round(([26.0, 48.0, 80.0, 130.0, 195.0][rarity] + ilvl * gf * [5.0, 8.0, 13.0, 19.0, 25.0][rarity]) * rv))
+			it["def"] = int(round(([5.0, 9.0, 14.0, 21.0, 30.0, 44.0][rarity] + ilvl * gf * [0.9, 1.3, 1.9, 2.6, 3.4, 4.4][rarity]) * rv))
+			it["hp"] = int(round(([26.0, 48.0, 80.0, 130.0, 195.0, 285.0][rarity] + ilvl * gf * [5.0, 8.0, 13.0, 19.0, 25.0, 33.0][rarity]) * rv))
 		"helm":
-			it["def"] = int(round(([2.0, 3.5, 5.5, 8.0, 11.5][rarity] + ilvl * gf * [0.3, 0.5, 0.7, 1.0, 1.35][rarity]) * rv))
-			it["crit"] = [0.02, 0.035, 0.05, 0.07, 0.09][rarity] + ilvl * 0.0012
+			it["def"] = int(round(([2.0, 3.5, 5.5, 8.0, 11.5, 16.5][rarity] + ilvl * gf * [0.3, 0.5, 0.7, 1.0, 1.35, 1.75][rarity]) * rv))
+			it["crit"] = [0.02, 0.035, 0.05, 0.07, 0.09, 0.12][rarity] + ilvl * 0.0012
 		"gloves":
-			it["def"] = int(round(([1.5, 2.5, 4.0, 6.0, 8.5][rarity] + ilvl * gf * [0.2, 0.35, 0.5, 0.7, 0.95][rarity]) * rv))
-			it["acc"] = [6.0, 10.0, 14.0, 18.0, 24.0][rarity] + ilvl * gf * [0.6, 0.9, 1.2, 1.6, 2.0][rarity]
+			it["def"] = int(round(([1.5, 2.5, 4.0, 6.0, 8.5, 12.5][rarity] + ilvl * gf * [0.2, 0.35, 0.5, 0.7, 0.95, 1.25][rarity]) * rv))
+			it["acc"] = [6.0, 10.0, 14.0, 18.0, 24.0, 32.0][rarity] + ilvl * gf * [0.6, 0.9, 1.2, 1.6, 2.0, 2.6][rarity]
 		"bracelet":
-			it["hp"] = int(round(([14.0, 26.0, 42.0, 68.0, 102.0][rarity] + ilvl * gf * [2.0, 3.5, 5.0, 7.0, 9.5][rarity]) * rv))
-			it["eva"] = [5.0, 8.0, 11.0, 15.0, 19.0][rarity] + ilvl * gf * [0.5, 0.7, 0.9, 1.2, 1.5][rarity]
+			it["hp"] = int(round(([14.0, 26.0, 42.0, 68.0, 102.0, 148.0][rarity] + ilvl * gf * [2.0, 3.5, 5.0, 7.0, 9.5, 12.5][rarity]) * rv))
+			it["eva"] = [5.0, 8.0, 11.0, 15.0, 19.0, 25.0][rarity] + ilvl * gf * [0.5, 0.7, 0.9, 1.2, 1.5, 1.9][rarity]
 		"belt":
-			it["def"] = int(round(([2.0, 3.5, 5.5, 8.0, 11.5][rarity] + ilvl * gf * [0.3, 0.5, 0.7, 1.0, 1.35][rarity]) * rv))
-			it["regen"] = [2.0, 4.0, 6.0, 9.0, 13.0][rarity] + ilvl * gf * [0.4, 0.6, 0.8, 1.1, 1.4][rarity]
-	it["price"] = int(round([18.0, 48.0, 120.0, 280.0, 620.0][rarity] * (1.0 + ilvl * 0.18)))
+			it["def"] = int(round(([2.0, 3.5, 5.5, 8.0, 11.5, 16.5][rarity] + ilvl * gf * [0.3, 0.5, 0.7, 1.0, 1.35, 1.75][rarity]) * rv))
+			it["regen"] = [2.0, 4.0, 6.0, 9.0, 13.0, 18.0][rarity] + ilvl * gf * [0.4, 0.6, 0.8, 1.1, 1.4, 1.8][rarity]
+	it["price"] = int(round([18.0, 48.0, 120.0, 280.0, 620.0, 1500.0][rarity] * (1.0 + ilvl * 0.18)))
 	return it
 
 ## 구세이브 장비 딕셔너리에 v0.2.0 필드 보정 (기존 장비는 투자 0으로 유지)
@@ -1725,8 +1900,8 @@ static func new_save() -> Dictionary:
 		"stones": 0, "break_stones": 0, "skill_shards": 0,
 		"sect_tokens": 0, "gi_stones": 0, "skill_bt": {}, "skill_awaken_lv": 0,
 		"gi_nodes": [0, 0, 0, 0, 0], "inner_path": [{}, {}, {}, {}],
-		"arena_clears": {"arena_defense": 0, "arena_relic": 0, "arena_trial": 0}, "arena_best": {"arena_defense": 0, "arena_relic": 0, "arena_trial": 0},
-		"gokok": 0, "mirror_best": 0, "mirror_stage": 1,
+		"arena_clears": {"arena_defense": 0, "arena_relic": 0, "arena_trial": 0, "arena_garden": 0}, "arena_best": {"arena_defense": 0, "arena_relic": 0, "arena_trial": 0, "arena_garden": 0},
+		"gokok": 0, "mirror_best": 0, "mirror_stage": 1, "myth_stones": 0, "garden_auto": false,
 		"guardians": guardian_default_state(), "guardian_eq": "dokkaebi",
 		"daily_prog": {}, "daily_claimed": {}, "daily_key": 0, "weekly_prog": {}, "weekly_claimed": {}, "weekly_key": 0,
 		"blueprints": {}, "tower_best": 0, "dungeon_best": {"flame": 0, "den": 0, "tower": 0},

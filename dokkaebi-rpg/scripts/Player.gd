@@ -41,13 +41,35 @@ var skill_bt := {}
 var skill_awaken_lv := 0
 var gi_nodes := [0, 0, 0, 0, 0]
 var inner_path: Array = [{}, {}, {}, {}]
-var arena_clears := {"arena_defense": 0, "arena_relic": 0}
-var arena_best := {"arena_defense": 0, "arena_relic": 0}
+var arena_clears := {"arena_defense": 0, "arena_relic": 0, "arena_trial": 0, "arena_garden": 0}
+var arena_best := {"arena_defense": 0, "arena_relic": 0, "arena_trial": 0, "arena_garden": 0}
 var carry_slow := 1.0
 # v0.6.0 — 곡옥 · 가호 · 숙제 · 이면 · 장비 세트
 var gokok := 0
 var mirror_best := 0
 var mirror_stage := 1
+# v0.8.0 — 신화 승급석 · 미혹의 정원 AUTO 기운 선택 · 신화/정원 보정
+var myth_stones := 0
+var garden_auto := false
+var cooldown_reduce := 0.0
+var dmg_reduce := 0.0
+var lifesteal := 0.0
+var all_dmg_bonus := 0.0
+var garden_atk_pct := 0.0
+var garden_hp_pct := 0.0
+var garden_crit_add := 0.0
+var garden_crit_mult_add := 0.0
+var garden_skill_mult_add := 0.0
+var garden_ult_mult_add := 0.0
+var garden_move_pct := 0.0
+var garden_dodge_cd := 0.0
+var garden_ult_gain_add := 0.0
+var garden_dmg_reduce := 0.0
+var garden_lifesteal := 0.0
+var garden_combo_mult := 0.0
+var garden_cdr := 0.0
+var garden_chain_chance := 0.0
+var garden_chain_targets := 0
 var guardians := {}
 var guardian_eq := ""
 var daily_prog := {}
@@ -676,8 +698,8 @@ func apply_save(save: Dictionary) -> void:
 				var idict: Dictionary = ip[i]
 				if not GameData.inner_option_def(str(idict.get("option", ""))).is_empty():
 					inner_path[i] = {"option": str(idict["option"]), "rarity": clampi(int(idict.get("rarity", 0)), 0, 4), "value": float(idict.get("value", 0.0)), "locked": 1 if int(idict.get("locked", 0)) == 1 else 0}
-	arena_clears = {"arena_defense": 0, "arena_relic": 0}
-	arena_best = {"arena_defense": 0, "arena_relic": 0}
+	arena_clears = {}
+	arena_best = {}
 	var ac_s: Dictionary = save.get("arena_clears", {})
 	var ab_s: Dictionary = save.get("arena_best", {})
 	for ak in GameData.ARENA_ORDER:
@@ -789,6 +811,9 @@ func apply_save(save: Dictionary) -> void:
 	gokok = maxi(0, int(save.get("gokok", 0)))
 	mirror_best = clampi(int(save.get("mirror_best", 0)), 0, GameData.MIRROR_MAX_STAGE)
 	mirror_stage = clampi(int(save.get("mirror_stage", 1)), 1, GameData.MIRROR_MAX_STAGE)
+	myth_stones = maxi(0, int(save.get("myth_stones", 0)))
+	garden_auto = bool(save.get("garden_auto", false))
+	reset_garden_mods()
 	guardians = {}
 	var gs = save.get("guardians", {})
 	if gs is Dictionary and not (gs as Dictionary).is_empty():
@@ -852,7 +877,7 @@ func to_save() -> Dictionary:
 		"sect_tokens": sect_tokens, "gi_stones": gi_stones, "skill_bt": skill_bt.duplicate(true), "skill_awaken_lv": skill_awaken_lv,
 		"gi_nodes": gi_nodes.duplicate(), "inner_path": inner_path.duplicate(true),
 		"arena_clears": arena_clears.duplicate(), "arena_best": arena_best.duplicate(),
-		"gokok": gokok, "mirror_best": mirror_best, "mirror_stage": mirror_stage,
+		"gokok": gokok, "mirror_best": mirror_best, "mirror_stage": mirror_stage, "myth_stones": myth_stones, "garden_auto": garden_auto,
 		"guardians": guardians.duplicate(true), "guardian_eq": guardian_eq,
 		"daily_prog": daily_prog.duplicate(), "daily_claimed": daily_claimed.duplicate(), "daily_key": daily_key,
 		"weekly_prog": weekly_prog.duplicate(), "weekly_claimed": weekly_claimed.duplicate(), "weekly_key": weekly_key,
@@ -1075,14 +1100,35 @@ func recalc() -> void:
 	boss_dmg_bonus = 0.0
 	pvp_dmg_bonus = 0.0
 	pvp_dmg_reduce = 0.0
+	cooldown_reduce = 0.0
+	dmg_reduce = 0.0
+	lifesteal = 0.0
+	all_dmg_bonus = 0.0
 	gear_set_counts = {}
+	var myth_acc := 0.0
 	for sl2 in GameData.GEAR_SLOTS:
 		var git = equipped.get(sl2, null)
 		if git != null and git is Dictionary and not git.is_empty():
 			var gset: String = str(git.get("set", ""))
+			if int(git.get("rarity", 0)) >= GameData.MYTH_RARITY and gset == "":
+				gset = "myth"
 			if GameData.GEAR_SETS.has(gset) and int(git.get("rarity", 0)) >= 3:
 				gear_set_counts[gset] = int(gear_set_counts.get(gset, 0)) + 1
-	for gsk in GameData.GEAR_SET_ORDER:
+			# v0.8.0 — 신화 장비 부위별 고유 옵션
+			if int(git.get("rarity", 0)) >= GameData.MYTH_RARITY:
+				var mu: Dictionary = GameData.mythic_unique(str(git.get("slot", "")))
+				if not mu.is_empty():
+					atk_mult += float(mu.get("atk_pct", 0.0))
+					hp_mult += float(mu.get("hp_pct", 0.0))
+					skill_mult += float(mu.get("skill_mult", 0.0))
+					ult_mult += float(mu.get("ult_mult", 0.0))
+					crit_mult += float(mu.get("crit_mult", 0.0))
+					ult_gain_mult += float(mu.get("ult_gain", 0.0))
+					cooldown_reduce += float(mu.get("cdr", 0.0))
+					dmg_reduce += float(mu.get("dmg_reduce", 0.0))
+					lifesteal += float(mu.get("lifesteal", 0.0))
+					myth_acc += float(mu.get("acc", 0.0))
+	for gsk in GameData.GEAR_SETS.keys():
 		var scnt: int = int(gear_set_counts.get(gsk, 0))
 		for tier in GameData.GEAR_SETS[gsk]["tiers"]:
 			if scnt >= int(tier["count"]):
@@ -1090,6 +1136,24 @@ func recalc() -> void:
 				boss_dmg_bonus += float(tier.get("boss", 0.0))
 				pvp_dmg_bonus += float(tier.get("pvp", 0.0))
 				pvp_dmg_reduce += float(tier.get("reduce", 0.0))
+				atk_mult += float(tier.get("atk_pct", 0.0))
+				hp_mult += float(tier.get("hp_pct", 0.0))
+				skill_mult += float(tier.get("skill_pct", 0.0))
+				crit_mult += float(tier.get("crit_mult", 0.0))
+				ult_mult += float(tier.get("ult_mult", 0.0))
+				ult_gain_mult += float(tier.get("ult_gain", 0.0))
+				all_dmg_bonus += float(tier.get("all_dmg", 0.0))
+				dmg_reduce += float(tier.get("dmg_reduce", 0.0))
+				lifesteal += float(tier.get("lifesteal", 0.0))
+	# v0.8.0 — 미혹의 정원 기운(축복) 런 한정 누적 보정
+	atk_mult += garden_atk_pct
+	hp_mult += garden_hp_pct
+	crit_mult += garden_crit_mult_add
+	skill_mult += garden_skill_mult_add
+	ult_mult += garden_ult_mult_add
+	move_mult += garden_move_pct
+	dodge_cd_mult -= garden_dodge_cd
+	ult_gain_mult += garden_ult_gain_add
 	# ---- v0.6.0: 가호(수호령) 영구 스탯 + 패시브 ----
 	guardian_pve_bonus = 0.0
 	guardian_arena_gauge = 0.0
@@ -1139,8 +1203,8 @@ func recalc() -> void:
 	atk = (float(b["atk"]) + e_atk + t_atk) * atk_mult
 	defense = (float(b["def"]) + e_def + t_def) * def_mult
 	spd = float(b["spd"]) * move_mult
-	crit = float(b["crit"]) + e_crit + t_crit + codex_crit + zc_crit + tower_crit + gi_crit + inner_crit + g_crit
-	accuracy = e_acc + gi_acc + inner_acc
+	crit = float(b["crit"]) + e_crit + t_crit + codex_crit + zc_crit + tower_crit + gi_crit + inner_crit + g_crit + garden_crit_add
+	accuracy = e_acc + gi_acc + inner_acc + myth_acc
 	range_bonus = e_rng
 	evasion = e_eva
 	regen_flat = e_regen
@@ -1166,6 +1230,27 @@ func inner_locked_count() -> int:
 		if not (opt as Dictionary).is_empty() and int(opt.get("locked", 0)) == 1:
 			n += 1
 	return n
+
+## v0.8.0 — 미혹의 정원 기운(축복) 런 한정 보정 초기화
+func reset_garden_mods() -> void:
+	garden_atk_pct = 0.0
+	garden_hp_pct = 0.0
+	garden_crit_add = 0.0
+	garden_crit_mult_add = 0.0
+	garden_skill_mult_add = 0.0
+	garden_ult_mult_add = 0.0
+	garden_move_pct = 0.0
+	garden_dodge_cd = 0.0
+	garden_ult_gain_add = 0.0
+	garden_dmg_reduce = 0.0
+	garden_lifesteal = 0.0
+	garden_combo_mult = 0.0
+	garden_cdr = 0.0
+	garden_chain_chance = 0.0
+	garden_chain_targets = 0
+
+func has_garden_mods() -> bool:
+	return garden_atk_pct > 0.0 or garden_hp_pct > 0.0 or garden_crit_add > 0.0 or garden_crit_mult_add > 0.0 or garden_skill_mult_add > 0.0 or garden_ult_mult_add > 0.0 or garden_move_pct > 0.0 or garden_dodge_cd > 0.0 or garden_ult_gain_add > 0.0 or garden_dmg_reduce > 0.0 or garden_lifesteal > 0.0 or garden_combo_mult > 0.0 or garden_cdr > 0.0 or garden_chain_chance > 0.0
 
 func active_ult_family() -> String:
 	return GameData.synergy_family(deck)
@@ -1214,6 +1299,7 @@ func take_damage(dmg: float) -> float:
 	var raw_dmg: float = dmg
 	if world != null and world.is_arena():
 		raw_dmg *= maxf(0.3, 1.0 - pvp_dmg_reduce)
+	raw_dmg *= maxf(0.25, 1.0 - dmg_reduce)
 	var reduced: float = maxf(1.0, raw_dmg - (defense + buff_def) * 0.6)
 	if shield_hp > 0.0:
 		var absorbed: float = minf(shield_hp, reduced)
