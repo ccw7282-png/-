@@ -28,6 +28,13 @@ var banner_title := ""
 var banner_sub := ""
 var banner_t := 0.0
 var banner_col := Ui.GOLD
+# v1.0.0 — 주요 보스 등장 대사 배너
+var boss_line_name := ""
+var boss_line_text := ""
+var boss_line_t := 0.0
+var boss_line_max := 3.8
+var boss_line_col := Ui.GOLD
+var boss_line_rect := Rect2(360.0, 176.0, 532.0, 54.0)
 var modal_open := false
 var modal_kind := "test"
 var test_tab := 0
@@ -109,6 +116,14 @@ func banner(title: String, sub: String = "", col: Color = Ui.GOLD) -> void:
 	banner_col = col
 	banner_t = 2.6
 
+## v1.0.0 — 보스 등장 대사 배너 (한 줄 대사 + 이름표)
+func boss_dialogue(bname: String, line: String, col: Color = Ui.GOLD) -> void:
+	boss_line_name = bname
+	boss_line_text = line
+	boss_line_col = col
+	boss_line_t = 3.8
+	boss_line_max = 3.8
+
 func modal_close() -> void:
 	modal_open = false
 
@@ -125,6 +140,7 @@ func _process(delta: float) -> void:
 	evade_pulse = maxf(0.0, evade_pulse - delta)
 	quest_done_pulse = maxf(0.0, quest_done_pulse - delta)
 	banner_t = maxf(0.0, banner_t - delta)
+	boss_line_t = maxf(0.0, boss_line_t - delta)
 	yd_open_flash = maxf(0.0, yd_open_flash - delta)
 	if modal_open and modal_kind == "yeongdan" and yd_reveal_n < yd_results.size():
 		yd_anim_t += delta
@@ -569,6 +585,7 @@ func _draw() -> void:
 	_draw_context_button()
 	_draw_toasts()
 	_draw_hints(p)
+	_draw_boss_dialogue()
 	_draw_banner()
 	if flash_a > 0.0 and flash_max > 0.0:
 		var a: float = clampf(flash_a / flash_max, 0.0, 1.0)
@@ -1909,23 +1926,27 @@ func _draw_test_modal() -> void:
 		["mythgear", "신화 장비 6부위 지급"],
 		["mythstone", "신화 승급석 +10 지급"],
 		["elite", "필드 정예 요괴 소환"],
+		["relicshards", "신기 조각 +30 지급"],
+		["relicmax", "신기 6종 전체 ★5"],
 		["", "닫기"],
 	]
 	var cols := 4
 	var bw: float = (w - 26.0 * 2.0 - 12.0 * float(cols - 1)) / float(cols)
-	var bh := 52.0
-	var by := y + 86.0
+	var bh := 46.0
+	var gap_y := 7.0
+	var by := y + 84.0
 	for i in defs.size():
 		var col: int = i % cols
 		var row: int = int(i / float(cols))
-		var br := Rect2(x + 26.0 + col * (bw + 12.0), by + row * (bh + 9.0), bw, bh)
+		var br := Rect2(x + 26.0 + col * (bw + 12.0), by + row * (bh + gap_y), bw, bh)
 		var action: String = str(defs[i][0])
 		if action == "":
 			test_close_rect = br
 		var tlen: int = str(defs[i][1]).length()
 		Ui.button(self, br, str(defs[i][1]), {"size": 15 if tlen <= 7 else (14 if tlen <= 9 else 13), "primary": action == "boss"})
 		test_btn_rects.append({"rect": br, "action": action})
-	Ui.ltext(self, Vector2(x + 28.0, by + 8.0 * (bh + 9.0) + 4.0), "비경 입장은 HUD [비경] · 문파 전장은 HUD [전장] · 절전은 HUD [절전] · 구역 이동은 HUD [월드맵]", 12, Ui.TEXT_DIM)
+	var rows_n: int = int(ceil(float(defs.size()) / float(cols)))
+	Ui.ltext(self, Vector2(x + 28.0, by + float(rows_n) * (bh + gap_y) + 2.0), "비경 입장은 HUD [비경] · 문파 전장은 HUD [전장] · 절전은 HUD [절전] · 구역 이동은 HUD [월드맵]", 12, Ui.TEXT_DIM)
 
 func _draw_toasts() -> void:
 	# v0.5.0 — 드랍/알림 토스트는 퀘스트 패널 아래 좌측 컴팩트 미니 로그(최대 4줄·반투명·13px)로 이동.
@@ -1966,6 +1987,23 @@ func _draw_hints(p: Player) -> void:
 		var rect2 := Rect2(size.x * 0.5 - w2 * 0.5, size.y - 38.0, w2, 28)
 		draw_style_box(Ui.sb(Color(0.04, 0.03, 0.025, 0.72 * a), Color(0.9, 0.75, 0.4, 0.4 * a), 16, 1), rect2)
 		_clip(Vector2(rect2.position.x + 16.0, rect2.position.y + 4.0), hint, w2 - 32.0, 13, Color(0.95, 0.9, 0.8, a), true)
+
+## v1.0.0 — 주요 보스 등장 대사 배너 (보스 체력바 아래 · 상단 중앙)
+func _draw_boss_dialogue() -> void:
+	if boss_line_t <= 0.0 or boss_line_text == "":
+		return
+	var col: Color = boss_line_col
+	var a: float = clampf(boss_line_t / 0.45, 0.0, 1.0) * clampf((boss_line_max - boss_line_t) / 0.22, 0.0, 1.0)
+	var w := 532.0
+	var h := 54.0
+	var in_t: float = clampf((boss_line_max - boss_line_t) / 0.26, 0.0, 1.0)
+	var x: float = clampf(size.x * 0.5 - w * 0.5, 360.0, maxf(360.0, size.x - 388.0 - w)) - (1.0 - in_t) * 22.0
+	var r := Rect2(x, 176.0, w, h)
+	boss_line_rect = r
+	draw_style_box(Ui.sb(Color(0.045, 0.03, 0.03, 0.9 * a), Color(col.r, col.g, col.b, 0.85 * a), 12, 2, 4), r)
+	draw_rect(Rect2(r.position.x + 5.0, r.position.y + 7.0, 6.0, h - 14.0), Color(col.r, col.g, col.b, a))
+	Ui.ltext(self, Vector2(r.position.x + 20.0, r.position.y + 2.0), "◆ %s" % boss_line_name, 16, Color(col.r, col.g, col.b, a), Ui.serif(), 3)
+	_clip(Vector2(r.position.x + 20.0, r.position.y + 24.0), "\"%s\"" % boss_line_text, w - 36.0, 13, Color(0.98, 0.94, 0.86, a))
 
 func _draw_banner() -> void:
 	if banner_t <= 0.0 or banner_title == "":

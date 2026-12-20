@@ -1,11 +1,39 @@
 # 👹 도깨비전 : 여명록 (Dokkaebi Chronicle: Dawn Record)
 
-**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.9.0 (초월 사냥터 2구역 · Lv.150 · 칭호 12종 · 도감 세트 보너스 · 영단 일괄 개봉 · 연속/자동 강화 · 프리셋 편집)**
+**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v1.0.0 (스토리 1~3막 오프닝 · 보스 등장 대사 · 신기(神器) 6종 수집·공명 · AUTO 연계 우선순위 · 캐릭터 역동 모션)**
 
 Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.5D(K-판타지) 액션 RPG입니다.
 3D 한옥 마을·대나무숲·안개 고개·혈월 제단 위에 **2D 빌보드 스프라이트**(`Sprite3D`)로 캐릭터·요괴·보스·상자를 올린
 **2.5D 하이브리드 비주얼**과, 무직업 4계열 도술 덱·각성비기(궁극기)·안개보 회피·후판정 보스전을 구현했습니다.
 세계관·명칭·스토리·아트·사운드는 **100% 오리지널 제작물**이며 특정 상용 게임의 고유 명사·이미지를 사용하지 않습니다.
+
+### 🏆 v1.0.0 — 스토리 1~3막 오프닝 · 보스 등장 대사 배너 · 태고의 유물 `신기(神器)` 6종 · AUTO 연계 우선순위 · 캐릭터 역동 모션
+
+| 타이틀 (v1.0.0) | 오프닝 제1막 — 천 년 봉인의 균열 | 제2막 — 여명 도사의 각성 | 제3막 — 여명록의 서막 |
+|---|---|---|---|
+| ![t100](docs/screenshots_v1.0.0/01_title_v100.png) | ![s1](docs/screenshots_v1.0.0/02_story_act1_v100.png) | ![s2](docs/screenshots_v1.0.0/03_story_act2_v100.png) | ![s3](docs/screenshots_v1.0.0/04_story_act3_v100.png) |
+
+| [신기] 6종 — 조각 보유(미수집) | 해금 ★1 → ★2 승급 | 6종 ★5 완성 — 고유 패시브·전투 공명 |
+|---|---|---|
+| ![r10](docs/screenshots_v1.0.0/10_relic_tab_shards_v100.png) | ![r11](docs/screenshots_v1.0.0/11_relic_unlocked_v100.png) | ![r13](docs/screenshots_v1.0.0/13_relic_tab_max_v100.png) |
+
+| [성장] 탭 — 오프닝 스토리 다시 보기 버튼 | 상점 — 신기 조각 2개 (600 엽전) | TEST 패널 — 34버튼 (신기 조각·신기 6종) |
+|---|---|---|
+| ![rm100](docs/screenshots_v1.0.0/14_roadmap_story_btn_v100.png) | ![sh100](docs/screenshots_v1.0.0/15_shop_relic_shard_v100.png) | ![tm100](docs/screenshots_v1.0.0/06_test_modal_34_v100.png) |
+
+| 보스 등장 대사 — 혈월 마궁주 | 원시 마룡 | 월광 구미호 요왕 | 철갑 도깨비 장군 |
+|---|---|---|---|
+| ![bd1](docs/screenshots_v1.0.0/21_bloodmoon_boss_dialogue_clean_v100.png) | ![bd2](docs/screenshots_v1.0.0/23_abyss_boss_dialogue_v100.png) | ![bd3](docs/screenshots_v1.0.0/25_gumiho_dialogue_v100.png) | ![bd4](docs/screenshots_v1.0.0/26_iron_dialogue_v100.png) |
+
+| AUTO 전투 — 상태이상 연계 우선순위 | 연계 콤보 — 업화 폭발! | 각성비기 도약(Jump Arc) | 착지 충격파 + 잔상 |
+|---|---|---|---|
+| ![au100](docs/screenshots_v1.0.0/31_auto_battle_bamboo_v100.png) | ![cb100](docs/screenshots_v1.0.0/51_combo_upfire_v100.png) | ![uj100](docs/screenshots_v1.0.0/48_ult_jump_v100.png) | ![ul100](docs/screenshots_v1.0.0/49_ult_land_v100.png) |
+
+| 탈것 질주 바운스 (구름 호랑이) | 도보 질주 — 전방 기울기·바운스 | 근접 도술 스윙 | 안개보(회피) 잔상 트레일 |
+|---|---|---|---|
+| ![ms100](docs/screenshots_v1.0.0/41_mount_sprint_v100.png) | ![rn100](docs/screenshots_v1.0.0/44_run_v100.png) | ![sm100](docs/screenshots_v1.0.0/46_skill_melee_v100.png) | ![dg100](docs/screenshots_v1.0.0/47_dodge_afterimage_v100.png) |
+
+> v1.0.0 상세: `docs/RELEASE_NOTES_v1.0.0.md` · 자동 테스트 **1,036 통과 / 0 실패 (2회 연속)** · 웹 검수 40장 `docs/screenshots_v1.0.0/` · APK `dokkaebi-rpg-v1.0.0.apk` (`versionName=1.0.0`, `versionCode=11`, 저장 `v10`).
 
 ### 👑 v0.9.0 — 초월 사냥터 2구역(혈월 마궁·태고의 심연) · Lv.150 · 칭호 12종 · 도감 세트 · 영단 일괄 · 연속/자동 강화
 

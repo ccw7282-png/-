@@ -8,6 +8,11 @@ var world: World = null
 var hud: HUD = null
 var menu: Menu = null
 var state := "boot"
+# v1.0.0 — 오프닝 스토리 3컷 오버레이
+var story: StoryOverlay = null
+var story_mode := ""
+var story_last_skipped := false
+var story_last_cuts := 0
 
 func _ready() -> void:
 	Ui.warmup()
@@ -23,6 +28,9 @@ func _clear_screens() -> void:
 	if title != null:
 		title.queue_free()
 		title = null
+	if story != null:
+		story.queue_free()
+		story = null
 
 func _clear_game() -> void:
 	if menu != null:
@@ -38,14 +46,52 @@ func _clear_game() -> void:
 func show_title() -> void:
 	_clear_game()
 	_clear_screens()
+	story_mode = ""
 	state = "title"
 	title = TitleScreen.new()
 	title.game = self
 	ui.add_child(title)
 
-func start_new() -> void:
+## v1.0.0 — 오프닝 스토리 3컷 표시 (mode: "new" = 새 게임 시작 전 / "replay" = 타이틀·메뉴에서 다시 보기)
+func show_story(mode: String = "replay") -> void:
+	if story != null:
+		story.queue_free()
+		story = null
+	story_mode = mode
+	story_last_skipped = false
+	story_last_cuts = 0
+	if mode == "new":
+		state = "story"
+	else:
+		if menu != null:
+			menu.close()
+	story = StoryOverlay.new()
+	story.game = self
+	ui.add_child(story)
+
+## 오프닝 스토리 종료(끝까지 보기 또는 건너뛰기)
+func story_finished(skipped: bool = false) -> void:
+	story_last_skipped = skipped
+	story_last_cuts = story.cut + 1 if story != null else 0
+	if story != null:
+		story.queue_free()
+		story = null
+	if story_mode == "new":
+		story_mode = ""
+		_start_game({})
+	else:
+		story_mode = ""
+		if state == "story":
+			show_title()
+		elif world != null:
+			world.save_game()
+
+func start_new(with_story: bool = true) -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://save.json"))
-	_start_game({})
+	if with_story:
+		show_story("new")
+	else:
+		_start_game({})
 
 func continue_game() -> void:
 	var s: Dictionary = World.read_save()
@@ -77,6 +123,7 @@ func _start_game(save: Dictionary) -> void:
 	menu.game = self
 	ui.add_child(menu)
 	if save.is_empty():
+		world.player.story_seen = 1
 		hud.toast("여명의 도사여, 요괴를 베고 각성비기를 깨워라! (퀘스트 패널을 탭하세요)", Ui.GOLD)
 	else:
 		hud.toast("이어하기 완료 — ◆ %s ◆" % str(GameData.ZONES[world.zone_id]["name"]), Ui.GOLD)
@@ -103,7 +150,7 @@ func close_menu() -> void:
 		world.save_game()
 
 func is_paused_by_ui() -> bool:
-	return (menu != null and menu.visible) or (hud != null and hud.modal_open) or state != "game"
+	return story != null or (menu != null and menu.visible) or (hud != null and hud.modal_open) or state != "game"
 
 func return_to_title() -> void:
 	if world != null:

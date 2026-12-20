@@ -3,9 +3,9 @@ extends RefCounted
 ## 도깨비전: 여명록 — 게임 데이터 / 밸런스 / 정의 (100% 오리지널 한국 설화 세계관)
 
 const GAME_TITLE := "도깨비전: 여명록"
-const VERSION := "0.9.0"
+const VERSION := "1.0.0"
 const IMG := "res://assets/img/"
-const SAVE_VER := 9
+const SAVE_VER := 10
 const MAX_LEVEL := 150
 
 # 재화 3각 순환: 엽전(필드 사냥 → 강화) · 금전(보스·문파·비경·거래소) · 돌파석(비경·분해 → 개방·돌파)
@@ -578,6 +578,206 @@ static func gear_codex_total(gcodex: Dictionary) -> int:
 	for row in GEAR_CODEX_TIERS:
 		n += gear_codex_rarity_count(int(row["rarity"]), gcodex)
 	return n
+
+# =====================================================================
+#  v1.0.0 — 스토리 1~3막 (오프닝 3컷 · 보스 등장 대사) · 태고의 유물 신기(神器) 6종
+# =====================================================================
+## 오프닝 3컷 — 천 년 봉인이 풀린 도깨비 세계와 여명 도사의 각성
+const STORY_CUTS := [
+	{
+		"act": 1, "act_title": "제1막", "title": "천 년 봉인의 균열",
+		"sub": "핏빛 달이 떠오른 밤",
+		"text": "천 년 전, 여명 도사는 폭주하는 요괴들을 봉인하고 세계에 새벽을 남겼다.\n그러나 오늘 밤 — 핏빛 달이 떠오르자 봉인의 사슬이 끊어지고, 잠들어 있던 도깨비 세계의 문이 활짝 열렸다.",
+		"bg": "title_bg.jpg", "accent": Color(1.0, 0.44, 0.36),
+	},
+	{
+		"act": 2, "act_title": "제2막", "title": "여명 도사의 각성",
+		"sub": "봉인의 파편이 스며들다",
+		"text": "봉인의 파편이 한 사내의 가슴에 스며들었다.\n새벽빛이 눈동자에 깃들고, 손끝에는 오래 잊혀진 도술이 불꽃처럼 피어난다.\n이름 없는 도사가 여명의 이름으로 다시 일어선다.",
+		"bg": "backdrop_bamboo.jpg", "accent": Color(1.0, 0.82, 0.42),
+	},
+	{
+		"act": 3, "act_title": "제3막", "title": "여명록의 서막",
+		"sub": "여섯 태고의 신기를 찾아서",
+		"text": "구미호 요왕 · 철갑 도깨비 장군 · 혈월 마궁주 · 태고의 주인 원시 마룡……\n어둠의 군주들이 깨어난 세상. 여섯 태고의 신기를 모아\n다시 여명을 되찾아라. — 여명록, 첫 장이 열린다.",
+		"bg": "backdrop_abyss.jpg", "accent": Color(0.5, 0.76, 1.0),
+	},
+]
+
+## 주요 보스 등장 대사 배너 (구미호 요왕 · 철갑 도깨비 장군 · 혈월 마궁주 · 원시 마룡)
+const BOSS_DIALOGUES := {
+	"wboss_gumiho": {"name": "구미호 요왕", "title": "월광 구미호 요왕",
+		"line": "천년의 달빛을 삼킨 여우 — 네놈의 혼을 아홉 꼬리에 걸어 두마!", "color": Color(1.0, 0.62, 0.82)},
+	"wboss_iron": {"name": "철갑 도깨비 장군", "title": "철갑 도깨비 장군",
+		"line": "대장간의 불로 벼려낸 이 철갑… 오늘도 한 사내가 요괴가 되는구나!", "color": Color(1.0, 0.58, 0.28)},
+	"boss_moon": {"name": "혈월 마궁주", "title": "혈월 마궁의 주인",
+		"line": "붉은 달이 뜨면 마궁의 문이 열린다… 네 여명도 여기서 질 것이다.", "color": Color(1.0, 0.36, 0.42)},
+	"boss_abyss": {"name": "태고의 주인 · 원시 마룡", "title": "태고의 주인 · 원시 마룡",
+		"line": "여명 이전의 어둠이여 — 나를 깨운 자의 이름을 기억하라.", "color": Color(0.42, 0.72, 1.0)},
+}
+
+## v1.0.0 — 태고의 유물 신기(神器) 6종: 해금(★1) → 승급(★5), 고유 패시브 + 전투 중 공명 효과
+const RELIC_ORDER := ["dawn_seal", "dragon_orb", "crow_feather", "dokkaebi_hat", "wave_flute", "heaven_mirror"]
+const RELIC_MAX_STAR := 5
+const RELIC_UNLOCK_SHARDS := 10
+## 현재 ★ → 다음 ★ 승급에 드는 신기 조각 (index = 현재 ★)
+const RELIC_STAR_SHARDS := [0, 12, 18, 26, 36]
+const RELICS := {
+	"dawn_seal": {
+		"name": "여명의 옥새", "epithet": "천년 봉인을 여는 새벽의 인장",
+		"desc": "천 년 전 여명 도사가 봉인을 내리며 남긴 옥빛 인장. 인장이 깨어날수록 새벽빛이 짙어진다.",
+		"color": Color(1.0, 0.84, 0.42), "icon": "relic_dawn_seal.png",
+		"passive": {"atk_pct": 0.02, "boss_dmg": 0.03},
+		"trigger": "skill", "cd": 6.0,
+		"res_name": "여명 폭발",
+		"res_desc": "도술을 시전하면 여명의 광휘가 터져 주위 4.6m 적에게 공격력의 (240 + 60×★)% 피해를 주고 최대 체력 4%를 회복한다",
+		"mult": 2.4, "mult_star": 0.6, "radius": 4.6,
+	},
+	"dragon_orb": {
+		"name": "청룡의 여의주", "epithet": "푸른 용이 품은 하늘의 구슬",
+		"desc": "청룡이 천 년을 품어 빚어낸 여의주. 이마에 닿으면 번개의 길이 열린다.",
+		"color": Color(0.45, 0.82, 1.0), "icon": "relic_dragon_orb.png",
+		"passive": {"crit": 0.015, "crit_mult": 0.04},
+		"trigger": "crit", "cd": 5.0,
+		"res_name": "청룡의 번개",
+		"res_desc": "치명타 적중 시 청룡의 번개가 최대 (2 + ★)명에게 연쇄되어 공격력의 (120 + 35×★)% 피해와 3초 감전을 남긴다",
+		"mult": 1.2, "mult_star": 0.35, "count": 2, "radius": 9.0,
+	},
+	"crow_feather": {
+		"name": "삼족오의 깃털", "epithet": "태양을 품은 황금 깃털",
+		"desc": "세 발 달린 태양의 새 삼족오가 떨어뜨린 깃털. 연계의 불씨를 폭풍으로 키운다.",
+		"color": Color(1.0, 0.56, 0.28), "icon": "relic_crow_feather.png",
+		"passive": {"skill_pct": 0.03, "ult_gain": 0.02},
+		"trigger": "combo", "cd": 3.0,
+		"res_name": "삼족오의 업화",
+		"res_desc": "상태이상 연계 콤보가 폭발하면 삼족오의 불길이 번져 주위 4.2m 적에게 공격력의 (200 + 50×★)% 피해와 4초 화상을 입힌다",
+		"mult": 2.0, "mult_star": 0.5, "radius": 4.2,
+	},
+	"dokkaebi_hat": {
+		"name": "도깨비 감투", "epithet": "쓰면 모습을 감추는 요술 감투",
+		"desc": "도깨비들이 밤마다 쓰는 신비한 감투. 위기에 닿으면 주인을 그림자 속으로 숨긴다.",
+		"color": Color(0.78, 0.56, 1.0), "icon": "relic_dokkaebi_hat.png",
+		"passive": {"move": 0.02, "dodge_cd": 0.03},
+		"trigger": "hurt", "cd": 12.0,
+		"res_name": "감투의 기습",
+		"res_desc": "피격 시 감투의 가호로 최대 체력의 (6 + 3×★)% 보호막을 얻고 안개보 쿨타임을 초기화하며 주위 3.2m 적을 0.8초 기절시킨다",
+		"mult": 0.06, "mult_star": 0.03, "radius": 3.2,
+	},
+	"wave_flute": {
+		"name": "만파식적 피리", "epithet": "파도를 잠재우는 신비의 피리",
+		"desc": "불면 파도가 잠들고 부르면 만파가 일어난다는 대나무 피리.",
+		"color": Color(0.42, 0.82, 1.0), "icon": "relic_wave_flute.png",
+		"passive": {"hp_pct": 0.03, "regen_pct": 0.0015},
+		"trigger": "ult", "cd": 15.0,
+		"res_name": "만파의 메아리",
+		"res_desc": "각성비기 발동 시 5초간 공격력 +(8 + 2×★)%와 최대 체력 (10 + 2×★)% 회복, 주위 5m에 만파 파동 (150 + 40×★)% 피해",
+		"mult": 1.5, "mult_star": 0.4, "radius": 5.0,
+	},
+	"heaven_mirror": {
+		"name": "태고의 천경", "epithet": "하늘의 이치를 비추는 거울",
+		"desc": "태고의 하늘이 스며든 팔각 거울. 공격에 닿은 이치를 그대로 되비춘다.",
+		"color": Color(0.78, 0.86, 1.0), "icon": "relic_heaven_mirror.png",
+		"passive": {"def_pct": 0.03, "dmg_reduce": 0.01},
+		"trigger": "hit", "cd": 4.0,
+		"res_name": "천경의 광채",
+		"res_desc": "공격 적중 시 천경의 광채가 대상 주위 3m에 공격력의 (130 + 35×★)% 피해를 주고 4초 표식을 남긴다",
+		"mult": 1.3, "mult_star": 0.35, "radius": 3.0,
+	},
+}
+
+static func relic_def(rid: String) -> Dictionary:
+	return RELICS.get(rid, {})
+
+static func relic_star(relics: Dictionary, rid: String) -> int:
+	return clampi(int(relics.get(rid, 0)), 0, RELIC_MAX_STAR)
+
+## 현재 ★ → 다음 ★ 승급 비용 (0 = 최대)
+static func relic_star_cost(star: int) -> int:
+	if star <= 0 or star >= RELIC_MAX_STAR:
+		return 0
+	return int(RELIC_STAR_SHARDS[clampi(star, 0, RELIC_STAR_SHARDS.size() - 1)])
+
+static func relic_owned_count(relics: Dictionary) -> int:
+	var n := 0
+	for rid in RELIC_ORDER:
+		if relic_star(relics, rid) >= 1:
+			n += 1
+	return n
+
+static func relic_total_stars(relics: Dictionary) -> int:
+	var n := 0
+	for rid in RELIC_ORDER:
+		n += relic_star(relics, rid)
+	return n
+
+## 고유 패시브 1★ 당 수치 텍스트
+static func relic_passive_per_star(rid: String) -> String:
+	var rd: Dictionary = RELICS.get(rid, {})
+	if rd.is_empty():
+		return ""
+	var pd: Dictionary = rd["passive"]
+	var parts: Array = []
+	for k in pd.keys():
+		var v: float = float(pd[k])
+		match str(k):
+			"atk_pct": parts.append("공격력 +%d%%/★" % int(round(v * 100.0)))
+			"hp_pct": parts.append("최대 체력 +%d%%/★" % int(round(v * 100.0)))
+			"def_pct": parts.append("방어력 +%d%%/★" % int(round(v * 100.0)))
+			"crit": parts.append("치명타 확률 +%.1f%%/★" % (v * 100.0))
+			"crit_mult": parts.append("치명타 피해 +%d%%/★" % int(round(v * 100.0)))
+			"skill_pct": parts.append("스킬 피해 +%d%%/★" % int(round(v * 100.0)))
+			"ult_gain": parts.append("궁극 게이지 +%d%%/★" % int(round(v * 100.0)))
+			"boss_dmg": parts.append("보스 피해 +%d%%/★" % int(round(v * 100.0)))
+			"dmg_reduce": parts.append("받는 피해 -%d%%/★" % int(round(v * 100.0)))
+			"move": parts.append("이동속도 +%d%%/★" % int(round(v * 100.0)))
+			"dodge_cd": parts.append("회피 쿨 -%d%%/★" % int(round(v * 100.0)))
+			"regen_pct": parts.append("초당 재생 +%.2f%%/★" % (v * 100.0))
+	return " · ".join(parts)
+
+## 현재 ★ 기준 고유 패시브 합계 텍스트
+static func relic_passive_total(rid: String, star: int) -> String:
+	var rd: Dictionary = RELICS.get(rid, {})
+	if rd.is_empty() or star <= 0:
+		return ""
+	var pd: Dictionary = rd["passive"]
+	var parts: Array = []
+	for k in pd.keys():
+		var v: float = float(pd[k]) * float(star)
+		match str(k):
+			"atk_pct": parts.append("공격력 +%d%%" % int(round(v * 100.0)))
+			"hp_pct": parts.append("최대 체력 +%d%%" % int(round(v * 100.0)))
+			"def_pct": parts.append("방어력 +%d%%" % int(round(v * 100.0)))
+			"crit": parts.append("치명타 확률 +%.1f%%" % (v * 100.0))
+			"crit_mult": parts.append("치명타 피해 +%d%%" % int(round(v * 100.0)))
+			"skill_pct": parts.append("스킬 피해 +%d%%" % int(round(v * 100.0)))
+			"ult_gain": parts.append("궁극 게이지 +%d%%" % int(round(v * 100.0)))
+			"boss_dmg": parts.append("보스 피해 +%d%%" % int(round(v * 100.0)))
+			"dmg_reduce": parts.append("받는 피해 -%d%%" % int(round(v * 100.0)))
+			"move": parts.append("이동속도 +%d%%" % int(round(v * 100.0)))
+			"dodge_cd": parts.append("회피 쿨 -%d%%" % int(round(v * 100.0)))
+			"regen_pct": parts.append("초당 재생 +%.2f%%" % (v * 100.0))
+	return " · ".join(parts)
+
+## 현재 ★ 기준 공명 효과 수치 요약 (★0 = 미해금)
+static func relic_resonance_text(rid: String, star: int = 1) -> String:
+	var rd: Dictionary = RELICS.get(rid, {})
+	if rd.is_empty():
+		return ""
+	var s: float = float(maxi(1, star))
+	var m: float = float(rd["mult"]) + float(rd["mult_star"]) * s
+	var head: String = "%s — %s" % [str(rd["res_name"]), str(rd["res_desc"])]
+	var nums := ""
+	match str(rd["trigger"]):
+		"skill": nums = "현재: 피해 %d%% · 회복 4%% · 쿨타임 %.0f초" % [int(round(m * 100.0)), float(rd["cd"])]
+		"crit": nums = "현재: 피해 %d%% · 대상 %d명 · 쿨타임 %.0f초" % [int(round(m * 100.0)), int(rd["count"]) + int(s), float(rd["cd"])]
+		"combo": nums = "현재: 피해 %d%% · 쿨타임 %.0f초" % [int(round(m * 100.0)), float(rd["cd"])]
+		"hurt": nums = "현재: 보호막 %d%% · 쿨타임 %.0f초" % [int(round(m * 100.0)), float(rd["cd"])]
+		"ult": nums = "현재: 공격력 +%d%% · 회복 %d%% · 피해 %d%% · 쿨타임 %.0f초" % [int(round((0.08 + 0.02 * s) * 100.0)), int(round((0.10 + 0.02 * s) * 100.0)), int(round(m * 100.0)), float(rd["cd"])]
+		"hit": nums = "현재: 피해 %d%% · 쿨타임 %.0f초" % [int(round(m * 100.0)), float(rd["cd"])]
+	return head + "\n" + nums
+
+static func relic_res_name(rid: String) -> String:
+	return str(RELICS.get(rid, {}).get("res_name", ""))
 
 # ---------------- 구역 (3D 월드) — v0.5.0 8개 구역 대확장 ----------------
 # 맵 반경: 마을 68×38 (기존 26×14.4의 2.6배) · 사냥터 60×33 (기존의 2.3배)
@@ -2111,6 +2311,7 @@ static func new_save() -> Dictionary:
 		"world_boss_kills": 0, "world_boss_best": {}, "combo_total": 0,
 		"codex": codex, "codex_kills": ck, "chests": chests, "zone_clear": zc,
 		"titles_owned": {}, "title_eq": "", "preset_names": {"A": "사냥 광역", "B": "보스 단일"}, "auto_target_mode": "nearest", "gear_codex": {}, "best_combo": 0,
+		"relic_shards": 0, "relics": {}, "story_seen": 0,
 		"guild_contrib": 0, "guild_lanterns": [0, 0, 0], "guild_weekly_dmg": 0.0, "guild_week_id": 0, "guild_weekly_claimed": false,
 		"quest_idx": 0, "quest_prog": 0, "zone": "village", "pos": [-6.0, 2.4],
 		"kills": 0, "boss_kills": 0, "evade_count": 0, "playtime": 0.0, "auto": false,

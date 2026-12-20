@@ -51,6 +51,12 @@ var show_ring := false
 var pos := Vector2.ZERO
 var vel := Vector2.ZERO
 var anim_clock := 0.0
+# v1.0.0 — 역동 모션 (호흡·바운스·스쿼시&스트레치·방향 전환 펀치)
+var visual_facing := 1
+var flip_punch_t := 0.0
+var motion_breath := 0.0
+var motion_bounce := 0.0
+var motion_squash := 0.0
 # v0.4.0 전장용 확장 필드
 var is_ally := false
 var base_tint := Color(1, 1, 1, 1)
@@ -423,6 +429,10 @@ func apply_stun(t: float) -> void:
 		stun = maxf(stun, t)
 	windup = -1.0
 
+## v1.0.0 — 공격 예고(웅크림) 중 여부
+func wound_up_now() -> bool:
+	return windup >= 0.0 and alive
+
 func update(delta: float) -> void:
 	time_alive += delta
 	if not alive:
@@ -445,6 +455,7 @@ func update(delta: float) -> void:
 
 	hurt_flash = maxf(0.0, hurt_flash - delta)
 	hit_bar_t = maxf(0.0, hit_bar_t - delta)
+	flip_punch_t = maxf(0.0, flip_punch_t - delta)
 	atk_cd = maxf(0.0, atk_cd - delta)
 	attack_anim = maxf(0.0, attack_anim - delta)
 	stun = maxf(0.0, stun - delta)
@@ -692,11 +703,19 @@ func _update_status_icons() -> void:
 		lb.modulate = GameData.STATUS_COLORS.get(key, Color(1, 1, 1))
 
 func _update_visual(delta: float) -> void:
-	sprite.flip_h = facing < 0
+	# v1.0.0 — 방향 전환 탄성 스케일 펀치 (0.10초)
+	if facing != visual_facing:
+		if flip_punch_t <= 0.0:
+			flip_punch_t = 0.10
+		if flip_punch_t <= 0.05:
+			visual_facing = facing
+	elif flip_punch_t <= 0.0:
+		visual_facing = facing
+	sprite.flip_h = visual_facing < 0
 	var cur_spd: float = vel.length()
 	var spd_ratio: float = clampf(cur_spd / maxf(speed, 0.1), 0.0, 1.0)
 	var moving_now: bool = cur_spd > 0.25
-	var fsign: float = float(facing)
+	var fsign: float = float(visual_facing)
 	# 다중 프레임 애니메이션 (0..3 보행, 4..5 공격, 6 대기)
 	if moving_now:
 		anim_clock += delta * (4.0 + cur_spd * 1.5)
@@ -711,17 +730,54 @@ func _update_visual(delta: float) -> void:
 		sprite.frame = fr
 	var lunge := 0.0
 	if attack_anim > 0.0:
-		lunge = sin(clampf(attack_anim / 0.3, 0.0, 1.0) * PI) * 0.36 * fsign
+		lunge = sin(clampf(attack_anim / 0.3, 0.0, 1.0) * PI) * (0.46 if is_boss else (0.40 if is_elite else 0.34)) * fsign
 	if hurt_flash > 0.0:
 		_shake_off = randf_range(-0.1, 0.1)
 	else:
 		_shake_off = 0.0
-	var bounce: float = absf(sin(anim_clock * 1.1)) * 0.12 * spd_ratio if moving_now else 0.0
-	var sq: float = ((absf(sin(anim_clock * 1.1)) - 0.5) * 0.06 * spd_ratio + sin(atk_phase * PI) * 0.06) if (moving_now or attack_anim > 0.0) else 0.0
-	var tilt_t: float = 0.05 * spd_ratio * fsign + sin(atk_phase * PI) * 0.14 * fsign
+	var idle_now: bool = (not moving_now) and attack_anim <= 0.0 and alive
+	var bounce: float = 0.0
+	var sq: float = 0.0
+	var tilt_t: float = 0.0
+	if moving_now:
+		# 2박자 바운스 아크 + 속도 비례 전진 기울기
+		var b_arc: float = pow(absf(sin(anim_clock * 1.1)), 1.25)
+		motion_bounce = b_arc * spd_ratio
+		bounce = b_arc * (0.15 + (0.05 if is_boss else 0.0)) * spd_ratio
+		sq = (b_arc - 0.5) * 0.07 * spd_ratio
+		tilt_t = (0.055 + 0.045 * spd_ratio) * spd_ratio * fsign
+	else:
+		motion_bounce = 0.0
+	if idle_now:
+		# v1.0.0 — 대기 호흡 (보스·정예는 더 묵직하고 느리게)
+		var b_amp: float = 0.065 if is_boss else (0.05 if is_elite else 0.04)
+		var b_spd: float = 1.7 if is_boss else 2.25
+		var br: float = sin(time_alive * b_spd + float(get_instance_id() % 11) * 0.35)
+		motion_breath = br
+		bounce += (0.5 + 0.5 * br) * b_amp * 1.6
+		sq += -br * b_amp * 0.7
+		tilt_t += sin(time_alive * 1.3 + float(get_instance_id() % 5) * 0.3) * 0.012 * fsign
+	else:
+		motion_breath = 0.0
+	if attack_anim > 0.0:
+		# v1.0.0 — 웅크림(예고) → 타격 신장 → 복원
+		if atk_phase < 0.30:
+			sq += 0.06 * sin(atk_phase / 0.30 * PI * 0.5)
+		elif atk_phase < 0.62:
+			sq += -0.10 * sin((atk_phase - 0.30) / 0.32 * PI)
+		else:
+			sq += 0.045 * sin((atk_phase - 0.62) / 0.38 * PI)
+		tilt_t += 0.16 * sin(atk_phase * PI) * fsign
+	if wound_up_now():
+		sq += 0.04
+	if hurt_flash > 0.0:
+		# 피격 순간 납작해지는 반동
+		sq += 0.09 * clampf(hurt_flash / 0.16, 0.0, 1.0)
+	motion_squash = sq
+	var punch: float = sin(clampf(flip_punch_t / 0.10, 0.0, 1.0) * PI)
 	sprite.position = Vector3(lunge + _shake_off, bounce, 0.0)
 	sprite.rotation.z = lerpf(sprite.rotation.z, -tilt_t, clampf(10.0 * delta, 0.0, 1.0))
-	sprite.scale = Vector3(1.0 + sq, 1.0 - sq, 1.0)
+	sprite.scale = Vector3((1.0 + sq) * (1.0 - 0.28 * punch), (1.0 - sq) * (1.0 + 0.10 * punch), 1.0)
 	var col := base_tint
 	if burn_t > 0.0:
 		col = col.lerp(Color(1.35, 0.72, 0.5, 1.0), 0.55)

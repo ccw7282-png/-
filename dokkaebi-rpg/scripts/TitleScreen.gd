@@ -8,6 +8,7 @@ var tex_bg: Texture2D
 var time := 0.0
 var btn_continue := Rect2()
 var btn_new := Rect2()
+var btn_story := Rect2()
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -34,6 +35,9 @@ func _gui_input(event: InputEvent) -> void:
 	if not save.is_empty() and btn_continue.has_point(pos):
 		Sfx.play("click", -2.0, 1.1)
 		game.continue_game()
+	elif btn_story.has_point(pos):
+		Sfx.play("click", -3.0, 1.15)
+		game.show_story("replay")
 	elif btn_new.has_point(pos):
 		Sfx.play("click", -2.0, 1.1)
 		game.start_new()
@@ -53,13 +57,13 @@ func _draw() -> void:
 	# 특징 패널
 	var pr := Rect2(size.x * 0.5 - 420.0, 168.0, 840.0, 300.0)
 	Ui.panel(self, pr, Color(0.05, 0.04, 0.035, 0.78), Color(0.85, 0.68, 0.32, 0.8), 16, 2, 6)
-	Ui.ltext(self, Vector2(pr.position.x + 28, pr.position.y + 16), "미혹의 정원 로그라이트 · 신화 장비 · 필드 정예 · 전장 4종 · 가호 · 이면", 20, Ui.GOLD, Ui.serif(), 3)
+	Ui.ltext(self, Vector2(pr.position.x + 28, pr.position.y + 16), "스토리 1~3막 오프닝 · 태고의 신기 6종 · 미혹의 정원 · 신화 장비 · 전장 4종", 20, Ui.GOLD, Ui.serif(), 3)
 	var feats: Array = [
+		["스토리 1~3막", "3컷 오프닝(건너뛰기) · 주요 보스 등장 대사 배너(구미호 요왕·철갑 장군·혈월 마궁주·원시 마룡)."],
+		["태고의 신기 6종", "여명의 옥새·청룡 여의주·삼족오 깃털·도깨비 감투·만파식적·태고의 천경 — ★1~★5 수집·공명."],
 		["미혹의 정원", "5스테이지 연전 · 기운 3택1 누적 강화 · 전장 4종(결계지·유물·요신·정원)."],
-		["신화 등급·승급", "적금/보라빛 프레임 · 부위 고유 옵션 · 신화 여명 2/4/6세트 · 전설→신화 승급."],
-		["필드 정예·타격감", "금빛 링 네임드(HP ×4 · 스킬 예고 · 풍성한 드랍) · 콤보 대미지 텍스트 차등."],
-		["이면 사냥터·가호", "고스펙 무한 도전 1~20단계 · 수호령 5종 · 숙제 · 거래소 · 8시간 오프라인 정산."],
-		["도술 6돌파·비경", "특수 도술·각성 · 돌파/기운/내면의 길 · +50 강화→개방→돌파→각성 · 외형 31종."],
+		["신화 등급·승급", "적금/보라빛 프레임 · 부위 고유 옵션 · 신화 2/4/6세트 · 전설→신화 승급 · 필드 정예."],
+		["AUTO 연계·가호", "상태이상 연계 우선순위 AUTO · 수호령 5종 · 도술 6돌파 · +100 초월 강화 · 외형 31종."],
 	]
 	for i in feats.size():
 		var yy := pr.position.y + 58.0 + i * 46.0
@@ -73,10 +77,14 @@ func _draw() -> void:
 		Ui.button(self, btn_continue, "이어하기   (Lv.%d · %s · %s)" % [int(save.get("level", 1)), str(GameData.ZONES.get(str(save.get("zone", "village")), GameData.ZONES["village"])["name"]), Ui.fmt(int(save.get("gold", 0))) + " 엽전"], {"size": 21, "primary": true})
 		btn_new = Rect2(size.x * 0.5 - 230.0, by + 78.0, 460.0, 52.0)
 		Ui.button(self, btn_new, "새로 시작", {"size": 19})
+		btn_story = Rect2(size.x * 0.5 - 190.0, by + 138.0, 380.0, 38.0)
+		Ui.button(self, btn_story, "오프닝 스토리 다시 보기  ▶", {"size": 15})
 	else:
 		btn_continue = Rect2()
 		btn_new = Rect2(size.x * 0.5 - 230.0, by + 16.0, 460.0, 68.0)
 		Ui.button(self, btn_new, "여명록 펼치기  ▶", {"size": 26, "primary": true})
-		Ui.ctext(self, Rect2(0, by + 92.0, size.x, 24.0), "처음 시작합니다 — 같은 계열 도술 3개가 기본 장착되어 각성비기 [천화폭렬]을 바로 쓸 수 있습니다!", 15, Color(0.95, 0.86, 0.62), Ui.sans(), 3)
+		Ui.ctext(self, Rect2(0, by + 90.0, size.x, 24.0), "처음 시작합니다 — 3컷 오프닝 스토리 후 같은 계열 도술 3개로 각성비기 [천화폭렬]을 바로 쓸 수 있습니다!", 15, Color(0.95, 0.86, 0.62), Ui.sans(), 3)
+		btn_story = Rect2(size.x * 0.5 - 190.0, by + 122.0, 380.0, 38.0)
+		Ui.button(self, btn_story, "오프닝 스토리 다시 보기  ▶", {"size": 15})
 	Ui.ctext(self, Rect2(0, size.y - 44.0, size.x, 22.0), "모든 콘텐츠는 오리지널 제작물이며, 특정 상용 게임의 명칭·스토리·이미지를 사용하지 않습니다.", 13, Color(0.72, 0.68, 0.6), Ui.sans(), 3)
 

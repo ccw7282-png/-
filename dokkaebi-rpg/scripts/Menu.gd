@@ -7,7 +7,7 @@ var world: World
 var game = null
 var tab := 0
 
-const TAB_NAMES := ["스킬 덱", "장비·부적", "도감", "외형", "상점", "문파", "대장간", "거래소", "비경", "도술", "기운", "성장", "가호", "숙제"]
+const TAB_NAMES := ["스킬 덱", "장비·부적", "도감", "외형", "상점", "문파", "대장간", "거래소", "비경", "도술", "기운", "성장", "가호", "숙제", "신기"]
 const PANEL := Rect2(30, 24, 1220, 672)
 const DRAG_THRESHOLD := 14.0
 const TAP_MAX_MS := 520
@@ -78,6 +78,8 @@ var forge_myth_page := 0
 var forge_myth_prev := Rect2()
 var forge_myth_next := Rect2()
 var guardian_rects: Array = []
+var relic_rects: Array = []
+var story_btn_rect := Rect2()
 var daily_rects: Array = []
 var weekly_rects: Array = []
 var mirror_enter_rects: Array = []
@@ -484,6 +486,8 @@ func _hit_target(pos: Vector2) -> Dictionary:
 			if inner_all_rect.has_point(pos):
 				return {"kind": "inner_all"}
 		11:
+			if story_btn_rect.size.x > 1.0 and story_btn_rect.has_point(pos):
+				return {"kind": "story_replay"}
 			if roadmap_rec_rect.has_point(pos):
 				return {"kind": "roadmap_go", "id": GameData.recommended_zone(world.player.level, world.player.power())}
 			for r in roadmap_go_rects:
@@ -500,6 +504,10 @@ func _hit_target(pos: Vector2) -> Dictionary:
 			for r in weekly_rects:
 				if (r["rect"] as Rect2).has_point(pos):
 					return {"kind": "weekly_claim_q", "id": str(r["id"])}
+		14:
+			for r in relic_rects:
+				if (r["rect"] as Rect2).has_point(pos):
+					return {"kind": "relic_act", "id": str(r["id"])}
 	return {}
 
 func _execute(t: Dictionary) -> void:
@@ -681,6 +689,12 @@ func _execute(t: Dictionary) -> void:
 				world.guardian_enhance(gid)
 			elif ga == "awaken":
 				world.guardian_awaken(gid)
+		"relic_act":
+			world.relic_activate(str(t["id"]))
+		"story_replay":
+			close()
+			if game != null:
+				game.show_story("replay")
 		"daily_claim":
 			world.claim_daily(str(t["id"]))
 		"weekly_claim_q":
@@ -862,6 +876,15 @@ func _buy(id: String) -> void:
 				world.save_game()
 			else:
 				world.hud.toast("엽전가 부족합니다 (180 엽전 필요)")
+		"relic":
+			if p.gold >= 600:
+				p.gold -= 600
+				p.relic_shards += 2
+				Sfx.play("talisman", -2.0, 1.1)
+				world.hud.toast("신기 조각 +2 구매 (-600 엽전) — 보유 %d" % p.relic_shards, Ui.GOLD)
+				world.save_game()
+			else:
+				world.hud.toast("엽전가 부족합니다 (600 엽전 필요)")
 		"dye":
 			var locked_o: Array = []
 			for o in GameData.OUTFIT_ORDER:
@@ -910,19 +933,19 @@ func _draw() -> void:
 	var p: Player = world.player
 	# 헤더
 	Ui.ltext(self, Vector2(PANEL.position.x + 16, PANEL.position.y + 18), "메뉴", 24, Ui.GOLD, Ui.serif(), 3)
-	# 탭 (v0.7.0 — 14탭 컴팩트 정렬: 탭·재화·닫기 버튼 영역 분리로 겹침 제거)
+	# 탭 (v1.0.0 — 15탭: 신기 추가. 탭·재화·닫기 버튼 영역 분리로 겹침 없음)
 	tab_rects.clear()
-	var tab_pitch := 52.5
-	var tab_w := 49.5
+	var tab_pitch := 49.0
+	var tab_w := 46.5
 	for i in TAB_NAMES.size():
 		var tr := Rect2(PANEL.position.x + 74.0 + i * tab_pitch, PANEL.position.y + 16.0, tab_w, 42.0)
 		var on: bool = i == tab
 		Ui.panel(self, tr, Color(0.3, 0.2, 0.08, 0.95) if on else Color(0.13, 0.1, 0.08, 0.9), Ui.GOLD if on else Color(0.42, 0.34, 0.22), 9, 2 if on else 1, 0)
-		Ui.ctext(self, tr, TAB_NAMES[i], 10 if TAB_NAMES[i].length() <= 4 else 9, Ui.GOLD if on else Ui.TEXT_DIM, Ui.serif() if on else Ui.sans(), 1)
+		Ui.ctext(self, tr, TAB_NAMES[i], 10 if TAB_NAMES[i].length() <= 4 else 8, Ui.GOLD if on else Ui.TEXT_DIM, Ui.serif() if on else Ui.sans(), 1)
 		tab_rects.append({"rect": tr, "idx": i})
 	# 재화 표시: 탭 영역(끝 ~836px)과 닫기 버튼(1144px~) 사이 안전 영역에 우측 정렬
 	Ui.rtext(self, Vector2(PANEL.end.x - 100.0, PANEL.position.y + 6.0), "엽전 %s · 금전 %d · 증표 %d" % [Ui.fmt(p.gold), p.gold_coin, p.sect_tokens], 11, Ui.GOLD, Ui.sans(), 2)
-	Ui.rtext(self, Vector2(PANEL.end.x - 100.0, PANEL.position.y + 28.0), "강화 %d · 돌파 %d · 조각 %d · 기운석 %d" % [p.stones, p.break_stones, p.skill_shards, p.gi_stones], 11, Color(0.9, 0.82, 0.68), Ui.sans(), 2)
+	Ui.rtext(self, Vector2(PANEL.end.x - 100.0, PANEL.position.y + 28.0), "강화 %d · 돌파 %d · 조각 %d · 기운석 %d · 신기 %d" % [p.stones, p.break_stones, p.skill_shards, p.gi_stones, p.relic_shards], 11, Color(0.9, 0.82, 0.68), Ui.sans(), 2)
 	close_rect = Rect2(PANEL.end.x - 86.0, PANEL.position.y + 14.0, 68.0, 44.0)
 	Ui.button(self, close_rect, "닫기", {"size": 17})
 	draw_line(Vector2(PANEL.position.x + 16, PANEL.position.y + 70), Vector2(PANEL.end.x - 16, PANEL.position.y + 70), Color(0.75, 0.6, 0.3, 0.35), 1.5)
@@ -983,6 +1006,8 @@ func _draw() -> void:
 	exchange_rects.clear()
 	forge_set_rects.clear()
 	guardian_rects.clear()
+	relic_rects.clear()
+	story_btn_rect = Rect2()
 	daily_rects.clear()
 	weekly_rects.clear()
 	mirror_enter_rects.clear()
@@ -1005,6 +1030,7 @@ func _draw() -> void:
 		11: _draw_roadmap(p)
 		12: _draw_guardian(p)
 		13: _draw_quest_tab(p)
+		14: _draw_relic(p)
 
 func _clip_text(pos: Vector2, text: String, max_w: float, sz: int, color: Color) -> void:
 	var f: Font = Ui.sans()
@@ -1030,6 +1056,24 @@ func _wrap_text(pos: Vector2, text: String, max_w: float, sz: int, color: Color,
 		lines.append(cur)
 	for ln in lines:
 		draw_string(f, Vector2(pos.x, y + f.get_ascent(sz)), ln, HORIZONTAL_ALIGNMENT_LEFT, max_w, sz, color)
+		y += line_h
+	return y
+
+## v1.0.0 — 공백 단위 토큰 줄바꿈 (숫자·퍼센트가 중간에서 끊기지 않도록)
+func _wrap_tokens(pos: Vector2, text: String, max_w: float, sz: int, color: Color, line_h: int = 14) -> float:
+	var f: Font = Ui.sans()
+	var y := pos.y
+	var cur := ""
+	for tok in text.split(" "):
+		var trial: String = tok if cur == "" else cur + " " + tok
+		if f.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > max_w and cur != "":
+			draw_string(f, Vector2(pos.x, y + f.get_ascent(sz)), cur, HORIZONTAL_ALIGNMENT_LEFT, max_w, sz, color)
+			y += line_h
+			cur = tok
+		else:
+			cur = trial
+	if cur != "":
+		draw_string(f, Vector2(pos.x, y + f.get_ascent(sz)), cur, HORIZONTAL_ALIGNMENT_LEFT, max_w, sz, color)
 		y += line_h
 	return y
 
@@ -2093,17 +2137,18 @@ func _draw_shop(p: Player) -> void:
 			{"id": "skill", "name": "도술서 (미보유 도술 1종 해금)", "desc": "아직 배우지 않은 도술 1종을 무작위로 습득", "price": 300, "icon": "sk_skylight.png"},
 			{"id": "talisman", "name": "부적 봉투 (고급 이상)", "desc": "월토끼·연꽃·도깨비·나비·봉황 중 1종", "price": 180, "icon": "tal_dokkaebi.png"},
 			{"id": "dye", "name": "외형 염색약 (미보유 외형 1종)", "desc": "능력치 없는 순수 외형을 해금", "price": 500, "icon": "icon_armor.png"},
+			{"id": "relic", "name": "신기 조각 2개 (태고의 유물 파편)", "desc": "신기 해금(★1)·승급(★1~★5)에 쓰이는 조각 2개", "price": 600, "icon": "relic_shard.png"},
 		]
 		for i in defs.size():
 			var d: Dictionary = defs[i]
-			var r := Rect2(px + 20.0, py + 42.0 + i * 92.0, 1130.0, 82.0)
+			var r := Rect2(px + 20.0, py + 42.0 + i * 88.0, 1130.0, 78.0)
 			Ui.panel(self, r, Color(0.11, 0.09, 0.075, 0.95), Color(0.42, 0.34, 0.22), 12, 1, 0)
 			var ic: Texture2D = _tex("res://assets/img/" + str(d["icon"]))
 			if ic != null:
-				draw_texture_rect(ic, Rect2(r.position.x + 12.0, r.position.y + 11.0, 60.0, 60.0), false)
-			Ui.ltext(self, Vector2(r.position.x + 88.0, r.position.y + 10.0), str(d["name"]), 22, Ui.GOLD, Ui.serif(), 2)
-			Ui.ltext(self, Vector2(r.position.x + 88.0, r.position.y + 44.0), str(d["desc"]), 14, Ui.TEXT_DIM)
-			var br := Rect2(r.end.x - 190.0, r.position.y + 15.0, 172.0, 52.0)
+				draw_texture_rect(ic, Rect2(r.position.x + 12.0, r.position.y + 9.0, 60.0, 60.0), false)
+			Ui.ltext(self, Vector2(r.position.x + 88.0, r.position.y + 8.0), str(d["name"]), 21, Ui.GOLD, Ui.serif(), 2)
+			Ui.ltext(self, Vector2(r.position.x + 88.0, r.position.y + 40.0), str(d["desc"]), 14, Ui.TEXT_DIM)
+			var br := Rect2(r.end.x - 190.0, r.position.y + 13.0, 172.0, 52.0)
 			Ui.button(self, br, "%s 엽전 구매" % Ui.fmt(int(d["price"])), {"size": 19, "primary": p.gold >= int(d["price"])})
 			shop_rects.append({"rect": r, "id": str(d["id"])})
 	elif shop_mode == 1:
@@ -2783,6 +2828,9 @@ func _draw_roadmap(p: Player) -> void:
 		Ui.ltext(self, Vector2(mr.position.x + 64.0, mr.position.y + 2.0), str(ms2["title"]), 14, Ui.GOLD if reached else Ui.TEXT, Ui.serif(), 1)
 		_clip_text(Vector2(mr.position.x + 64.0, mr.position.y + 20.0), str(ms2["desc"]), mr.size.x - 136.0, 10, Ui.TEXT_DIM if reached else Color(0.72, 0.68, 0.6))
 		Ui.rtext(self, Vector2(mr.end.x - 10.0, mr.position.y + 12.0), "달성" if reached else "미달성", 11, Ui.GREEN if reached else Color(0.6, 0.55, 0.48), Ui.sans(), 1)
+	# v1.0.0 — 오프닝 스토리 1~3막 다시 보기 (타이틀에서도 가능)
+	story_btn_rect = Rect2(rx, py + 522.0, rw, 44.0)
+	Ui.button(self, story_btn_rect, "오프닝 스토리 1~3막 다시 보기  ▶", {"size": 15, "primary": true})
 
 
 # =====================================================================
@@ -2897,6 +2945,91 @@ func _draw_guardian(p: Player) -> void:
 			guardian_rects.append({"rect": b_un, "act": "unlock", "id": gid})
 			Ui.ctext(self, Rect2(cr.position.x + 6.0, cr.position.y + 392.0, cw - 12.0, 34.0), "기운석: 사냥·상자·비경·숙제·이면 사냥터", 10, Ui.TEXT_DIM, Ui.sans(), 1)
 	Ui.ltext(self, Vector2(px, py + 566.0), "도깨비 가호(요귀 피해) · 연꽃 가호(체력·재생) · 월토끼 가호(이동·회피) · 나비 가호(치명) · 봉황 가호(궁극)  —  한 번에 1종 장착", 12, Ui.TEXT_DIM)
+
+# =====================================================================
+#  v1.0.0 — 신기(神器) 탭: 태고의 유물 6종 수집 · 승급(★1~★5) · 고유 패시브 · 전투 공명
+# =====================================================================
+
+func _relic_trigger_label(rid: String) -> String:
+	match str(GameData.RELICS.get(rid, {}).get("trigger", "")):
+		"skill": return "도술 시전"
+		"crit": return "치명타 적중"
+		"combo": return "연계 콤보 발동"
+		"hurt": return "피격"
+		"ult": return "각성비기 발동"
+		"hit": return "공격 적중"
+	return ""
+
+func _draw_relic(p: Player) -> void:
+	var px := PANEL.position.x + 24.0
+	var py := PANEL.position.y + 80.0
+	Ui.ltext(self, Vector2(px, py), "신기(神器) — 태고의 유물 6종 · 해금(★1) → 승급(★5) · 고유 패시브 + 전투 공명", 20, Ui.GOLD, Ui.serif(), 2)
+	Ui.rtext(self, Vector2(PANEL.end.x - 28.0, py + 3.0), "신기 조각 %d  ·  보유 %d / 6  ·  총 ★%d / %d" % [p.relic_shards, GameData.relic_owned_count(p.relics), GameData.relic_total_stars(p.relics), GameData.RELIC_MAX_STAR * GameData.RELIC_ORDER.size()], 15, Color(0.95, 0.85, 0.62), Ui.sans(), 2)
+	relic_rects.clear()
+	var gap := 8.0
+	var cw := 188.0
+	var total_w: float = float(GameData.RELIC_ORDER.size()) * cw + float(GameData.RELIC_ORDER.size() - 1) * gap
+	var sx: float = px + maxf(0.0, (PANEL.size.x - 48.0 - total_w) * 0.5)
+	var cy := py + 36.0
+	var ch := 498.0
+	for i in GameData.RELIC_ORDER.size():
+		var rid: String = str(GameData.RELIC_ORDER[i])
+		var rd: Dictionary = GameData.RELICS[rid]
+		var col: Color = rd.get("color", Ui.GOLD)
+		var star: int = GameData.relic_star(p.relics, rid)
+		var owned: bool = star >= 1
+		var cr := Rect2(sx + float(i) * (cw + gap), cy, cw, ch)
+		Ui.panel(self, cr, Color(0.115, 0.10, 0.085, 0.96) if owned else Color(0.07, 0.065, 0.075, 0.95), Color(col.r, col.g, col.b, 0.85 if owned else 0.32), 12, 2 if owned else 1, 0)
+		var ic: Texture2D = _tex("res://assets/img/" + str(rd["icon"]))
+		if ic != null:
+			draw_texture_rect(ic, Rect2(cr.position.x + 10.0, cr.position.y + 8.0, 56.0, 56.0), false, Color(1, 1, 1, 1) if owned else Color(0.55, 0.55, 0.6, 0.62))
+		Ui.ltext(self, Vector2(cr.position.x + 72.0, cr.position.y + 8.0), str(rd["name"]), 15, col.lightened(0.2) if owned else Color(0.82, 0.78, 0.72), Ui.serif(), 2)
+		_clip_text(Vector2(cr.position.x + 72.0, cr.position.y + 29.0), str(rd["epithet"]), cw - 80.0, 9, Ui.TEXT_DIM if owned else Color(0.55, 0.52, 0.48))
+		var star_txt := ""
+		for si in GameData.RELIC_MAX_STAR:
+			star_txt += "★" if si < star else "☆"
+		Ui.ltext(self, Vector2(cr.position.x + 72.0, cr.position.y + 44.0), star_txt, 14, Color(1.0, 0.84, 0.4) if owned else Color(0.45, 0.42, 0.38), Ui.sans(), 1)
+		_wrap_text(Vector2(cr.position.x + 10.0, cr.position.y + 70.0), str(rd["desc"]), cw - 20.0, 10, Ui.TEXT if owned else Color(0.68, 0.64, 0.58), 14)
+		var pb := Rect2(cr.position.x + 8.0, cr.position.y + 150.0, cw - 16.0, 58.0)
+		Ui.panel(self, pb, Color(0.085, 0.075, 0.065, 0.92), Color(col.r, col.g, col.b, 0.32), 8, 1, 0)
+		Ui.ltext(self, Vector2(pb.position.x + 8.0, pb.position.y + 4.0), "고유 패시브", 10, col.lightened(0.15) if owned else Ui.TEXT_DIM, Ui.serif(), 1)
+		_wrap_text(Vector2(pb.position.x + 8.0, pb.position.y + 19.0), GameData.relic_passive_per_star(rid), pb.size.x - 16.0, 9, Ui.TEXT if owned else Ui.TEXT_DIM, 12)
+		if owned:
+			_clip_text(Vector2(pb.position.x + 8.0, pb.position.y + 42.0), "현재: " + GameData.relic_passive_total(rid, star), pb.size.x - 16.0, 9, Color(0.62, 0.95, 0.72))
+		var rb := Rect2(cr.position.x + 8.0, cr.position.y + 212.0, cw - 16.0, 204.0)
+		Ui.panel(self, rb, Color(0.07, 0.06, 0.085, 0.94) if owned else Color(0.06, 0.055, 0.065, 0.9), Color(col.r, col.g, col.b, 0.55 if owned else 0.22), 8, 1, 0)
+		Ui.ltext(self, Vector2(rb.position.x + 8.0, rb.position.y + 4.0), "신기 공명 · %s" % str(rd["res_name"]), 10, (col.lightened(0.3) if owned else Color(0.7, 0.66, 0.6)), Ui.serif(), 1)
+		_clip_text(Vector2(rb.position.x + 8.0, rb.position.y + 19.0), "발동: %s  ·  쿨 %.0f초" % [_relic_trigger_label(rid), float(rd["cd"])], rb.size.x - 16.0, 9, Color(0.9, 0.8, 0.58) if owned else Ui.TEXT_DIM)
+		_wrap_text(Vector2(rb.position.x + 8.0, rb.position.y + 34.0), str(rd["res_desc"]), rb.size.x - 16.0, 9, Ui.TEXT if owned else Color(0.62, 0.58, 0.52), 12)
+		if owned:
+			var rlines: PackedStringArray = GameData.relic_resonance_text(rid, star).split("\n")
+			if rlines.size() > 1:
+				_wrap_tokens(Vector2(rb.position.x + 8.0, rb.position.y + 162.0), str(rlines[1]), rb.size.x - 16.0, 9, col.lightened(0.25), 12)
+		else:
+			Ui.ctext(self, Rect2(rb.position.x, rb.position.y + 176.0, rb.size.x, 16.0), "해금 시 공명 개방", 9, Color(0.6, 0.56, 0.5), Ui.sans(), 0)
+		var br := Rect2(cr.position.x + 8.0, cr.position.y + 422.0, cw - 16.0, 38.0)
+		var next_cost: int = GameData.RELIC_UNLOCK_SHARDS if not owned else GameData.relic_star_cost(star)
+		var can_afford: bool = star < GameData.RELIC_MAX_STAR and p.relic_shards >= next_cost
+		var btxt := ""
+		var b_dis := false
+		if not owned:
+			btxt = "해금 · 신기 조각 %d" % GameData.RELIC_UNLOCK_SHARDS
+		elif star >= GameData.RELIC_MAX_STAR:
+			btxt = "★%d 최대 강화" % GameData.RELIC_MAX_STAR
+			b_dis = true
+		else:
+			btxt = "승급 ★%d · 신기 조각 %d" % [star + 1, next_cost]
+		Ui.button(self, br, btxt, {"size": 12, "primary": can_afford, "disabled": b_dis})
+		relic_rects.append({"rect": br, "id": rid, "owned": owned, "star": star})
+		var st_txt: String = ""
+		if not owned:
+			st_txt = "미수집 — 해금 시 패시브·공명 개방"
+		elif star >= GameData.RELIC_MAX_STAR:
+			st_txt = "★%d 최대 강화 완료" % GameData.RELIC_MAX_STAR
+		else:
+			st_txt = "보유 중 · 다음 ★%d (조각 %d)" % [star + 1, next_cost]
+		Ui.ctext(self, Rect2(cr.position.x, cr.position.y + 464.0, cr.size.x, 16.0), st_txt, 9, Color(0.95, 0.85, 0.6) if owned else Ui.TEXT_DIM, Ui.sans(), 0)
+	Ui.ltext(self, Vector2(px, cy + ch + 12.0), "신기 조각 획득: 필드·월드 보스 처치 · 비경 3종 · 문파 전장(결계지·유물·요신) · 미혹의 정원 · 잡화상 복이(엽전 상점)  —  공명은 전투 중 조건을 맞추면 자동 발동", 11, Ui.TEXT_DIM)
 
 func _draw_quest_tab(p: Player) -> void:
 	var px := PANEL.position.x + 24.0

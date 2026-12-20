@@ -52,6 +52,10 @@ var last_popup_size := 0
 var last_popup_color := Color(1, 1, 1)
 # v0.9.0 — 칭호 체크 타이머
 var title_check_t := 0.5
+# v1.0.0 — 신기(神器) 공명 쿨타임 · 발동 통계
+var relic_cd: Dictionary = {}
+var relic_resonance_total := 0
+var relic_last_resonance := ""
 
 var auto_hunt := false
 var auto_target: Monster = null
@@ -1530,6 +1534,7 @@ func _spawn_boss() -> void:
 	fx.popup(bp + Vector2(0, -6.4), "%s 강림!" % bname, Color(1.0, 0.45, 0.35), 38, true)
 	add_shake(1.2)
 	Sfx.play("boss_roar", 0.0)
+	_show_boss_dialogue(bkind)
 	if hud != null:
 		hud.toast("필드 보스 [%s]가 강림했습니다! 빨간 장판은 안개보로 회피하세요!" % bname, Color(1.0, 0.62, 0.5))
 
@@ -1552,6 +1557,7 @@ func trigger_status_combo(m: Monster, combo: Dictionary) -> void:
 	combo_last = cname
 	combo_last_t = 2.2
 	player.combo_total += 1
+	_relic_on("combo", {"m": m})
 	if hud != null:
 		hud.flash_screen(Color(color.r, color.g, color.b, 0.28), 0.24)
 		hud.toast("연계 콤보 [%s]! %s" % [cname, str(combo.get("desc", ""))], color)
@@ -1640,6 +1646,7 @@ func _spawn_world_boss(id: String = "") -> bool:
 	fx.popup(bp + Vector2(0, 0), "월드 보스 · %s 강림!" % str(wb["name"]), acc.lightened(0.2), 40, true, 1.4)
 	add_shake(1.4)
 	Sfx.play("boss_roar", 0.0, 0.9)
+	_show_boss_dialogue(wkind)
 	if hud != null:
 		hud.banner("월드 보스 강림", "%s — 기여도 보상: 곡옥 · 전설 도안 · 상급 영단 · 기운석" % str(wb["name"]), acc)
 		hud.toast("◆ 월드 보스 [%s] 강림! ◆ 처치 기여도(딜량)에 따라 보상 등급 S/A/B/C" % str(wb["name"]), acc)
@@ -1687,6 +1694,10 @@ func _on_world_boss_killed(m: Monster) -> void:
 	if int(rewards.get("coin", 0)) > 0:
 		player.gold_coin += int(rewards["coin"])
 		parts.append("금전 +%d" % int(rewards["coin"]))
+	# v1.0.0 — 월드 보스 토벌 등급별 신기 조각
+	var relic_wb: int = {"S": 5, "A": 4, "B": 3, "C": 2}.get(grade, 2)
+	player.relic_shards += relic_wb
+	parts.append("신기 조각 +%d" % relic_wb)
 	var acc: Color = wb.get("accent", Color(1.0, 0.6, 0.4))
 	var pos: Vector2 = m.pos
 	fx.popup(pos + Vector2(0, 0), "월드 보스 토벌 · %s등급!" % grade, acc.lightened(0.2), 42, true, 1.3)
@@ -1791,6 +1802,7 @@ func _tick(delta: float) -> void:
 	market_tick(delta)
 	player.update(delta)
 	hit_combo_t = maxf(0.0, hit_combo_t - delta)
+	_tick_relics(delta)
 
 	# v0.6.0 전투 BGM 자동 전환(비경·문파전·보스전 ↔ 필드) 및 숙제 일일/주간 초기화 체크
 	bgm_check_t -= delta
@@ -1830,6 +1842,8 @@ func _tick(delta: float) -> void:
 					player_damage(m, dash_mult, player.crit, player.pos, {"fam": "wind", "source": "skill"})
 					m.apply_stun(0.9)
 					m.knock += dash_dir * 8.0
+		# v1.0.0 — 질주 돌진 잔상 트레일
+		player.trail_afterimage(delta, Color(0.56, 1.0, 0.72, 0.5), 0.045)
 		if dash_t <= 0.0:
 			player.input_locked = 0.0
 			fx.slash(player.pos, dash_dir.angle(), 3.0, 110.0, Color(0.5, 1.0, 0.68), 0.3, 22.0, 90.0)
@@ -2145,10 +2159,16 @@ func do_basic_attack(dir: Vector2) -> void:
 	else:
 		combo_count = 0
 	combo_t = 0.85
+	# v1.0.0 — 평타: 적 방향으로 파고드는 스텝 돌진 (3타는 더 깊게)
+	player.start_lunge(dir, 0.55 if combo_count == 2 else 0.36, 0.11)
 	var mult: float = [1.0, 1.0, 1.45][combo_count]
 	var col := Color(1.0, 0.86, 0.55) if combo_count == 2 else Color(0.92, 0.96, 1.0)
 	var arange: float = player.attack_range()
 	fx.slash(origin, dir.angle(), arange * 0.72, 130.0, col, 0.22, 18.0 if combo_count == 2 else 13.0, 90.0)
+	# v1.0.0 — 잔상 호 궤적 (스윙 뒤를 따라가는 밝은 아크)
+	fx.slash(origin + dir * 0.25, dir.angle() - 0.38, arange * 0.64, 112.0, Color(col.r, col.g, col.b, 0.55), 0.27, 8.0, 70.0)
+	if combo_count == 2:
+		fx.slash(origin + dir * 0.35, dir.angle() + 0.34, arange * 0.78, 128.0, Color(1.0, 0.78, 0.35, 0.6), 0.29, 9.0, 80.0)
 	Sfx.play("swing", -5.0, 1.0 + combo_count * 0.12)
 	var hits: Array = _cone_hits(origin, dir, arange, 118.0)
 	for m in hits:
@@ -2194,6 +2214,9 @@ func cast_skill(idx: int, dir: Vector2) -> bool:
 		dir = Vector2(player.facing, 0)
 	dir = dir.normalized()
 	player.face_toward(dir)
+	# v1.0.0 — 근접 도술 시 스텝 돌진 (웅크림→돌진→타격 신장)
+	if kind == "melee_multi" or kind == "aoe_self" or kind == "purify" or kind == "cry":
+		player.start_lunge(dir, 0.6 if kind == "melee_multi" else 0.34, 0.12)
 	var origin: Vector2 = player.pos
 	var opts := {"fam": fam, "source": "skill", "status": str(s.get("status", "")), "status_t": float(s.get("status_t", 0.0)), "status_b": str(s.get("status_b", "")), "status_b_t": float(s.get("status_b_t", 0.0)), "bonus_status": float(s.get("bonus_status", 0.0))}
 	player.add_ult_gauge(7.0)
@@ -2396,6 +2419,7 @@ func cast_skill(idx: int, dir: Vector2) -> bool:
 					player_damage(m, float(s["mult"]), player.crit, cpos, opts)
 					if kind == "bind":
 						m.apply_status("bind", float(s["status_t"]))
+	_relic_on("skill", {"sid": sid})
 	return true
 
 func _slash_ring(origin: Vector2, rad: float, color: Color, dur: float) -> void:
@@ -2581,6 +2605,10 @@ func player_damage(m: Monster, mult: float, crit_chance: float, from_pos: Vector
 	# v0.8.0 — 정원 기운 [뇌전 연쇄]: 적중 시 확률로 주변 적에게 연쇄 번개
 	if player.garden_chain_chance > 0.0 and str(opts.get("source", "")) != "garden_chain" and m.alive and randf() < player.garden_chain_chance:
 		_garden_chain_bolt(m, mult, true)
+	# v1.0.0 — 신기 공명 트리거 (적중 · 치명타) — 각 공명은 쿨타임을 먼저 소모해 재귀를 막는다
+	_relic_on("hit", {"m": m})
+	if is_crit:
+		_relic_on("crit", {"m": m})
 	return final
 
 func player_dot(m: Monster, dps: float, color: Color, _label: String) -> void:
@@ -2597,6 +2625,8 @@ func damage_player(dmg: float, _from_pos: Vector2) -> void:
 		dmg *= maxf(0.3, 1.0 - player.garden_dmg_reduce)
 	var got: float = player.take_damage(dmg)
 	player.last_hurt_time = player.time_alive
+	if got > 0.0:
+		_relic_on("hurt", {})
 	if got > 0.0 and in_relic() and player_carry:
 		arena_relic_drop("player")
 
@@ -2916,6 +2946,9 @@ func _guide_roam_center() -> Vector2:
 	return best
 
 func _auto_use_skills(t: Monster, dist: float, dirn: Vector2) -> void:
+	# v1.0.0 — AUTO 도술 우선순위: 상태이상 연계(표식+화상 등)를 먼저 완성하는 도술을 최우선으로 1개씩 시전
+	var best_i := -1
+	var best_score := -1e9
 	for i in GameData.DECK_SIZE:
 		if player.skill_cd[i] > 0.0:
 			continue
@@ -2945,9 +2978,55 @@ func _auto_use_skills(t: Monster, dist: float, dirn: Vector2) -> void:
 				ok = dist < float(s["range"]) * 0.92 and dist > 0.9
 			"field":
 				ok = dist < float(s["radius"]) + 0.8
-		if ok:
-			if cast_skill(i, dirn):
-				pass
+		if not ok:
+			continue
+		var sc: float = _auto_skill_priority(s, t, i)
+		if sc > best_score:
+			best_score = sc
+			best_i = i
+	if best_i >= 0:
+		cast_skill(best_i, dirn)
+
+## v1.0.0 — 도술이 부여하는 상태이상 목록 (연계 판단용: mark·burn·shock·bleed)
+func _skill_status_list(s: Dictionary) -> Array:
+	var out: Array = []
+	for k in ["status", "status_b"]:
+		var st: String = str(s.get(k, ""))
+		if st != "" and st != "bind" and st != "curse" and not out.has(st):
+			out.append(st)
+	return out
+
+func _monster_active_statuses(m: Monster) -> Array:
+	var out: Array = []
+	if m == null or not is_instance_valid(m) or not m.alive:
+		return out
+	if m.mark_t > 0.0: out.append("mark")
+	if m.burn_t > 0.0: out.append("burn")
+	if m.shock_t > 0.0: out.append("shock")
+	if m.bleed_t > 0.0: out.append("bleed")
+	return out
+
+## 높을수록 먼저 시전: ① 짝 상태이상 완성(연계 폭발) ② 선행 상태 부여 ③ 새 상태이상 부여
+func _auto_skill_priority(s: Dictionary, t: Monster, order_i: int) -> float:
+	var applied: Array = _skill_status_list(s)
+	var active: Array = _monster_active_statuses(t)
+	var score := 0.0
+	for st in applied:
+		for a in active:
+			var c: Dictionary = GameData.status_combo_for(str(st), str(a))
+			if not c.is_empty():
+				score = maxf(score, 100.0 + float(c.get("mult", 2.0)) * 10.0)
+	if not applied.is_empty():
+		if active.is_empty():
+			score = maxf(score, 42.0 + float(applied.size() - 1) * 8.0 + (6.0 if applied.has("mark") else 0.0))
+		else:
+			var fresh := 0
+			for st in applied:
+				if not active.has(st):
+					fresh += 1
+			if fresh > 0:
+				score = maxf(score, 20.0 + float(fresh) * 6.0 + (4.0 if applied.has("mark") and not active.has("mark") else 0.0))
+	return score - float(order_i) * 0.01
 
 func _try_auto_ult(t: Monster, dist: float, dirn: Vector2) -> void:
 	var fam: String = player.active_ult_family()
@@ -2966,6 +3045,261 @@ func _try_auto_ult(t: Monster, dist: float, dirn: Vector2) -> void:
 			ok = t != null and dist < float(u["radius"]) - 0.5 or player.hp < player.max_hp * 0.5
 	if ok:
 		cast_ult(dirn)
+
+# =====================================================================
+#  v1.0.0 — 태고의 유물 신기(神器) 6종 · 전투 공명 · 보스 등장 대사 배너
+# =====================================================================
+
+func _show_boss_dialogue(kind: String) -> void:
+	if hud == null:
+		return
+	var d: Dictionary = GameData.BOSS_DIALOGUES.get(kind, {})
+	if d.is_empty():
+		return
+	hud.boss_dialogue(str(d.get("title", d.get("name", ""))), str(d.get("line", "")), d.get("color", Ui.GOLD))
+
+func _tick_relics(delta: float) -> void:
+	if relic_cd.is_empty():
+		return
+	for rid in relic_cd.keys():
+		relic_cd[rid] = maxf(0.0, float(relic_cd[rid]) - delta)
+
+func relic_star(rid: String) -> int:
+	return GameData.relic_star(player.relics, rid)
+
+func relic_trigger_ready(rid: String) -> bool:
+	return relic_star(rid) >= 1 and float(relic_cd.get(rid, 0.0)) <= 0.0
+
+## 전투 이벤트(skill·crit·combo·hurt·ult·hit) → 조건을 만족한 신기 공명 발동
+func _relic_on(trigger: String, ctx: Dictionary = {}) -> void:
+	if player == null or player.dead:
+		return
+	for rid in GameData.RELIC_ORDER:
+		if relic_star(rid) < 1:
+			continue
+		var rd: Dictionary = GameData.RELICS[rid]
+		if str(rd.get("trigger", "")) != trigger:
+			continue
+		if float(relic_cd.get(rid, 0.0)) > 0.0:
+			continue
+		_trigger_relic_resonance(rid, ctx)
+
+## 신기 공명 발동 (쿨타임을 먼저 소모한 뒤 효과 적용 — 테스트에서 직접 호출 가능)
+func _trigger_relic_resonance(rid: String, ctx: Dictionary = {}) -> bool:
+	var star: int = relic_star(rid)
+	if star < 1 or not GameData.RELICS.has(rid):
+		return false
+	var rd: Dictionary = GameData.RELICS[rid]
+	var col: Color = rd.get("color", Ui.GOLD)
+	var mult: float = float(rd["mult"]) + float(rd["mult_star"]) * float(star)
+	var m_ctx: Monster = null
+	if ctx.has("m") and ctx["m"] != null and is_instance_valid(ctx["m"]) and ctx["m"] is Monster:
+		m_ctx = ctx["m"]
+	match rid:
+		"dawn_seal":
+			var hits: Array = _monsters_in_radius(player.pos, float(rd["radius"]))
+			if hits.is_empty():
+				return false
+			relic_cd[rid] = float(rd["cd"])
+			var center: Vector2 = player.pos
+			fx.ring(center, 1.0, col, 0.55, 0.35, float(rd["radius"]))
+			fx.ring(center, float(rd["radius"]) * 0.5, col.lightened(0.35), 0.45, 0.22, 3.0)
+			fx.glow(center, float(rd["radius"]), col, 0.6)
+			fx.pillar(center, 1.6, col, 0.55, 7.5)
+			fx.popup(center + Vector2(0, -3.4), "여명 폭발!", col, 32, true)
+			for m0 in hits:
+				player_damage(m0, mult, player.crit, center, {"source": "relic"})
+			player.heal_amount(player.max_hp * 0.04)
+			add_shake(0.6)
+			Sfx.play("ult", -5.0, 1.35)
+		"dragon_orb":
+			var tgt: Monster = m_ctx if (m_ctx != null and m_ctx.alive) else _nearest_monster(player.pos, 10.0)
+			if tgt == null:
+				return false
+			relic_cd[rid] = float(rd["cd"])
+			var targets: Array = _nearest_monsters(tgt.pos, int(rd["count"]) + star, float(rd["radius"]))
+			if not targets.has(tgt):
+				targets.push_front(tgt)
+			var dn := 0
+			var tgt_pos: Vector2 = tgt.pos
+			for m1 in targets:
+				if dn >= int(rd["count"]) + star:
+					break
+				if not is_instance_valid(m1) or not m1.alive:
+					continue
+				dn += 1
+				fx.lightning(m1.pos + Vector2(0, 3.6), m1.pos, col, 0.34)
+				fx.sparks(m1.pos, col, 10, 5.5, 0.22, true)
+				player_damage(m1, mult, player.crit, tgt_pos, {"source": "relic", "status": "shock", "status_t": 3.0})
+			fx.ring(tgt_pos, 0.9, col, 0.4, 0.24, 2.6)
+			fx.popup(player.pos + Vector2(0, -3.4), "청룡의 번개!", col, 30, true)
+			add_shake(0.45)
+			Sfx.play("lightning", -3.0, 1.05)
+		"crow_feather":
+			var cc: Vector2 = m_ctx.pos if m_ctx != null else player.pos
+			var hits3: Array = _monsters_in_radius(cc, float(rd["radius"]))
+			if hits3.is_empty():
+				return false
+			relic_cd[rid] = float(rd["cd"])
+			fx.ring(cc, 0.8, col, 0.5, 0.32, float(rd["radius"]) * 1.9)
+			fx.glow(cc, float(rd["radius"]) * 1.25, col, 0.55)
+			for k in 5:
+				var a3 := TAU * float(k) / 5.0 + 0.3
+				fx.pillar(cc + Vector2(cos(a3), sin(a3) * 0.7) * float(rd["radius"]) * 0.55, 0.9, col, 0.45, 5.0)
+			fx.sparks(cc + Vector2(0, -3.2), Color(1.0, 0.86, 0.5), 16, 7.0, 0.24, true)
+			fx.popup(cc + Vector2(0, -4.2), "삼족오의 업화!", col, 32, true)
+			for m3 in hits3:
+				player_damage(m3, mult, player.crit, cc, {"source": "relic"})
+				if is_instance_valid(m3) and m3.alive:
+					m3.apply_status("burn", 4.0, player.atk * 0.45)
+			add_shake(0.6)
+			Sfx.play("fire", -2.5, 1.15)
+		"dokkaebi_hat":
+			relic_cd[rid] = float(rd["cd"])
+			var sh3: float = player.max_hp * mult
+			player.shield_hp = maxf(player.shield_hp, sh3)
+			player.shield_t = maxf(player.shield_t, 8.0)
+			player.dodge_cd = 0.0
+			fx.ring(player.pos, 0.8, col, 0.5, 0.3, float(rd["radius"]))
+			fx.glow(player.pos, float(rd["radius"]), col, 0.5)
+			fx.popup(player.pos + Vector2(0, -3.4), "감투의 기습!", col, 30, true)
+			for m4 in _monsters_in_radius(player.pos, float(rd["radius"])):
+				if is_instance_valid(m4) and m4.alive:
+					m4.apply_stun(0.8)
+			add_shake(0.4)
+			Sfx.play("dash", -4.0, 0.8)
+		"wave_flute":
+			relic_cd[rid] = float(rd["cd"])
+			var buff10: float = 0.08 + 0.02 * float(star)
+			player.buff_atk = maxf(player.buff_atk, buff10)
+			player.buff_t = maxf(player.buff_t, 5.0)
+			player.heal_amount(player.max_hp * (0.10 + 0.02 * float(star)))
+			var wc: Vector2 = player.pos
+			for k2 in 3:
+				fx.ring(wc, 1.2 + float(k2) * 1.3, col, 0.5 + float(k2) * 0.08, 0.3, float(rd["radius"]) * 1.4)
+			fx.glow(wc, float(rd["radius"]), col, 0.65)
+			fx.popup(wc + Vector2(0, -3.4), "만파의 메아리!", col, 32, true)
+			for m5 in _monsters_in_radius(wc, float(rd["radius"])):
+				player_damage(m5, mult, player.crit, wc, {"source": "relic"})
+			add_shake(0.65)
+			Sfx.play("ult", -4.0, 1.2)
+		"heaven_mirror":
+			var tgt6: Monster = m_ctx
+			if tgt6 == null or not is_instance_valid(tgt6) or not tgt6.alive:
+				tgt6 = _nearest_monster(player.pos, 6.0)
+			if tgt6 == null or not is_instance_valid(tgt6) or not tgt6.alive:
+				return false
+			relic_cd[rid] = float(rd["cd"])
+			var mc: Vector2 = tgt6.pos
+			fx.ring(mc, 0.7, col, 0.45, 0.26, float(rd["radius"]) * 1.6)
+			fx.glow(mc, float(rd["radius"]), col, 0.45)
+			fx.pillar(mc, 0.8, col.lightened(0.2), 0.4, 5.5)
+			fx.popup(mc + Vector2(0, -3.6), "천경의 광채!", col, 30, true)
+			for m6 in _monsters_in_radius(mc, float(rd["radius"])):
+				player_damage(m6, mult, player.crit, mc, {"source": "relic"})
+				if is_instance_valid(m6) and m6.alive:
+					m6.apply_status("mark", 4.0, player.atk * 0.45)
+			add_shake(0.4)
+			Sfx.play("talisman", -3.0, 1.25)
+		_:
+			return false
+	relic_resonance_total += 1
+	relic_last_resonance = str(rd.get("res_name", ""))
+	if hud != null:
+		hud.toast("◆ 신기 공명 [%s] — %s" % [str(rd["name"]), str(rd.get("res_name", ""))], col)
+	return true
+
+## v1.0.0 — 신기 해금(★1) · 승급(★1→★5) — 신기 조각 소비
+func relic_unlock(rid: String) -> bool:
+	if not GameData.RELICS.has(rid):
+		return false
+	if relic_star(rid) >= 1:
+		if hud != null:
+			hud.toast("이미 해금된 신기입니다", Ui.TEXT_DIM)
+		return false
+	var cost: int = GameData.RELIC_UNLOCK_SHARDS
+	if player.relic_shards < cost:
+		if hud != null:
+			hud.toast("신기 조각이 부족합니다 — %d개 필요 (보유 %d) · 보스·비경·미혹의 정원·상점" % [cost, player.relic_shards], Ui.TEXT_DIM)
+		Sfx.play("click", -8.0)
+		return false
+	player.relic_shards -= cost
+	player.relics[rid] = 1
+	player.recalc()
+	var rd: Dictionary = GameData.RELICS[rid]
+	var rc: Color = rd.get("color", Ui.GOLD)
+	Sfx.play("levelup", -3.0, 1.15)
+	if hud != null:
+		hud.toast("◆ 신기 [%s] 해금! ★1 — %s" % [str(rd["name"]), str(rd["res_name"])], rc)
+		hud.flash_screen(Color(rc.r, rc.g, rc.b, 0.22), 0.3)
+	save_game()
+	return true
+
+func relic_upgrade(rid: String) -> bool:
+	if not GameData.RELICS.has(rid):
+		return false
+	var star: int = relic_star(rid)
+	if star < 1:
+		return relic_unlock(rid)
+	if star >= GameData.RELIC_MAX_STAR:
+		if hud != null:
+			hud.toast("이미 ★%d 최대 강화입니다" % GameData.RELIC_MAX_STAR, Ui.TEXT_DIM)
+		return false
+	var cost: int = GameData.relic_star_cost(star)
+	if player.relic_shards < cost:
+		if hud != null:
+			hud.toast("신기 조각이 부족합니다 — %d개 필요 (보유 %d)" % [cost, player.relic_shards], Ui.TEXT_DIM)
+		Sfx.play("click", -8.0)
+		return false
+	player.relic_shards -= cost
+	player.relics[rid] = star + 1
+	player.recalc()
+	var rd2: Dictionary = GameData.RELICS[rid]
+	var rc2: Color = rd2.get("color", Ui.GOLD)
+	Sfx.play("levelup", -3.0, 1.05 + 0.05 * float(star))
+	if hud != null:
+		hud.toast("◆ 신기 [%s] ★%d 승급! — 고유 패시브·공명 강화" % [str(rd2["name"]), star + 1], rc2)
+		hud.flash_screen(Color(rc2.r, rc2.g, rc2.b, 0.22), 0.3)
+	save_game()
+	return true
+
+func relic_activate(rid: String) -> bool:
+	if relic_star(rid) < 1:
+		return relic_unlock(rid)
+	return relic_upgrade(rid)
+
+func relic_owned_count() -> int:
+	return GameData.relic_owned_count(player.relics)
+
+func relic_total_stars() -> int:
+	return GameData.relic_total_stars(player.relics)
+
+func give_relic_shards(n: int, show: bool = true) -> int:
+	if n <= 0:
+		return 0
+	player.relic_shards += n
+	if show and hud != null:
+		hud.toast("신기 조각 +%d (보유 %d)" % [n, player.relic_shards], Color(1.0, 0.86, 0.5))
+	return n
+
+func test_give_relic_shards(n: int = 30) -> int:
+	give_relic_shards(n, false)
+	if hud != null:
+		hud.toast("TEST: 신기 조각 +%d 지급 (보유 %d)" % [n, player.relic_shards], Ui.GOLD)
+	Sfx.play("coin", -4.0, 1.1)
+	return n
+
+func test_unlock_all_relics() -> int:
+	var n := 0
+	for rid in GameData.RELIC_ORDER:
+		if relic_star(rid) < GameData.RELIC_MAX_STAR:
+			player.relics[rid] = GameData.RELIC_MAX_STAR
+			n += 1
+	player.recalc()
+	if hud != null:
+		hud.toast("TEST: 신기 6종 전체 ★%d 달성" % GameData.RELIC_MAX_STAR, Ui.GOLD)
+	Sfx.play("levelup", -3.0, 1.1)
+	return n
 
 # =====================================================================
 #  각성비기 (궁극기)
@@ -2991,6 +3325,8 @@ func cast_ult(dir: Vector2 = Vector2.ZERO) -> bool:
 	var col: Color = u["color"]
 	var origin: Vector2 = player.pos
 	player.attack_anim = 0.4
+	# v1.0.0 — 각성비기: 짧은 도약(Jump Arc) → 내리찍기 → 착지 충격파 + 잔상
+	player.start_ult_jump()
 	if hud != null:
 		hud.flash_screen(Color(col.r, col.g, col.b, 0.45), 0.35)
 		hud.banner(str(u["name"]), "각성비기 · %s 계열" % str(GameData.FAMILIES[fam]["name"]), col)
@@ -3031,6 +3367,7 @@ func cast_ult(dir: Vector2 = Vector2.ZERO) -> bool:
 				player_damage(m, float(u["mult"]), player.crit, origin, opts)
 	_quest_on_ult()
 	player.add_ult_gauge(0.0)
+	_relic_on("ult", {})
 	return true
 
 func _monsters_in_radius(c: Vector2, rad: float) -> Array:
@@ -3130,6 +3467,10 @@ func on_monster_killed(m: Monster) -> void:
 		fx.ring(cx, 2.2, Color(1.0, 0.5, 0.3), 0.8, 0.4, 3.0)
 		fx.pillar(cx, 1.8, Color(1.0, 0.65, 0.25), 0.8, 8.0)
 		fx.popup(pos + Vector2(0, -m.height - 0.5), "%s 처치!" % m.mname, Color(1.0, 0.8, 0.3), 38, true)
+		# v1.0.0 — 필드 보스 처치 시 신기 조각 드랍
+		var relic_boss_n: int = maxi(1, int(round(2.0 * rf)))
+		give_relic_shards(relic_boss_n, false)
+		fx.popup(pos + Vector2(0, -m.height - 1.6), "신기 조각 +%d" % relic_boss_n, Color(1.0, 0.86, 0.5), 24)
 		if hud != null:
 			hud.toast("%s 처치! 보스 전리품이 쏟아집니다!" % m.mname, Ui.GOLD)
 			hud.flash_screen(Color(1.0, 0.85, 0.5, 0.5), 0.35)
@@ -4410,10 +4751,12 @@ func _finish_dungeon(success: bool) -> void:
 	var rw: Dictionary = dd.get("reward", {})
 	var parts: Array = []
 	var status_override := ""
+	var relic_gain := 0
 	match did:
 		"flame":
 			var w: int = dungeon_cleared
 			var all_clear: bool = w >= int(dd["waves"])
+			relic_gain = maxi(1, int(ceil(float(w) / 2.0))) + (2 if all_clear else 0)
 			var stones: int = w * int(rw["stone"]) + (int(rw["clear_stone"]) if all_clear else 0)
 			var breaks: int = int(w / int(rw["break_every"])) + (int(rw["clear_break"]) if all_clear else 0)
 			var gold_amt: int = w * int(rw["gold"])
@@ -4435,6 +4778,7 @@ func _finish_dungeon(success: bool) -> void:
 					parts.append("제작 도안 %s" % str(GameData.blueprint_def(bpid)["bp_name"]))
 		"den":
 			var k: int = dungeon_kills
+			relic_gain = maxi(1, int(k / 10.0))
 			var mid: int = int(rw["mid_base"]) + int(k / int(rw["mid_every"]))
 			var high: int = int(k / int(rw["high_every"]))
 			var shards: int = int(k / int(rw["shard_every"]))
@@ -4461,6 +4805,7 @@ func _finish_dungeon(success: bool) -> void:
 			if k > int(player.dungeon_best.get("den", 0)):
 				player.dungeon_best["den"] = k
 		"tower":
+			relic_gain = maxi(1, int(ceil(float(dungeon_cleared) / 4.0)))
 			parts = ["도달 %d층 · 최고 기록 %d층" % [dungeon_cleared, player.tower_best]]
 			if dungeon_cleared > int(player.dungeon_best.get("tower", 0)):
 				player.dungeon_best["tower"] = dungeon_cleared
@@ -4469,6 +4814,7 @@ func _finish_dungeon(success: bool) -> void:
 			var pct: float = arena_lantern_pct()
 			if success:
 				var contrib: int = int(sd["contrib"]) + int(floor(pct * float(sd["contrib"]) * 0.5))
+				relic_gain = 1 + int(arena_defense_stage / 3.0)
 				var coin: int = int(sd["coin"]) + int(floor(pct * float(sd["coin"]) * 0.5))
 				var tokens: int = int(sd["token"])
 				var stn: int = int(sd["stones"])
@@ -4511,6 +4857,7 @@ func _finish_dungeon(success: bool) -> void:
 			player.gain_exp(float(exp3))
 			if rank == 0:
 				player.arena_clears["arena_relic"] = int(player.arena_clears.get("arena_relic", 0)) + 1
+			relic_gain = 2 if rank == 0 else 1
 			var my_score: int = int(arena_scores[0])
 			if my_score > int(player.arena_best.get("arena_relic", 0)):
 				player.arena_best["arena_relic"] = my_score
@@ -4532,6 +4879,7 @@ func _finish_dungeon(success: bool) -> void:
 			player.gokok += gok_t
 			player.gain_exp(float(exp_t))
 			player.arena_clears["arena_trial"] = int(player.arena_clears.get("arena_trial", 0)) + 1
+			relic_gain = int({"C": 1, "B": 2, "A": 3, "S": 4}.get(grade, 1))
 			var grank: int = int(GameData.ARENA_TRIAL_GRADE_RANK.get(grade, 0))
 			if grank > int(player.arena_best.get("arena_trial", 0)):
 				player.arena_best["arena_trial"] = grank
@@ -4561,6 +4909,7 @@ func _finish_dungeon(success: bool) -> void:
 			player.yeongdan["high"] = int(player.yeongdan.get("high", 0)) + ydh_g
 			player.gain_exp(float(exp_g))
 			player.arena_clears["arena_garden"] = int(player.arena_clears.get("arena_garden", 0)) + 1
+			relic_gain = 1 + int(cleared_g / 2.0) + (2 if victory_g else 0)
 			if cleared_g > int(player.arena_best.get("arena_garden", 0)):
 				player.arena_best["arena_garden"] = cleared_g
 			parts = ["%d/%d 스테이지 격파" % [cleared_g, GameData.GARDEN_STAGE_COUNT], "곡옥 +%d" % gok_g, "신화 승급석 +%d" % myth_g, "공헌도 +%d" % con_g, "무용의 증표 +%d" % tok_g]
@@ -4569,6 +4918,9 @@ func _finish_dungeon(success: bool) -> void:
 			parts.append("EXP +%d" % exp_g)
 			status_override = "정원 정복!" if victory_g else ("%d스테이지에서 귀환" % cleared_g)
 	# v0.6.0 숙제 카운트 (비경/문파전)
+	if relic_gain > 0:
+		player.relic_shards += relic_gain
+		parts.append("신기 조각 +%d" % relic_gain)
 	if str(did).begins_with("arena_"):
 		_quests_bump("d_arena", 1)
 		_quests_bump("w_arena", 1)
@@ -7925,6 +8277,8 @@ func run_test_action(action: String) -> void:
 		"mythgear": test_give_mythic_gear()
 		"mythstone": test_give_myth_stones()
 		"elite": test_spawn_field_elite()
+		"relicshards": test_give_relic_shards()
+		"relicmax": test_unlock_all_relics()
 		_:
 			pass
 
@@ -8329,6 +8683,6 @@ static func read_save() -> Dictionary:
 	var txt := f.get_as_text()
 	f.close()
 	var parsed = JSON.parse_string(txt)
-	if parsed is Dictionary and int(parsed.get("ver", 0)) in [1, 2, 3, 4, 5, 6, 7, 8, 9] and parsed.has("deck"):
+	if parsed is Dictionary and int(parsed.get("ver", 0)) in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] and parsed.has("deck"):
 		return parsed
 	return {}

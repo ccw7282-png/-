@@ -22,6 +22,13 @@ func _step(w: World, frames: int, dt: float = 0.05) -> void:
 func _clear_save() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://save.json"))
 
+func _spawn_dummy(w: World, kind: String, lv: int, pos: Vector2, hp_mult: float = 20.0) -> Monster:
+	var m := Monster.new()
+	m.setup(w, kind, lv, pos, hp_mult)
+	w.add_child(m)
+	w.monsters.append(m)
+	return m
+
 func _ready() -> void:
 	_clear_save()
 	main = load("res://scenes/Main.tscn").instantiate()
@@ -30,9 +37,20 @@ func _ready() -> void:
 	print("[T] state=", main.state)
 	_check(main.state == "title" and main.title != null, "title screen loads")
 
-	# ---------------- 1. 새 게임 시작 + 초반 체감 ----------------
+	# ---------------- 1. 새 게임 시작 + 오프닝 스토리 3컷 + 초반 체감 ----------------
 	main.start_new()
 	await get_tree().process_frame
+	_check(main.state == "story" and main.story != null and main.story.cut == 0 and main.story.cut_count() == 3, "v1.0: 새 게임 시작 시 오프닝 3컷 스토리 오버레이 표시 (제1막)")
+	_check(str(main.story.current_cut()["title"]) == "천 년 봉인의 균열" and main.world == null, "v1.0: 오프닝 제1막 — 천 년 봉인의 균열 · 스토리 중에는 월드 미시작")
+	main.story.advance()
+	_check(main.story.cut == 1 and str(main.story.current_cut()["title"]) == "여명 도사의 각성", "v1.0: 오프닝 다음 컷 → 제2막 여명 도사의 각성")
+	main.story.advance()
+	_check(main.story.cut == 2 and str(main.story.current_cut()["title"]) == "여명록의 서막", "v1.0: 오프닝 다음 컷 → 제3막 여명록의 서막")
+	main.story.prev_cut()
+	_check(main.story.cut == 1, "v1.0: 오프닝 이전 컷으로 되돌아가기")
+	main.story.advance()
+	main.story.advance()
+	_check(main.state == "game" and main.story == null and main.world != null, "v1.0: 오프닝 3컷 완료 후 새 게임 시작 (스토리 오버레이 닫힘)")
 	var w: World = main.world
 	var p: Player = w.player
 	_check(main.state == "game" and w != null and main.hud != null and main.menu != null, "new game starts with 3D world + HUD + menu")
@@ -400,7 +418,7 @@ func _ready() -> void:
 	menu._execute({"kind": "gear_act", "id": "equip"})
 	_check(p.gear_inv.size() == inv_before - 1 or p.equipped.get("weapon", null) != eq_before_w, "detail [장착] equips selected item (inventory %d -> %d)" % [inv_before, p.gear_inv.size()])
 	# 탭 전환 + 모든 탭 그리기 오류 없음
-	_check(Menu.TAB_NAMES.size() == 14 and Menu.TAB_NAMES[5] == "문파" and Menu.TAB_NAMES[6] == "대장간" and Menu.TAB_NAMES[7] == "거래소" and Menu.TAB_NAMES[8] == "비경" and Menu.TAB_NAMES[9] == "도술" and Menu.TAB_NAMES[10] == "기운" and Menu.TAB_NAMES[11] == "성장" and Menu.TAB_NAMES[12] == "가호" and Menu.TAB_NAMES[13] == "숙제", "menu has 14 tabs including 문파·대장간·거래소·비경·도술·기운·성장·가호·숙제")
+	_check(Menu.TAB_NAMES.size() == 15 and Menu.TAB_NAMES[5] == "문파" and Menu.TAB_NAMES[6] == "대장간" and Menu.TAB_NAMES[7] == "거래소" and Menu.TAB_NAMES[8] == "비경" and Menu.TAB_NAMES[9] == "도술" and Menu.TAB_NAMES[10] == "기운" and Menu.TAB_NAMES[11] == "성장" and Menu.TAB_NAMES[12] == "가호" and Menu.TAB_NAMES[13] == "숙제" and Menu.TAB_NAMES[14] == "신기", "menu has 15 tabs including 문파·대장간·거래소·비경·도술·기운·성장·가호·숙제·신기")
 	var tab_ok := true
 	for t in Menu.TAB_NAMES.size():
 		menu.tab = t
@@ -865,7 +883,7 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.test_btn_rects.size() == 32, "TEST modal renders 32 buttons (31 actions + close) in 4 columns")
+	_check(main.hud.test_btn_rects.size() == 34, "TEST modal renders 34 buttons (33 actions + close) in 4 columns")
 	main.hud.modal_open = false
 
 	# ---------------- 24. 상단 지역 배너/토스트 지원 문자 (이모지 네모 깨짐 수정) ----------------
@@ -983,7 +1001,7 @@ func _ready() -> void:
 	p2.dead = false
 
 	# ---------------- 26. GameData v0.3.0 정적 검증 ----------------
-	_check(GameData.VERSION == "0.9.0" and GameData.SAVE_VER == 9, "GameData VERSION 0.9.0 / SAVE_VER 9")
+	_check(GameData.VERSION == "1.0.0" and GameData.SAVE_VER == 10, "GameData VERSION 1.0.0 / SAVE_VER 10")
 	_check(GameData.RARITY_NAMES.size() == 6 and GameData.RARITY_NAMES[4] == "전설" and GameData.RARITY_NAMES[5] == "신화", "rarity tiers: 전설 + v0.8 신화 (6 tiers)")
 	var t26_ids: Array = GameData.blueprint_all_ids()
 	_check(t26_ids.size() == 27, "27 blueprints exist (희귀·영웅·전설 x 9부위) [%d]" % t26_ids.size())
@@ -1451,7 +1469,7 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.test_btn_rects.size() == 32, "TEST modal renders 32 buttons (31 actions + close) in 4 columns")
+	_check(main.hud.test_btn_rects.size() == 34, "TEST modal renders 34 buttons (33 actions + close) in 4 columns")
 	var t33_has_offline := false
 	for t33_b in main.hud.test_btn_rects:
 		if str(t33_b["action"]) == "offline":
@@ -1466,7 +1484,7 @@ func _ready() -> void:
 	w2.save_game()
 	var t34_raw: String = FileAccess.get_file_as_string("user://save.json")
 	var t34_d: Dictionary = JSON.parse_string(t34_raw)
-	_check(int(t34_d.get("ver", 0)) == 9 and int(t34_d.get("saved_at", 0)) > 0, "save v9 stores saved_at timestamp")
+	_check(int(t34_d.get("ver", 0)) == 10 and int(t34_d.get("saved_at", 0)) > 0, "save v10 stores saved_at timestamp")
 	_check(int(t34_d.get("gold_coin", -1)) == 77 and int(t34_d.get("tower_best", 0)) == 3 and t34_d.has("blueprints") and t34_d.has("market_listings") and t34_d.has("dungeon_best"), "save v3 stores 금전/도안/탑기록/거래소/비경기록")
 	# 저장 시각을 2시간 전으로 조작 후 재시작 시뮬레이션
 	t34_d["saved_at"] = int(Time.get_unix_time_from_system()) - 7200
@@ -1662,6 +1680,8 @@ func _ready() -> void:
 	p2.zone_clear = {"village": 0, "bamboo": 0, "fog": 0, "altar": 0}
 	p2.tower_best = 0
 	p2.skill_awaken_lv = 0
+	p2.inner_path = [{}, {}, {}, {}]
+	p2.relics = {}
 	for ck in p2.codex.keys():
 		p2.codex[ck] = 0
 	p2.recalc()
@@ -2109,7 +2129,7 @@ func _ready() -> void:
 	w2.pending_offline = {}
 	w2.save_game()
 	var t41_d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t41_d.get("ver", 0)) == 9 and int(t41_d.get("gi_stones", -1)) == 42 and int(t41_d.get("sect_tokens", -1)) == 7 and int(t41_d.get("skill_awaken_lv", -1)) == 3, "save v6 stores 기운석·증표·도술 각성")
+	_check(int(t41_d.get("ver", 0)) == 10 and int(t41_d.get("gi_stones", -1)) == 42 and int(t41_d.get("sect_tokens", -1)) == 7 and int(t41_d.get("skill_awaken_lv", -1)) == 3, "save v6 stores 기운석·증표·도술 각성")
 	_check(t41_d.has("skill_bt") and t41_d.has("gi_nodes") and t41_d.has("inner_path") and t41_d.has("arena_best") and t41_d.has("arena_clears"), "save v4 stores 도술 돌파·기운 노드·내면의 길·전장 기록")
 	main.show_title()
 	await get_tree().process_frame
@@ -2647,7 +2667,7 @@ func _ready() -> void:
 	t58_w.save_game()
 	await get_tree().process_frame
 	var t58_d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t58_d.get("ver", 0)) == 9 and t58_d["chests"].has("pass") and (t58_d["chests"]["cave"] as Array).size() == 3, "v0.6: 저장 v6 — 8개 구역 상자 상태 포함 · 이어하기 호환")
+	_check(int(t58_d.get("ver", 0)) == 10 and t58_d["chests"].has("pass") and (t58_d["chests"]["cave"] as Array).size() == 3, "v0.6: 저장 v6 — 8개 구역 상자 상태 포함 · 이어하기 호환")
 	var menu5: Menu = main.menu
 	main.open_menu(0)
 	await get_tree().process_frame
@@ -2675,7 +2695,7 @@ func _ready() -> void:
 	var w6: World = main.world
 	var p6: Player = w6.player
 	var menu6: Menu = main.menu
-	_check(GameData.VERSION == "0.9.0" and GameData.SAVE_VER == 9 and GameData.ARENA_ORDER.size() == 4 and GameData.ARENA_ORDER[2] == "arena_trial" and GameData.ARENA_ORDER[3] == "arena_garden", "v0.8: 버전 0.9.0 · 저장 v9 · 전장 4종(미혹의 정원)")
+	_check(GameData.VERSION == "1.0.0" and GameData.SAVE_VER == 10 and GameData.ARENA_ORDER.size() == 4 and GameData.ARENA_ORDER[2] == "arena_trial" and GameData.ARENA_ORDER[3] == "arena_garden", "v0.8: 버전 1.0.0 · 저장 v10 · 전장 4종(미혹의 정원)")
 	# --- 보상 감소 공식 ---
 	_check(GameData.reward_state(1000.0, 1400.0) == "high_risk" and absf(GameData.reward_factor(1000.0, 1400.0) - 0.2) < 0.0001, "v0.6: 권장 전투력이 내 전투력보다 30%% 초과 → 보상 20%% (고위험)")
 	_check(GameData.reward_state(1000.0, 1000.0) == "normal" and absf(GameData.reward_factor(1000.0, 1000.0) - 1.0) < 0.0001, "v0.6: 권장 전투력 근접 → 보상 100%%")
@@ -2975,7 +2995,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	w6.save_game()
 	var t59_sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t59_sd.get("ver", 0)) == 9 and int(t59_sd.get("gokok", -1)) == 7 and int(t59_sd.get("mirror_best", -1)) == 5 and str(t59_sd.get("guardian_eq", "")) == "lotus", "v0.6: 저장 v6 — 곡옥·이면·가호 장착 저장")
+	_check(int(t59_sd.get("ver", 0)) == 10 and int(t59_sd.get("gokok", -1)) == 7 and int(t59_sd.get("mirror_best", -1)) == 5 and str(t59_sd.get("guardian_eq", "")) == "lotus", "v0.6: 저장 v6 — 곡옥·이면·가호 장착 저장")
 	_check(t59_sd.has("guardians") and t59_sd.has("daily_prog") and t59_sd.has("weekly_prog") and int(t59_sd["daily_key"]) != 0, "v0.6: 저장 v6 — 가호·숙제 진행/키 저장")
 	main.show_title()
 	await get_tree().process_frame
@@ -3152,7 +3172,7 @@ func _ready() -> void:
 	main.open_menu(0)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	var t7_tabs_ok := menu7.tab_rects.size() == 14
+	var t7_tabs_ok := menu7.tab_rects.size() == 15
 	var t7_tab_end := 0.0
 	for i in menu7.tab_rects.size():
 		var tr: Rect2 = menu7.tab_rects[i]["rect"]
@@ -3161,7 +3181,7 @@ func _ready() -> void:
 			t7_tabs_ok = false
 		if i > 0 and tr.position.x < (menu7.tab_rects[i - 1]["rect"] as Rect2).end.x:
 			t7_tabs_ok = false
-	_check(t7_tabs_ok, "v0.7: 메뉴 14탭 컴팩트 정렬 — 서로 겹침 없음")
+	_check(t7_tabs_ok, "v0.7: 메뉴 15탭 컴팩트 정렬 — 서로 겹침 없음")
 	_check(t7_tab_end < Menu.PANEL.end.x - 300.0 and menu7.close_rect.position.x >= Menu.PANEL.end.x - 100.0, "v0.7: 탭·재화 영역·닫기 버튼 영역 분리 (겹침 없음)")
 	_check(main.hud._quest_rect().end.y <= main.hud._toast_log_rect().position.y and main.hud._toast_log_rect().end.y < 720.0, "v0.7: HUD 퀘스트 패널 ↔ 드랍 미니 로그 겹침 없음")
 	main.close_menu()
@@ -3177,7 +3197,7 @@ func _ready() -> void:
 	p7.combo_total = 9
 	w7.save_game()
 	var t7_sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t7_sd.get("ver", 0)) == 9 and str(t7_sd.get("hat", "")) == "gat" and str(t7_sd.get("weapon_skin", "")) == "dawn_sword" and str(t7_sd.get("dye", "")) == "midnight" and str(t7_sd.get("aura", "")) == "dawn", "v0.7: 저장 v7 — 갓·무기 외형·염색·오라 저장")
+	_check(int(t7_sd.get("ver", 0)) == 10 and str(t7_sd.get("hat", "")) == "gat" and str(t7_sd.get("weapon_skin", "")) == "dawn_sword" and str(t7_sd.get("dye", "")) == "midnight" and str(t7_sd.get("aura", "")) == "dawn", "v0.7: 저장 v7 — 갓·무기 외형·염색·오라 저장")
 	_check((t7_sd.get("guild_buffs", []) as Array).size() == 3 and int((t7_sd["guild_buffs"] as Array)[0]) == 2 and int((t7_sd.get("guild_warehouse", {}) as Dictionary).get("stones", 0)) == 3 and int(t7_sd.get("world_boss_kills", 0)) == 2 and int(t7_sd.get("combo_total", 0)) == 9, "v0.7: 저장 v7 — 문파 창고/버프·월드 보스·연계 콤보 기록")
 	main.show_title()
 	await get_tree().process_frame
@@ -3208,7 +3228,7 @@ func _ready() -> void:
 		await get_tree().process_frame
 		if menu70.tab != tt:
 			t7_tabs_ok2 = false
-	_check(t7_tabs_ok2, "v0.7: 메뉴 14탭 전체 렌더 무오류")
+	_check(t7_tabs_ok2, "v0.7: 메뉴 15탭 전체 렌더 무오류")
 	main.close_menu()
 	await get_tree().process_frame
 
@@ -3234,7 +3254,7 @@ func _ready() -> void:
 	# --- 61b. 신화 장비 · 승급 대장간 ---
 	main.show_title()
 	await get_tree().process_frame
-	main.start_new()
+	main.start_new(false)
 	await get_tree().process_frame
 	var w8a: World = main.world
 	var p8a: Player = w8a.player
@@ -3357,7 +3377,7 @@ func _ready() -> void:
 	# --- 61c. 미혹의 정원 로그라이트 (5스테이지 · 기운 3택1 · AUTO) ---
 	main.show_title()
 	await get_tree().process_frame
-	main.start_new()
+	main.start_new(false)
 	await get_tree().process_frame
 	var w8: World = main.world
 	var p8: Player = w8.player
@@ -3604,7 +3624,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	w8.save_game()
 	var t8_sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t8_sd.get("ver", 0)) == 9 and int(t8_sd.get("myth_stones", -1)) == 6 and bool(t8_sd.get("garden_auto", false)), "v0.8: 저장 v8 — 신화 승급석 · AUTO 기운 선택 저장")
+	_check(int(t8_sd.get("ver", 0)) == 10 and int(t8_sd.get("myth_stones", -1)) == 6 and bool(t8_sd.get("garden_auto", false)), "v0.8: 저장 v8 — 신화 승급석 · AUTO 기운 선택 저장")
 	_check(int((t8_sd.get("equipped", {}) as Dictionary).get("weapon", {}).get("rarity", 0)) == 5 and int((t8_sd.get("arena_best", {}) as Dictionary).get("arena_garden", 0)) == 5, "v0.8: 저장 v8 — 신화 장비 장착 · 정원 최고 기록 저장")
 	main.show_title()
 	await get_tree().process_frame
@@ -3643,7 +3663,7 @@ func _ready() -> void:
 
 	# ---------------- 62. v0.9.0 — Lv.150 · 초월 사냥터 2구역 · 칭호 12종 · 도감 세트 · 영단 일괄 · 연속 강화 · 프리셋/타겟 ----------------
 	# --- 62a. GameData 정적 검증 ---
-	_check(GameData.VERSION == "0.9.0" and GameData.SAVE_VER == 9 and GameData.MAX_LEVEL == 150, "v0.9: 버전 0.9.0 · 저장 v9 · 레벨 상한 Lv.150")
+	_check(GameData.VERSION == "1.0.0" and GameData.SAVE_VER == 10 and GameData.MAX_LEVEL == 150, "v0.9: 버전 1.0.0 · 저장 v10 · 레벨 상한 Lv.150")
 	_check(GameData.ZONE_ORDER.size() == 10 and str(GameData.ZONE_ORDER[8]) == "bloodmoon" and str(GameData.ZONE_ORDER[9]) == "abyss", "v0.9: 월드맵 10구역 완결 (9 혈월 마궁 · 10 태고의 심연)")
 	var t9_zm: Dictionary = GameData.ZONES["bloodmoon"]
 	var t9_za: Dictionary = GameData.ZONES["abyss"]
@@ -3694,7 +3714,7 @@ func _ready() -> void:
 	# --- 62b. Lv.150 상한 · 초월 사냥터 9·10구역 로드 · 신규 보스 ---
 	main.show_title()
 	await get_tree().process_frame
-	main.start_new()
+	main.start_new(false)
 	await get_tree().process_frame
 	var w9: World = main.world
 	var p9: Player = w9.player
@@ -4062,7 +4082,7 @@ func _ready() -> void:
 	p9.recalc()
 	w9.save_game()
 	var t9_sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	var t9_sd_ok: bool = int(t9_sd.get("ver", 0)) == 9 and int((t9_sd.get("titles_owned", {}) as Dictionary).get("slayer", 0)) == 1 and str(t9_sd.get("title_eq", "")) == "slayer"
+	var t9_sd_ok: bool = int(t9_sd.get("ver", 0)) == 10 and int((t9_sd.get("titles_owned", {}) as Dictionary).get("slayer", 0)) == 1 and str(t9_sd.get("title_eq", "")) == "slayer"
 	t9_sd_ok = t9_sd_ok and str((t9_sd.get("preset_names", {}) as Dictionary).get("A", "")) == "대숲 사냥" and str(t9_sd.get("auto_target_mode", "")) == "elite" and int((t9_sd.get("gear_codex", {}) as Dictionary).get("5:weapon", 0)) == 1 and int(t9_sd.get("best_combo", 0)) == 77
 	_check(t9_sd_ok, "v0.9: 저장 v9 — 칭호·장착 칭호·프리셋 이름·자동 타겟·장비 도감·최고 콤보 기록")
 	main.show_title()
@@ -4134,6 +4154,726 @@ func _ready() -> void:
 	main.close_menu()
 	await get_tree().process_frame
 
+
+
+	# ---------------- 63. v1.0.0 — 스토리 1~3막 · 신기 6종 · AUTO 연계 우선순위 · 보스 대사 · 저장 v10 ----------------
+	# --- 63a. 정적 데이터: 스토리 3컷 · 보스 대사 4종 · 신기 6종 ---
+	_check(GameData.STORY_CUTS.size() == 3 and int(GameData.STORY_CUTS[0]["act"]) == 1 and int(GameData.STORY_CUTS[1]["act"]) == 2 and int(GameData.STORY_CUTS[2]["act"]) == 3, "v1.0: 오프닝 스토리 3컷(제1막~제3막) 정의")
+	_check(str(GameData.STORY_CUTS[0]["title"]) == "천 년 봉인의 균열" and str(GameData.STORY_CUTS[1]["title"]) == "여명 도사의 각성" and str(GameData.STORY_CUTS[2]["title"]) == "여명록의 서막", "v1.0: 스토리 1~3막 제목 — 봉인의 균열·도사의 각성·여명록의 서막")
+	var t10_story_bg_ok := true
+	for c10 in GameData.STORY_CUTS:
+		if not ResourceLoader.exists("res://assets/img/" + str(c10["bg"])) or str(c10["text"]).length() < 30:
+			t10_story_bg_ok = false
+	_check(t10_story_bg_ok, "v1.0: 스토리 3컷 배경 이미지·본문 존재")
+	_check(GameData.BOSS_DIALOGUES.size() == 4 and GameData.BOSS_DIALOGUES.has("wboss_gumiho") and GameData.BOSS_DIALOGUES.has("wboss_iron") and GameData.BOSS_DIALOGUES.has("boss_moon") and GameData.BOSS_DIALOGUES.has("boss_abyss"), "v1.0: 주요 보스 4종 등장 대사 정의 (구미호 요왕·철갑 장군·혈월 마궁주·원시 마룡)")
+	var t10_dlg_ok := true
+	for k10 in GameData.BOSS_DIALOGUES.keys():
+		var d10: Dictionary = GameData.BOSS_DIALOGUES[k10]
+		if str(d10.get("name", "")) == "" or str(d10.get("line", "")).length() < 15 or str(d10.get("title", "")) == "":
+			t10_dlg_ok = false
+	_check(t10_dlg_ok, "v1.0: 보스 등장 대사 4종 — 이름·한 줄 대사·타이틀 완비")
+	_check(GameData.RELIC_ORDER.size() == 6 and GameData.RELIC_ORDER == ["dawn_seal", "dragon_orb", "crow_feather", "dokkaebi_hat", "wave_flute", "heaven_mirror"], "v1.0: 신기(神器) 6종 순서 정의")
+	var t10_relic_names: Array = []
+	for rid10 in GameData.RELIC_ORDER:
+		t10_relic_names.append(str(GameData.RELICS[rid10]["name"]))
+	_check(t10_relic_names == ["여명의 옥새", "청룡의 여의주", "삼족오의 깃털", "도깨비 감투", "만파식적 피리", "태고의 천경"], "v1.0: 신기 6종 이름 — 여명의 옥새·청룡의 여의주·삼족오의 깃털·도깨비 감투·만파식적 피리·태고의 천경")
+	var t10_relic_def_ok := true
+	var t10_relic_icons_ok := true
+	for rid10b in GameData.RELIC_ORDER:
+		var rd10: Dictionary = GameData.RELICS[rid10b]
+		if not rd10.has("passive") or (rd10["passive"] as Dictionary).is_empty() or str(rd10.get("res_name", "")) == "" or str(rd10.get("res_desc", "")).length() < 20 or float(rd10.get("cd", 0.0)) <= 0.0:
+			t10_relic_def_ok = false
+		if not ["skill", "crit", "combo", "hurt", "ult", "hit"].has(str(rd10.get("trigger", ""))):
+			t10_relic_def_ok = false
+		if not ResourceLoader.exists("res://assets/img/" + str(rd10["icon"])):
+			t10_relic_icons_ok = false
+	_check(t10_relic_def_ok, "v1.0: 신기 6종 — 고유 패시브·전투 공명(발동 조건·쿨타임)·설명 완비")
+	_check(t10_relic_icons_ok and ResourceLoader.exists("res://assets/img/relic_shard.png"), "v1.0: 신기 6종 + 신기 조각 아이콘 7종 존재")
+	_check(GameData.RELIC_UNLOCK_SHARDS == 10 and GameData.relic_star_cost(1) == 12 and GameData.relic_star_cost(2) == 18 and GameData.relic_star_cost(3) == 26 and GameData.relic_star_cost(4) == 36 and GameData.relic_star_cost(5) == 0 and GameData.RELIC_MAX_STAR == 5, "v1.0: 신기 해금 10조각 · 승급 ★1→★5 비용 12/18/26/36 · 최대 ★5")
+	_check(GameData.relic_passive_per_star("dawn_seal").contains("공격력 +2%/★") and GameData.relic_passive_total("dawn_seal", 3).contains("공격력 +6%") and GameData.relic_resonance_text("dawn_seal", 1).contains("현재:"), "v1.0: 신기 패시브/공명 수치 텍스트 — ★ 비례 계산")
+	_check(not FileAccess.get_file_as_string("res://scripts/StoryOverlay.gd").contains("「") and not FileAccess.get_file_as_string("res://scripts/StoryOverlay.gd").contains("」"), "v1.0: 스토리 오버레이 — 폰트 미지원 글리프 「」 미사용")
+
+	# --- 63b. 신기 해금·승급·고유 패시브 ---
+	main.show_title()
+	await get_tree().process_frame
+	main.start_new(false)
+	await get_tree().process_frame
+	var w10: World = main.world
+	var p10: Player = w10.player
+	w10.auto_hunt = false
+	_check(p10.relics.is_empty() and p10.relic_shards == 0 and w10.relic_owned_count() == 0 and w10.relic_total_stars() == 0, "v1.0: 새 게임 — 신기 미보유·신기 조각 0")
+	_check(not w10.relic_unlock("dawn_seal") and p10.relics.is_empty(), "v1.0: 신기 조각 부족 시 해금 불가")
+	w10.give_relic_shards(10, false)
+	_check(p10.relic_shards == 10 and w10.relic_unlock("dawn_seal") and int(p10.relics.get("dawn_seal", 0)) == 1 and p10.relic_shards == 0, "v1.0: 신기 조각 10개 → [여명의 옥새] ★1 해금")
+	_check(not w10.relic_unlock("dawn_seal") and int(p10.relics.get("dawn_seal", 0)) == 1, "v1.0: 이미 해금한 신기 재해금 불가")
+	_check(w10.relic_owned_count() == 1 and w10.relic_total_stars() == 1 and w10.relic_trigger_ready("dawn_seal") and not w10.relic_trigger_ready("dragon_orb"), "v1.0: 보유 1종·총 ★1 · 보유 신기만 공명 준비 상태")
+	_check(not w10.relic_upgrade("dawn_seal") and int(p10.relics.get("dawn_seal", 0)) == 1, "v1.0: 신기 조각 부족 시 승급 불가 (★1 유지)")
+	w10.give_relic_shards(12, false)
+	_check(w10.relic_upgrade("dawn_seal") and int(p10.relics.get("dawn_seal", 0)) == 2 and p10.relic_shards == 0, "v1.0: 신기 조각 12개 → [여명의 옥새] ★2 승급")
+	w10.give_relic_shards(10, false)
+	_check(w10.relic_activate("dragon_orb") and int(p10.relics.get("dragon_orb", 0)) == 1 and w10.relic_owned_count() == 2, "v1.0: 미보유 신기 relic_activate → 해금 (청룡의 여의주 ★1)")
+	w10.give_relic_shards(500, false)
+	var t10_up_ok := true
+	for k10u in 4:
+		if not w10.relic_activate("dragon_orb"):
+			t10_up_ok = false
+	_check(t10_up_ok and int(p10.relics.get("dragon_orb", 0)) == 5 and not w10.relic_activate("dragon_orb"), "v1.0: 신기 승급 ★1→★5 · ★5 최대 강화 이상 불가")
+	_check(int(p10.relics.get("dragon_orb", 0)) == 5 and w10.relic_total_stars() == 7, "v1.0: 신기 총 ★ 합산 (여명 ★2 + 여의주 ★5 = 7)")
+	var t10_stat_ok := true
+	for rid10s in GameData.RELIC_ORDER:
+		p10.relics = {}
+		p10.recalc()
+		var t10_snap: Dictionary = {"atk": p10.atk, "def": p10.defense, "hp": p10.max_hp, "crit": p10.crit, "spd": p10.spd, "skill": p10.skill_mult, "ultg": p10.ult_gain_mult, "dodge": p10.dodge_cd_mult, "regen": p10.regen_pct, "boss": p10.boss_dmg_bonus, "dr": p10.dmg_reduce}
+		p10.relics = {str(rid10s): 5}
+		p10.recalc()
+		match str(rid10s):
+			"dawn_seal":
+				if not (p10.atk > float(t10_snap["atk"]) and p10.boss_dmg_bonus > float(t10_snap["boss"])):
+					t10_stat_ok = false
+			"dragon_orb":
+				if not (p10.crit > float(t10_snap["crit"])):
+					t10_stat_ok = false
+			"crow_feather":
+				if not (p10.skill_mult > float(t10_snap["skill"]) and p10.ult_gain_mult > float(t10_snap["ultg"])):
+					t10_stat_ok = false
+			"dokkaebi_hat":
+				if not (p10.spd > float(t10_snap["spd"]) and p10.dodge_cd_mult < float(t10_snap["dodge"])):
+					t10_stat_ok = false
+			"wave_flute":
+				if not (p10.max_hp > float(t10_snap["hp"]) and p10.regen_pct > float(t10_snap["regen"])):
+					t10_stat_ok = false
+			"heaven_mirror":
+				if not (p10.defense > float(t10_snap["def"]) and p10.dmg_reduce > float(t10_snap["dr"])):
+					t10_stat_ok = false
+	_check(t10_stat_ok, "v1.0: 신기 6종 고유 패시브가 각각 공격·치명·스킬·이동/회피·체력/재생·방어/피해감소에 반영")
+	p10.relics = {"dawn_seal": 1}
+	p10.recalc()
+	var t10_atk1: float = p10.atk
+	p10.relics = {"dawn_seal": 5}
+	p10.recalc()
+	var t10_atk5: float = p10.atk
+	_check(t10_atk5 > t10_atk1, "v1.0: 신기 고유 패시브 ★ 비례 강화 (★1 공격 %.1f → ★5 공격 %.1f)" % [t10_atk1, t10_atk5])
+	w10.test_unlock_all_relics()
+	_check(w10.relic_owned_count() == 6 and w10.relic_total_stars() == 30, "v1.0: TEST 신기 6종 전체 해금 → 보유 6 / 총 ★30")
+	p10.relics = {}
+	p10.recalc()
+
+	# --- 63c. 신기 공명 발동 (6종 + 이벤트 트리거) ---
+	w10.travel_to_zone("bamboo")
+	await get_tree().process_frame
+	for m10 in w10.monsters.duplicate():
+		if is_instance_valid(m10):
+			w10.monsters.erase(m10)
+			m10.queue_free()
+	p10.pos = Vector2(0.0, 0.0)
+	p10.hp = p10.max_hp * 0.5
+	p10.mp = p10.max_mp
+	for i10 in 6:
+		p10.skill_cd[i10] = 0.0
+	p10.deck = ["fireburst", "fireball", "fireblade", "rush", "heal", ""]
+	p10.relics = {"dawn_seal": 1}
+	p10.recalc()
+	w10.relic_cd.clear()
+	w10.relic_resonance_total = 0
+	var t10_d1: Monster = _spawn_dummy(w10, "bamboo", 3, Vector2(2.0, 0.0), 50.0)
+	var t10_d1_hp0: float = t10_d1.hp
+	var t10_hp0: float = p10.hp
+	var t10_cast_ok: bool = w10.cast_skill(0, Vector2(1, 0))
+	_check(t10_cast_ok and w10.relic_resonance_total == 1 and w10.relic_last_resonance == "여명 폭발", "v1.0: [여명의 옥새] 도술 시전 공명 '여명 폭발' 자동 발동")
+	_check(t10_d1.hp < t10_d1_hp0 and p10.hp > t10_hp0 and float(w10.relic_cd.get("dawn_seal", 0.0)) > 0.0, "v1.0: 여명 폭발 — 주위 적 피해 + 최대 체력 4% 회복 + 쿨타임 시작")
+	w10._relic_on("skill", {})
+	_check(w10.relic_resonance_total == 1, "v1.0: 신기 공명 쿨타임 중 재발동 방지")
+	w10._tick_relics(9.0)
+	_check(w10.relic_trigger_ready("dawn_seal"), "v1.0: 신기 공명 쿨타임 경과 후 재발동 준비")
+	p10.relics = {"dragon_orb": 3}
+	p10.recalc()
+	w10.relic_cd.clear()
+	var t10_d2: Monster = _spawn_dummy(w10, "bamboo", 3, Vector2(3.0, 1.0), 60.0)
+	var t10_d2_hp0: float = t10_d2.hp
+	var t10_r2: bool = w10._trigger_relic_resonance("dragon_orb", {"m": t10_d2})
+	_check(t10_r2 and w10.relic_last_resonance == "청룡의 번개" and t10_d2.hp < t10_d2_hp0 and (t10_d2.shock_t > 0.0 or not t10_d2.alive), "v1.0: [청룡의 여의주] 공명 '청룡의 번개' — 연쇄 번개 + 감전")
+	p10.relics = {"crow_feather": 2}
+	p10.recalc()
+	w10.relic_cd.clear()
+	var t10_d3: Monster = _spawn_dummy(w10, "toad", 3, Vector2(1.8, 2.0), 80.0)
+	var t10_d4: Monster = _spawn_dummy(w10, "toad", 3, Vector2(4.2, 2.0), 80.0)
+	var t10_d4_hp0: float = t10_d4.hp
+	var t10_r3: bool = w10._trigger_relic_resonance("crow_feather", {"m": t10_d3})
+	_check(t10_r3 and t10_d4.hp < t10_d4_hp0 and t10_d4.burn_t > 0.0, "v1.0: [삼족오의 깃털] 공명 '삼족오의 업화' — 주위 4.2m 피해 + 화상")
+	p10.relics = {"dokkaebi_hat": 1}
+	p10.recalc()
+	w10.relic_cd.clear()
+	p10.shield_hp = 0.0
+	p10.dodge_cd = 2.0
+	var t10_d5: Monster = _spawn_dummy(w10, "toad", 3, Vector2(-2.0, 0.0), 80.0)
+	var t10_r4: bool = w10._trigger_relic_resonance("dokkaebi_hat", {})
+	_check(t10_r4 and p10.shield_hp > 0.0 and p10.dodge_cd <= 0.0 and t10_d5.stun > 0.0, "v1.0: [도깨비 감투] 공명 '감투의 기습' — 보호막 + 회피 쿨 초기화 + 주위 기절")
+	p10.relics = {"wave_flute": 2}
+	p10.recalc()
+	w10.relic_cd.clear()
+	p10.hp = p10.max_hp * 0.4
+	p10.buff_atk = 0.0
+	p10.buff_t = 0.0
+	var t10_hp5: float = p10.hp
+	var t10_d5_hp0: float = t10_d5.hp
+	var t10_r5: bool = w10._trigger_relic_resonance("wave_flute", {})
+	_check(t10_r5 and p10.hp > t10_hp5 and p10.buff_atk >= 0.12 and p10.buff_t >= 5.0 and t10_d5.hp < t10_d5_hp0, "v1.0: [만파식적 피리] 공명 '만파의 메아리' — 회복 + 공격력 버프 + 주위 파동")
+	p10.relics = {"heaven_mirror": 4}
+	p10.recalc()
+	w10.relic_cd.clear()
+	var t10_d6: Monster = _spawn_dummy(w10, "toad", 3, Vector2(6.0, -2.0), 90.0)
+	var t10_d7: Monster = _spawn_dummy(w10, "toad", 3, Vector2(7.5, -2.0), 90.0)
+	var t10_d7_hp0: float = t10_d7.hp
+	var t10_r6: bool = w10._trigger_relic_resonance("heaven_mirror", {"m": t10_d6})
+	_check(t10_r6 and t10_d7.hp < t10_d7_hp0 and (t10_d6.mark_t > 0.0 or not t10_d6.alive), "v1.0: [태고의 천경] 공명 '천경의 광채' — 대상 주위 피해 + 표식")
+	# 이벤트 트리거 통합: 치명타 → 청룡 / 연계 → 삼족오 / 피격 → 감투 / 적중 → 천경 / 궁극 → 만파
+	w10.relic_cd.clear()
+	p10.relics = {"dragon_orb": 1}
+	p10.recalc()
+	var t10_tr0: int = w10.relic_resonance_total
+	w10.player_damage(t10_d2, 1.0, 1.0, p10.pos, {"source": "relic"})
+	_check(w10.relic_resonance_total > t10_tr0 and w10.relic_last_resonance == "청룡의 번개", "v1.0: 치명타 적중 → 청룡의 여의주 공명 자동 발동")
+	w10.relic_cd.clear()
+	p10.relics = {"crow_feather": 1}
+	p10.recalc()
+	t10_tr0 = w10.relic_resonance_total
+	var t10_combo_m: Monster = _spawn_dummy(w10, "bamboo", 3, Vector2(2.5, -3.0), 120.0)
+	t10_combo_m.apply_status("mark", 8.0, p10.atk * 0.45)
+	t10_combo_m.apply_status("burn", 8.0, p10.atk * 0.45)
+	_check(w10.combo_last_t > 0.0 and w10.relic_resonance_total > t10_tr0 and w10.relic_last_resonance == "삼족오의 업화", "v1.0: 상태이상 연계 콤보 발동 → 삼족오의 깃털 공명 자동 발동")
+	w10.relic_cd.clear()
+	p10.relics = {"dokkaebi_hat": 1}
+	p10.recalc()
+	t10_tr0 = w10.relic_resonance_total
+	p10.invuln = 0.0
+	p10.dodge_inv = 0.0
+	p10.shield_hp = 0.0
+	w10.damage_player(12.0, Vector2(3, 0))
+	_check(w10.relic_resonance_total > t10_tr0 and p10.shield_hp > 0.0, "v1.0: 피격 → 도깨비 감투 공명 자동 발동 (보호막)")
+	w10.relic_cd.clear()
+	p10.relics = {"heaven_mirror": 1}
+	p10.recalc()
+	t10_tr0 = w10.relic_resonance_total
+	w10.player_damage(t10_d6, 1.0, 0.0, p10.pos, {"source": "relic"})
+	_check(w10.relic_resonance_total > t10_tr0 and w10.relic_last_resonance == "천경의 광채", "v1.0: 공격 적중 → 태고의 천경 공명 자동 발동")
+	w10.relic_cd.clear()
+	p10.relics = {"wave_flute": 1}
+	p10.recalc()
+	t10_tr0 = w10.relic_resonance_total
+	p10.deck = ["fireball", "fireburst", "fireblade", "rush", "heal", ""]
+	p10.recalc()
+	p10.ult_gauge = 100.0
+	p10.mp = p10.max_mp
+	var t10_ult_ok: bool = w10.cast_ult(Vector2.RIGHT)
+	_check(t10_ult_ok and w10.relic_resonance_total > t10_tr0 and w10.relic_last_resonance == "만파의 메아리", "v1.0: 각성비기 발동 → 만파식적 피리 공명 자동 발동")
+	for m10d in [t10_d1, t10_d2, t10_d3, t10_d4, t10_d5, t10_d6, t10_d7, t10_combo_m]:
+		if is_instance_valid(m10d):
+			w10.monsters.erase(m10d)
+			m10d.queue_free()
+	p10.relics = {}
+	p10.recalc()
+	w10.relic_cd.clear()
+
+	# --- 63d. 주요 보스 등장 대사 배너 ---
+	main.hud.boss_line_t = 0.0
+	w10._show_boss_dialogue("wboss_gumiho")
+	_check(main.hud.boss_line_name.contains("구미호 요왕") and main.hud.boss_line_text.contains("천년의 달빛") and main.hud.boss_line_t > 3.0, "v1.0: 보스 등장 대사 배너 — 구미호 요왕")
+	_check(not main.hud.boss_line_rect.intersects(Rect2(896.0, 176.0, 368.0, 24.0)) and not main.hud.boss_line_rect.intersects(main.hud._quest_rect()) and main.hud.boss_line_rect.end.x <= 896.0, "v1.0: 보스 대사 배너 — 퀘스트 패널·고위험 경고 칩과 겹침 없음 (x %.0f~%.0f)" % [main.hud.boss_line_rect.position.x, main.hud.boss_line_rect.end.x])
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t10_dlg_t0: float = main.hud.boss_line_t
+	main.hud._process(0.5)
+	_check(main.hud.boss_line_t < t10_dlg_t0, "v1.0: 보스 대사 배너 타이머 감소·렌더 무오류")
+	main.hud._process(5.0)
+	_check(main.hud.boss_line_t <= 0.0, "v1.0: 보스 대사 배너 3.8초 후 자동 소멸")
+	w10._show_boss_dialogue("wboss_iron")
+	_check(main.hud.boss_line_text.contains("철갑") and main.hud.boss_line_name.contains("철갑 도깨비 장군"), "v1.0: 보스 대사 — 철갑 도깨비 장군")
+	w10.travel_to_zone("bloodmoon")
+	await get_tree().process_frame
+	w10.boss = null
+	w10.boss_alive = false
+	w10._spawn_boss()
+	_check(w10.boss != null and w10.boss.kind == "boss_moon" and main.hud.boss_line_name.contains("혈월 마궁") and main.hud.boss_line_text.contains("붉은 달"), "v1.0: 9구역 혈월 마궁주 강림 시 등장 대사 배너 자동 표시")
+	w10.travel_to_zone("abyss")
+	await get_tree().process_frame
+	w10.boss = null
+	w10.boss_alive = false
+	w10._spawn_boss()
+	_check(w10.boss != null and w10.boss.kind == "boss_abyss" and main.hud.boss_line_name.contains("원시 마룡") and main.hud.boss_line_text.contains("여명 이전의 어둠"), "v1.0: 10구역 원시 마룡 강림 시 등장 대사 배너 자동 표시")
+	var t10_wb_ok: bool = w10.test_summon_world_boss("gumiho")
+	_check(t10_wb_ok and w10.world_boss_alive and main.hud.boss_line_name.contains("구미호 요왕") and main.hud.boss_line_text.contains("아홉 꼬리"), "v1.0: 월드 보스 구미호 요왕 소환 시 등장 대사 배너 자동 표시")
+
+	# --- 63e. 오프닝 스토리 다시 보기 (타이틀 · 메뉴 [성장]) ---
+	main.show_title()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.title.btn_story.size.x >= 200.0 and main.title.btn_story.size.y >= 30.0, "v1.0: 타이틀 — '오프닝 스토리 다시 보기' 버튼 표시")
+	var t10_tap := InputEventMouseButton.new()
+	t10_tap.button_index = MOUSE_BUTTON_LEFT
+	t10_tap.pressed = true
+	t10_tap.position = main.title.btn_story.get_center()
+	main.title._gui_input(t10_tap)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.story != null and main.story_mode == "replay" and main.story.cut == 0 and main.state == "title", "v1.0: 타이틀에서 스토리 다시 보기 → 3컷 오버레이 열림 (타이틀 유지)")
+	_check(main.story.btn_next.size.x >= 200.0 and not main.story.btn_next.intersects(main.story.btn_skip) and not main.story.btn_next.intersects(main.story.btn_prev), "v1.0: 스토리 오버레이 버튼(다음·건너뛰기·이전) 겹침 없음")
+	main.story.skip()
+	await get_tree().process_frame
+	_check(main.story == null and main.story_last_skipped and main.state == "title" and main.title != null, "v1.0: 스토리 건너뛰기 → 오버레이 닫힘 · 타이틀 유지")
+	main.start_new(false)
+	await get_tree().process_frame
+	var w10s: World = main.world
+	main.open_menu(11)
+	await get_tree().process_frame
+	main.menu.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.menu.story_btn_rect.size.x >= 200.0 and Menu.PANEL.encloses(main.menu.story_btn_rect), "v1.0: 메뉴 [성장] 탭 — 오프닝 스토리 다시 보기 버튼 렌더 (패널 내)")
+	main.menu._execute({"kind": "story_replay"})
+	await get_tree().process_frame
+	_check(main.story != null and main.story_mode == "replay" and not main.menu.visible and main.state == "game" and main.is_paused_by_ui() and w10s != null, "v1.0: 메뉴에서 스토리 다시 보기 → 메뉴 닫힘 · 전투 일시정지 · 오버레이 표시")
+	main.story.advance()
+	main.story.advance()
+	main.story.advance()
+	await get_tree().process_frame
+	_check(main.story == null and main.state == "game" and main.world != null and not main.is_paused_by_ui(), "v1.0: 스토리 다시 보기 3컷 완료 → 게임 복귀 (일시정지 해제)")
+	w10 = main.world
+	p10 = w10.player
+	w10.auto_hunt = false
+
+	# --- 63f. AUTO 상태이상 연계 우선순위 ---
+	for m10e in w10.monsters.duplicate():
+		if is_instance_valid(m10e):
+			w10.monsters.erase(m10e)
+			m10e.queue_free()
+	p10.pos = Vector2(0.0, 0.0)
+	var t10_auto_t: Monster = _spawn_dummy(w10, "toad", 5, Vector2(2.0, 0.0), 400.0)
+	t10_auto_t.mark_t = 8.0
+	t10_auto_t.mark_stacks = 1
+	_check(w10._monster_active_statuses(t10_auto_t) == ["mark"] and w10._skill_status_list(GameData.SKILLS["fireball"]) == ["burn"] and w10._skill_status_list(GameData.SKILLS["meteor"]) == ["burn", "mark"], "v1.0: AUTO 연계 판단 — 대상 활성 상태이상 · 도술 부여 상태이상 추출")
+	var t10_pri_burn: float = w10._auto_skill_priority(GameData.SKILLS["fireburst"], t10_auto_t, 0)
+	var t10_pri_shock: float = w10._auto_skill_priority(GameData.SKILLS["thunder"], t10_auto_t, 0)
+	_check(t10_pri_burn >= 100.0 and t10_pri_shock < 100.0 and t10_pri_burn > t10_pri_shock, "v1.0: 대상에 표식 → 화상 도술(업화 완성)이 감전 도술보다 우선 (%.0f > %.0f)" % [t10_pri_burn, t10_pri_shock])
+	var t10_auto_t2: Monster = _spawn_dummy(w10, "toad", 5, Vector2(4.0, 1.5), 400.0)
+	t10_auto_t2.bleed_t = 8.0
+	t10_auto_t2.bleed_stacks = 1
+	_check(w10._auto_skill_priority(GameData.SKILLS["thunder"], t10_auto_t2, 0) >= 100.0 and w10._auto_skill_priority(GameData.SKILLS["rush"], t10_auto_t2, 0) < 100.0, "v1.0: 대상에 출혈 → 감전 도술(혈뢰 완성)이 출혈 도술보다 우선")
+	t10_auto_t2.bleed_t = 0.0
+	t10_auto_t.mark_t = 0.0
+	_check(w10._auto_skill_priority(GameData.SKILLS["bind"], t10_auto_t, 0) > w10._auto_skill_priority(GameData.SKILLS["fireburst"], t10_auto_t, 0), "v1.0: 상태이상 없는 대상 → 표식 선행 도술(속박부)이 화상 도술보다 우선")
+	p10.unlocked = GameData.SKILLS.keys().duplicate()
+	p10.deck = ["thunder", "fireburst", "fireblade", "rush", "heal", ""]
+	p10.recalc()
+	p10.mp = p10.max_mp
+	for i10b in 6:
+		p10.skill_cd[i10b] = 0.0
+	t10_auto_t.mark_t = 8.0
+	t10_auto_t.mark_stacks = 1
+	t10_auto_t.hp = t10_auto_t.max_hp
+	w10.combo_last = ""
+	w10.combo_last_t = 0.0
+	p10.relics = {}
+	p10.recalc()
+	w10._auto_use_skills(t10_auto_t, 2.0, Vector2(1, 0))
+	_check(p10.skill_cd[1] > 0.0 and p10.skill_cd[0] == 0.0, "v1.0: AUTO 시전 순서 — 표식 대상에게 2번(화상) 도술 우선 시전 · 1번(감전) 보류")
+	_check(w10.combo_last == "업화 폭발" and w10.combo_last_t > 0.0 and p10.combo_total >= 1, "v1.0: AUTO 시전 → 표식+화상 연계 '업화 폭발' 자연 발동 (%s)" % w10.combo_last)
+	w10._auto_use_skills(t10_auto_t, 2.0, Vector2(1, 0))
+	_check(p10.skill_cd[0] > 0.0, "v1.0: AUTO 다음 호출에서 보류했던 감전 도술 시전")
+	var t10_auto_t3: Monster = _spawn_dummy(w10, "toad", 5, Vector2(2.5, -1.5), 400.0)
+	p10.deck = ["fireburst", "bind", "", "", "", ""]
+	p10.recalc()
+	p10.mp = p10.max_mp
+	for i10c in 6:
+		p10.skill_cd[i10c] = 0.0
+	w10.combo_last = ""
+	w10.combo_last_t = 0.0
+	w10._auto_use_skills(t10_auto_t, 2.0, Vector2(1, 0))
+	_check(p10.skill_cd[1] > 0.0 and p10.skill_cd[0] == 0.0, "v1.0: 상태이상 없는 대상 → AUTO가 표식 선행 도술(속박부) 먼저 시전")
+	w10._auto_use_skills(t10_auto_t, 2.0, Vector2(1, 0))
+	_check(p10.skill_cd[0] > 0.0 and w10.combo_last == "업화 폭발", "v1.0: 이어서 화상 도술을 시전해 연계 '업화 폭발' 완성 (%s)" % w10.combo_last)
+	for m10f in [t10_auto_t, t10_auto_t2, t10_auto_t3]:
+		if is_instance_valid(m10f):
+			w10.monsters.erase(m10f)
+			m10f.queue_free()
+
+	# --- 63g. 신기 조각 획득 — 보스·월드 보스·비경·미혹의 정원·상점 ---
+	w10.boss = null
+	w10.boss_alive = false
+	p10.relic_shards = 0
+	w10.travel_to_zone("altar")
+	await get_tree().process_frame
+	w10._spawn_boss()
+	var t10_boss_m: Monster = w10.boss
+	_check(t10_boss_m != null and t10_boss_m.kind == "boss", "v1.0: 제단 필드 보스 소환")
+	var t10_sh0: int = p10.relic_shards
+	if t10_boss_m != null:
+		t10_boss_m.hp = 1.0
+		t10_boss_m.take_damage(999999.0, false, p10.pos, 0.0, 0.0)
+	_check(p10.relic_shards >= t10_sh0 + 1, "v1.0: 필드 보스 처치 → 신기 조각 획득 (+%d)" % (p10.relic_shards - t10_sh0))
+	var t10_sh1: int = p10.relic_shards
+	var t10_wb_ok2: bool = w10.test_summon_world_boss("iron")
+	_check(t10_wb_ok2 and w10.world_boss_alive, "v1.0: 월드 보스 철갑 도깨비 장군 소환")
+	if w10.world_boss != null and is_instance_valid(w10.world_boss):
+		w10.world_boss_dmg = w10.world_boss_max_hp * 0.3
+		w10.world_boss.take_damage(w10.world_boss.max_hp * 2.0, false, p10.pos, 0.0, 0.0)
+	_check(p10.world_boss_kills >= 1 and p10.relic_shards >= t10_sh1 + 5, "v1.0: 월드 보스 S등급 토벌 → 신기 조각 +5")
+	var t10_sh2: int = p10.relic_shards
+	var t10_enter_fl: bool = w10.enter_dungeon("flame")
+	w10.dungeon_cleared = 5
+	w10._finish_dungeon(true)
+	_check(t10_enter_fl and p10.relic_shards == t10_sh2 + 5 and w10.dungeon_last_result.contains("신기 조각"), "v1.0: 비경 [화염의 비경] 5웨이브 완료 → 신기 조각 +5")
+	var t10_sh3: int = p10.relic_shards
+	var t10_enter_g: bool = w10.enter_arena("arena_garden")
+	w10.dungeon_cleared = 5
+	w10._finish_dungeon(true)
+	_check(t10_enter_g and p10.relic_shards == t10_sh3 + 5 and w10.dungeon_last_result.contains("신기 조각"), "v1.0: [미혹의 정원] 5스테이지 완주 → 신기 조각 +5")
+	p10.gold = 2000
+	var t10_sh4: int = p10.relic_shards
+	main.open_menu(4)
+	await get_tree().process_frame
+	main.menu.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.menu.shop_rects.size() == 6 and str(main.menu.shop_rects[5]["id"]) == "relic", "v1.0: 엽전 상점 — 신기 조각 상품 포함 6종 렌더")
+	main.menu._execute({"kind": "shop", "id": "relic"})
+	_check(p10.relic_shards == t10_sh4 + 2 and p10.gold == 1400, "v1.0: 상점에서 신기 조각 2개 구매 (-600 엽전)")
+	main.close_menu()
+	await get_tree().process_frame
+
+	# --- 63h. [신기] 메뉴 탭 — 6종 카드 · 해금/승급 버튼 · 겹침 없음 · TEST 패널 ---
+	main.open_menu(14)
+	await get_tree().process_frame
+	main.menu.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t10_mr: Menu = main.menu
+	_check(t10_mr.tab == 14 and t10_mr.relic_rects.size() == 6, "v1.0: 메뉴 [신기] 탭 — 신기 6종 카드·버튼 렌더")
+	var t10_rr_ok: bool = true
+	for rr10 in t10_mr.relic_rects:
+		if not Menu.PANEL.encloses(rr10["rect"] as Rect2):
+			t10_rr_ok = false
+	for a10 in t10_mr.relic_rects.size():
+		for b10 in range(a10 + 1, t10_mr.relic_rects.size()):
+			if (t10_mr.relic_rects[a10]["rect"] as Rect2).intersects(t10_mr.relic_rects[b10]["rect"] as Rect2):
+				t10_rr_ok = false
+	_check(t10_rr_ok, "v1.0: [신기] 6종 버튼 패널 내 겹침 없음")
+	var t10_tab_ok2: bool = t10_mr.tab_rects.size() == 15
+	var t10_tab_end2 := 0.0
+	for ti10 in t10_mr.tab_rects.size():
+		var tr10: Rect2 = t10_mr.tab_rects[ti10]["rect"]
+		t10_tab_end2 = maxf(t10_tab_end2, tr10.end.x)
+		if not Menu.PANEL.encloses(tr10):
+			t10_tab_ok2 = false
+		if ti10 > 0 and tr10.position.x < (t10_mr.tab_rects[ti10 - 1]["rect"] as Rect2).end.x:
+			t10_tab_ok2 = false
+	_check(t10_tab_ok2 and t10_tab_end2 < Menu.PANEL.end.x - 300.0, "v1.0: 15탭 컴팩트 정렬 — 탭끼리·재화 영역 겹침 없음 (탭 끝 x=%.1f)" % t10_tab_end2)
+	p10.relics = {}
+	p10.relic_shards = 10
+	p10.recalc()
+	t10_mr.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t10_hit: Dictionary = t10_mr._hit_target((t10_mr.relic_rects[0]["rect"] as Rect2).get_center())
+	_check(str(t10_hit.get("kind", "")) == "relic_act" and str(t10_hit.get("id", "")) == "dawn_seal", "v1.0: [신기] 카드 버튼 탭 → relic_act(여명의 옥새) 판정")
+	t10_mr._execute(t10_hit)
+	t10_mr.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(int(p10.relics.get("dawn_seal", 0)) == 1 and bool(t10_mr.relic_rects[0]["owned"]) and p10.relic_shards == 0, "v1.0: [신기] 탭 해금 버튼 → 여명의 옥새 ★1 (조각 10 차감)")
+	p10.relic_shards = 12
+	t10_mr._execute({"kind": "relic_act", "id": "dawn_seal"})
+	_check(int(p10.relics.get("dawn_seal", 0)) == 2 and p10.relic_shards == 0, "v1.0: [신기] 탭 승급 버튼 → 여명의 옥새 ★2 (조각 12 차감)")
+	w10.test_unlock_all_relics()
+	t10_mr.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t10_all_owned := true
+	for rr10b in t10_mr.relic_rects:
+		if not bool(rr10b["owned"]) or int(rr10b["star"]) != 5:
+			t10_all_owned = false
+	_check(t10_all_owned, "v1.0: [신기] 6종 ★5 전체 보유 상태 렌더")
+	main.close_menu()
+	await get_tree().process_frame
+	main.hud.modal_open = true
+	main.hud.modal_kind = "test"
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t10_tb_acts: Array = []
+	var t10_tb_ok: bool = main.hud.test_btn_rects.size() == 34
+	var t10_tb_rects: Array = []
+	for bt10 in main.hud.test_btn_rects:
+		t10_tb_acts.append(str(bt10["action"]))
+		var br10: Rect2 = bt10["rect"]
+		if not main.hud.test_panel_rect.encloses(br10):
+			t10_tb_ok = false
+		for pr10 in t10_tb_rects:
+			if (pr10 as Rect2).intersects(br10):
+				t10_tb_ok = false
+		t10_tb_rects.append(br10)
+	_check(t10_tb_ok and t10_tb_acts.has("relicshards") and t10_tb_acts.has("relicmax"), "v1.0: TEST 패널 — 신기 조각/신기 6종 버튼 포함 34버튼 · 패널 내 겹침 없음")
+	var t10_test_sh0: int = p10.relic_shards
+	w10.run_test_action("relicshards")
+	_check(p10.relic_shards == t10_test_sh0 + 30, "v1.0: TEST 신기 조각 +30 지급 동작")
+	main.hud.modal_close()
+	main.open_menu(0)
+	await get_tree().process_frame
+	var t10_tabs_all: bool = true
+	for tt10 in Menu.TAB_NAMES.size():
+		main.menu.tab = tt10
+		main.menu.scroll = 0
+		main.menu.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if main.menu.tab != tt10:
+			t10_tabs_all = false
+	_check(t10_tabs_all, "v1.0: 메뉴 15탭 전체 렌더 무오류")
+	var t10_hud_rects: Array = [main.hud._auto_rect(), main.hud._menu_rect(), main.hud._save_rect(), main.hud._test_rect(), main.hud._yeongdan_rect(), main.hud._worldmap_rect(), main.hud._dungeon_btn_rect(), main.hud._arena_btn_rect(), main.hud._sleep_btn_rect(), main.hud._bgm_rect()]
+	var t10_hud_ok := true
+	for ha10 in t10_hud_rects.size():
+		for hb10 in range(ha10 + 1, t10_hud_rects.size()):
+			if (t10_hud_rects[ha10] as Rect2).intersects(t10_hud_rects[hb10] as Rect2):
+				t10_hud_ok = false
+	_check(t10_hud_ok, "v1.0: HUD 상단 버튼 10종 서로 겹침 없음")
+	main.close_menu()
+	await get_tree().process_frame
+
+	# --- 63i. 저장 v10 왕복 · v9 이하 세이브 호환 ---
+	p10.relic_shards = 77
+	p10.relics = {"dawn_seal": 3, "heaven_mirror": 5}
+	p10.recalc()
+	var t10_pow: float = p10.power()
+	w10.save_game()
+	var t10_sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
+	var t10_sd_ok: bool = int(t10_sd.get("ver", 0)) == 10 and int(t10_sd.get("relic_shards", 0)) == 77 and int((t10_sd.get("relics", {}) as Dictionary).get("dawn_seal", 0)) == 3 and int((t10_sd.get("relics", {}) as Dictionary).get("heaven_mirror", 0)) == 5
+	_check(t10_sd_ok, "v1.0: 저장 v10 — 신기 조각·신기 ★ 상태 기록")
+	main.show_title()
+	await get_tree().process_frame
+	main.continue_game()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var w10c: World = main.world
+	var p10c: Player = w10c.player
+	_check(p10c.relic_shards == 77 and GameData.relic_star(p10c.relics, "dawn_seal") == 3 and GameData.relic_star(p10c.relics, "heaven_mirror") == 5 and absf(p10c.power() - t10_pow) < 0.5, "v1.0: 이어하기 — 신기 조각·신기 ★·패시브 반영 전투력 복원 (%.0f)" % p10c.power())
+	var t10_old: Dictionary = GameData.new_save()
+	t10_old["ver"] = 9
+	t10_old.erase("relic_shards")
+	t10_old.erase("relics")
+	t10_old.erase("story_seen")
+	main._start_game(t10_old)
+	await get_tree().process_frame
+	var w10o: World = main.world
+	var p10o: Player = w10o.player
+	_check(p10o.relic_shards == 0 and p10o.relics.is_empty() and w10o.relic_owned_count() == 0 and p10o.story_seen == 0, "v1.0: v9 세이브 호환 — 신기 필드 기본값 보충 (미보유·조각 0)")
+	_check(w10o.relic_upgrade("dawn_seal") == false and int(p10o.relics.get("dawn_seal", 0)) == 0, "v1.0: v9 세이브 호환 — 신기 조각 없이는 해금 불가")
+	var t10_read_ok := true
+	for vv10 in range(1, 11):
+		var t10_f := FileAccess.open("user://save.json", FileAccess.WRITE)
+		t10_f.store_string(JSON.stringify({"ver": vv10, "deck": []}))
+		t10_f.close()
+		if World.read_save().is_empty():
+			t10_read_ok = false
+	_check(t10_read_ok, "v1.0: read_save → v1~v10 세이브 모두 호환 로드")
+
+
+	# --- 63j. v1.0.0 캐릭터 역동 모션 — 호흡·바운스·탄성 스케일·돌진·도약·잔상 ---
+	main.show_title()
+	await get_tree().process_frame
+	main.start_new(false)
+	await get_tree().process_frame
+	var w10m: World = main.world
+	var p10m: Player = w10m.player
+	w10m.auto_hunt = false
+	# (1) 대기 호흡: 상하 부유 + Y 스케일 신축 + 미세 기울임 · 무기/갓 흔들림
+	p10m.mount = "none"
+	p10m.hat = "gat"
+	p10m.weapon_skin = "dawn_sword"
+	p10m._apply_look()
+	p10m.time_alive = 0.7
+	p10m.vel = Vector2.ZERO
+	p10m.moving = false
+	p10m.attack_anim = 0.0
+	p10m.ult_jump_t = 0.0
+	p10m.dodge_t = 0.0
+	p10m.sprite.rotation.z = 0.0
+	p10m.weapon_root.rotation.z = 0.0
+	p10m.hat_root.rotation.z = 0.0
+	for i10m in 4:
+		p10m._update_visual(0.05)
+	_check(p10m.motion_idle_breath > 0.5 and p10m.sprite.position.y > 0.02 and p10m.sprite.scale.y > 1.004, "v1.0 모션: 대기 호흡 — 상하 부유(%.3f) + Y스케일 신축(%.3f)" % [p10m.sprite.position.y, p10m.sprite.scale.y])
+	_check(absf(p10m.sprite.rotation.z) > 0.0005 and p10m.weapon_root.visible and absf(p10m.hat_root.rotation.z) > 0.0005, "v1.0 모션: 대기 미세 흔들림 — 몸·무기·갓 (몸 %.4f / 갓 %.4f)" % [p10m.sprite.rotation.z, p10m.hat_root.rotation.z])
+	# (2) 이동/질주: 2박자 바운스 + 속도 비례 전방 기울기
+	p10m.moving = true
+	p10m.sprinting = true
+	p10m.vel = Vector2(p10m.spd, 0.0)
+	p10m.sprite.rotation.z = 0.0
+	for i10m in 10:
+		p10m.walk_t = 0.9
+		p10m._update_visual(0.05)
+	_check(p10m.motion_run_bounce > 0.2 and p10m.sprite.position.y > 0.03, "v1.0 모션: 질주 2박자 바운스 아크 (%.3f)" % p10m.motion_run_bounce)
+	_check(p10m.sprite.rotation.z < -0.04, "v1.0 모션: 질주 시 속도 비례 전방 기울기 (%.3f rad)" % p10m.sprite.rotation.z)
+	# (3) 방향 전환: 즉시 snap 대신 0.12초 탄성 스케일 펀치
+	p10m.moving = false
+	p10m.vel = Vector2.ZERO
+	p10m.attack_anim = 0.0
+	p10m.facing = 1
+	p10m.visual_facing = 1
+	p10m.flip_punch_t = 0.0
+	p10m._update_visual(0.016)
+	p10m.facing = -1
+	p10m._update_visual(0.016)
+	_check(p10m.flip_punch_t > 0.0 and p10m.visual_facing == 1 and not p10m.sprite.flip_h, "v1.0 모션: 방향 전환 시작 — 0.12초 펀치 타이머 · 즉시 반전 보류")
+	p10m.update(0.03)
+	p10m.update(0.03)
+	var t10m_punch: float = p10m.sprite.scale.x
+	_check(p10m.flip_punch_t > 0.0 and t10m_punch < 0.92, "v1.0 모션: 방향 전환 중 X축 탄성 압축 (%.3f)" % t10m_punch)
+	for i10m in 4:
+		p10m.update(0.03)
+	_check(p10m.flip_punch_t <= 0.0 and p10m.visual_facing == -1 and p10m.sprite.flip_h, "v1.0 모션: 0.12초 후 부드럽게 반전 완료")
+	# (4) 스쿼시&스트레치: 공격 웅크림 → 타격 신장 → 복원 + 무기 스윙 호
+	p10m.facing = 1
+	p10m.visual_facing = 1
+	p10m.flip_punch_t = 0.0
+	p10m.moving = false
+	p10m.vel = Vector2.ZERO
+	p10m.attack_anim = 0.3 * 0.85
+	p10m._update_visual(0.016)
+	var t10m_crouch: float = p10m.motion_squash
+	p10m.attack_anim = 0.3 * 0.5
+	p10m._update_visual(0.016)
+	var t10m_strike: float = p10m.motion_squash
+	var t10m_sy: float = p10m.sprite.scale.y
+	_check(t10m_crouch > 0.02 and t10m_strike < -0.05 and t10m_sy > 1.05, "v1.0 모션: 공격 스쿼시&스트레치 — 웅크림 %.3f → 타격 신장 %.3f (Y %.3f)" % [t10m_crouch, t10m_strike, t10m_sy])
+	p10m.weapon_root.rotation.z = -0.3
+	for i10m in 4:
+		p10m.attack_anim = 0.3 * 0.5
+		p10m._update_visual(0.05)
+	_check(p10m.weapon_root.rotation.z < -0.7 and p10m.weapon_root.scale.x > 1.05, "v1.0 모션: 무기 스윙 호 궤적 강조 (무기 회전 %.2f rad · 확대 %.2f)" % [p10m.weapon_root.rotation.z, p10m.weapon_root.scale.x])
+	# (5) 스텝 돌진: 평타·근접 도술
+	p10m.attack_anim = 0.0
+	p10m.pos = Vector2(0.0, 0.0)
+	p10m.vel = Vector2.ZERO
+	p10m.step_lunge_t = 0.0
+	p10m.start_lunge(Vector2(1, 0), 0.6, 0.12)
+	_check(p10m.step_lunge_t > 0.0 and p10m.step_lunge_dir == Vector2(1, 0), "v1.0 모션: 스텝 돌진 시작 (적 방향 0.6m / 0.12초)")
+	p10m.update(0.05)
+	p10m.update(0.05)
+	var t10m_lx: float = p10m.pos.x
+	_check(t10m_lx > 0.2, "v1.0 모션: 평타·근접 도술 스텝 돌진 이동 (%.2fm)" % t10m_lx)
+	p10m.update(0.05)
+	p10m.update(0.2)
+	var t10m_lx2: float = p10m.pos.x
+	p10m.update(0.05)
+	_check(p10m.step_lunge_t <= 0.0 and absf(p10m.pos.x - t10m_lx2) < 0.05, "v1.0 모션: 돌진 종료 후 정지")
+	# (6) 각성비기 도약 아크 + 착지 충격파 + 잔상 트레일
+	p10m.pos = Vector2(0.0, 0.0)
+	for a10m in p10m.afterimages:
+		if a10m["node"] != null and is_instance_valid(a10m["node"]):
+			a10m["node"].queue_free()
+	p10m.afterimages.clear()
+	p10m.afterimage_total = 0
+	w10m.shake = 0.0
+	p10m.ult_jump_t = 0.0
+	p10m.start_ult_jump()
+	_check(p10m.is_jumping() and p10m.ult_jump_t > 0.4 and p10m.afterimage_total >= 2 and p10m.afterimages.size() >= 2, "v1.0 모션: 각성비기 도약 시작 + 반투명 잔상 2장 즉시 생성")
+	p10m.update(0.1)
+	_check(p10m.ult_jump_h > 0.6 and p10m.sprite.position.y > 0.5, "v1.0 모션: 도약 아크 상승 (높이 %.2f)" % p10m.ult_jump_h)
+	var t10m_ai_before: int = p10m.afterimage_total
+	for i10m in 3:
+		p10m.update(0.05)
+	_check(p10m.is_jumping() and p10m.afterimage_total > t10m_ai_before, "v1.0 모션: 도약 중 잔상 트레일 추가 생성 (총 %d장)" % p10m.afterimage_total)
+	w10m.shake = 0.0
+	p10m.update(0.2)
+	_check(p10m.ult_jump_t <= 0.0 and p10m.ult_jump_h <= 0.01 and w10m.shake > 0.5, "v1.0 모션: 착지 충격파 (화면 흔들림 %.2f)" % w10m.shake)
+	_check(p10m.afterimage_total >= 4, "v1.0 모션: 각성비기 잔상 3~4장 이상 누적 (%d장)" % p10m.afterimage_total)
+	for i10m in 12:
+		p10m.update(0.05)
+	_check(p10m.afterimages.is_empty(), "v1.0 모션: 잔상 0.36초 후 모두 소멸")
+	# (7) 안개보(회피) 잔상 트레일
+	p10m.dodge_cd = 0.0
+	p10m.dodge_t = 0.0
+	p10m.invuln = 0.0
+	p10m.pos = Vector2(0.0, 0.0)
+	var t10m_ai0: int = p10m.afterimage_total
+	var t10m_dodge_ok: bool = p10m.try_dodge(Vector2(1, 0))
+	_check(t10m_dodge_ok and p10m.dodge_t > 0.0 and p10m.afterimage_total >= t10m_ai0 + 2, "v1.0 모션: 안개보(회피) — 반투명 잔상 생성")
+	for i10m in 4:
+		p10m.update(0.05)
+	_check(p10m.afterimage_total >= t10m_ai0 + 3, "v1.0 모션: 안개보 이동 중 잔상 트레일 누적 (%d장)" % (p10m.afterimage_total - t10m_ai0))
+	# (8) 질주 돌진(질풍돌진) 잔상
+	p10m.dodge_t = 0.0
+	for i10m in 10:
+		p10m.update(0.05)
+	for m10m in w10m.monsters.duplicate():
+		if is_instance_valid(m10m):
+			w10m.monsters.erase(m10m)
+			m10m.queue_free()
+	p10m.unlocked = GameData.SKILLS.keys().duplicate()
+	p10m.deck = ["galedash", "", "", "", "", ""]
+	p10m.recalc()
+	p10m.mp = p10m.max_mp
+	p10m.skill_cd[0] = 0.0
+	p10m.pos = Vector2(0.0, 0.0)
+	p10m.afterimage_total = 0
+	var t10m_dash_ok: bool = w10m.cast_skill(0, Vector2(1, 0))
+	for i10m in 4:
+		w10m._tick(0.05)
+	_check(t10m_dash_ok and p10m.afterimage_total >= 2, "v1.0 모션: 질주 돌진(질풍돌진) 잔상 트레일 (%d장)" % p10m.afterimage_total)
+	# (9) 탈것 질주 바운스
+	p10m.mount = "tiger"
+	p10m._apply_look()
+	p10m.moving = true
+	p10m.sprinting = true
+	p10m.vel = Vector2(p10m.spd, 0.0)
+	p10m.attack_anim = 0.0
+	for i10m in 4:
+		p10m.mount_phase = 1.2
+		p10m._update_visual(0.05)
+	_check(p10m.mount_sprite.visible and p10m.motion_run_bounce > 0.1 and p10m.mount_sprite.position.y > 0.1, "v1.0 모션: 탈것 질주 바운스 (%.3f)" % p10m.mount_sprite.position.y)
+	p10m.mount = "none"
+	p10m.hat = "none"
+	p10m.weapon_skin = "none"
+	p10m._apply_look()
+	p10m.moving = false
+	p10m.vel = Vector2.ZERO
+	# (10) 요괴·필드 보스 모션 (호흡·바운스·공격 신장)
+	var t10m_m: Monster = _spawn_dummy(w10m, "bamboo", 3, Vector2(4.0, 0.0), 50.0)
+	var t10m_mmax := 0.0
+	for k10m in 60:
+		t10m_m.time_alive = 0.05 * float(k10m)
+		t10m_m.vel = Vector2.ZERO
+		t10m_m.attack_anim = 0.0
+		t10m_m.hurt_flash = 0.0
+		t10m_m._update_visual(0.05)
+		t10m_mmax = maxf(t10m_mmax, t10m_m.sprite.position.y)
+	_check(t10m_mmax > 0.02, "v1.0 모션: 요괴 대기 호흡 상하 부유 (%.3f)" % t10m_mmax)
+	t10m_m.vel = Vector2(t10m_m.speed, 0.0)
+	t10m_m.anim_clock = 0.8
+	t10m_m.sprite.rotation.z = 0.0
+	for i10m in 4:
+		t10m_m.anim_clock = 0.8
+		t10m_m.vel = Vector2(t10m_m.speed, 0.0)
+		t10m_m._update_visual(0.05)
+	_check(t10m_m.motion_bounce > 0.1 and t10m_m.sprite.rotation.z < -0.005, "v1.0 모션: 요괴 이동 바운스·전방 기울기 (기울기 %.3f)" % t10m_m.sprite.rotation.z)
+	t10m_m.vel = Vector2.ZERO
+	t10m_m.anim_clock = 0.0
+	t10m_m.attack_anim = 0.3 * 0.5
+	t10m_m._update_visual(0.05)
+	_check(t10m_m.motion_squash < -0.03 and t10m_m.sprite.position.x > 0.05, "v1.0 모션: 요괴 공격 신장 + 돌진 (신장 %.3f)" % t10m_m.motion_squash)
+	var t10m_b: Monster = _spawn_dummy(w10m, "boss", 5, Vector2(6.0, 0.0), 50.0)
+	var t10m_bmax := 0.0
+	for k10n in 60:
+		t10m_b.time_alive = 0.05 * float(k10n)
+		t10m_b.vel = Vector2.ZERO
+		t10m_b.attack_anim = 0.0
+		t10m_b._update_visual(0.05)
+		t10m_bmax = maxf(t10m_bmax, t10m_b.sprite.position.y)
+	_check(t10m_bmax > t10m_mmax, "v1.0 모션: 필드 보스 대기 호흡 — 일반 요괴보다 묵직한 부유 (보스 %.3f > 요괴 %.3f)" % [t10m_bmax, t10m_mmax])
+	for m10n in [t10m_m, t10m_b]:
+		if is_instance_valid(m10n):
+			w10m.monsters.erase(m10n)
+			m10n.queue_free()
 
 	# ---------------- 마무리 ----------------
 	_clear_save()

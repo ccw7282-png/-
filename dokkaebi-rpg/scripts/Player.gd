@@ -119,6 +119,10 @@ var preset_names := {"A": "사냥 광역", "B": "보스 단일"}
 var auto_target_mode := "nearest"
 var gear_codex := {}
 var best_combo := 0
+# v1.0.0 — 신기(神器) 6종 · 신기 조각 · 오프닝 스토리 시청 기록
+var relic_shards := 0
+var relics := {}
+var story_seen := 0
 
 # ---- derived ----
 var max_hp := 260.0
@@ -181,6 +185,23 @@ var levelup_glow := 0.0
 var time_alive := 0.0
 var last_hurt_time := -10.0
 var last_dodge_time := -10.0
+
+# v1.0.0 — 역동 모션 상태 (호흡·바운스·탄성 스케일·돌진·도약·잔상)
+var visual_facing := 1
+var flip_punch_t := 0.0
+var step_lunge_t := 0.0
+var step_lunge_max := 0.12
+var step_lunge_dir := Vector2.ZERO
+var step_lunge_speed := 0.0
+var ult_jump_t := 0.0
+var ult_jump_max := 0.42
+var ult_jump_h := 0.0
+var afterimages: Array = []
+var afterimage_total := 0
+var _afterimage_spawn_t := 0.0
+var motion_idle_breath := 0.0
+var motion_run_bounce := 0.0
+var motion_squash := 0.0
 
 var sprite: Sprite3D
 var mount_sprite: Sprite3D
@@ -872,6 +893,16 @@ func apply_save(save: Dictionary) -> void:
 			if int((gc_in as Dictionary)[gk]) == 1:
 				gear_codex[str(gk)] = 1
 	best_combo = maxi(0, int(save.get("best_combo", 0)))
+	# v1.0.0 — 신기 조각 · 보유 신기(★1~★5) · 스토리 시청 기록
+	relic_shards = maxi(0, int(save.get("relic_shards", 0)))
+	relics = {}
+	var rl_in = save.get("relics", {})
+	if rl_in is Dictionary:
+		for rid in GameData.RELIC_ORDER:
+			var rstar: int = clampi(int((rl_in as Dictionary).get(rid, 0)), 0, GameData.RELIC_MAX_STAR)
+			if rstar >= 1:
+				relics[rid] = rstar
+	story_seen = 1 if int(save.get("story_seen", 0)) == 1 else 0
 	refresh_title_label()
 	# v0.6.0 — 곡옥 · 가호 · 숙제 · 이면
 	gokok = maxi(0, int(save.get("gokok", 0)))
@@ -947,6 +978,7 @@ func to_save() -> Dictionary:
 		"codex": codex.duplicate(), "codex_kills": codex_kills.duplicate(), "zone_clear": zone_clear.duplicate(),
 		"titles_owned": titles_owned.duplicate(), "title_eq": title_eq, "preset_names": preset_names.duplicate(),
 		"auto_target_mode": auto_target_mode, "gear_codex": gear_codex.duplicate(), "best_combo": best_combo,
+		"relic_shards": relic_shards, "relics": relics.duplicate(), "story_seen": story_seen,
 		"guild_contrib": guild_contrib, "guild_lanterns": guild_lanterns.duplicate(), "guild_weekly_dmg": guild_weekly_dmg,
 		"guild_week_id": guild_week_id, "guild_weekly_claimed": guild_weekly_claimed,
 		"sect_tokens": sect_tokens, "gi_stones": gi_stones, "skill_bt": skill_bt.duplicate(true), "skill_awaken_lv": skill_awaken_lv,
@@ -1174,6 +1206,8 @@ func recalc() -> void:
 			"ult_pct": ult_mult += v / 100.0
 			"crit_dmg": inner_crit_dmg += v / 100.0
 	crit_mult += gi_crit_dmg + inner_crit_dmg
+	# ---- v1.0.0: 신기(神器) 6종 고유 패시브 (★ 수치 비례 · 세트/정원 보정 뒤에 합산) ----
+	var relic_crit := 0.0
 	# ---- v0.6.0: 장비 세트 효과 (사냥 특화 / 전장 특화 2·4·6세트) ----
 	pve_dmg_bonus = 0.0
 	boss_dmg_bonus = 0.0
@@ -1233,6 +1267,27 @@ func recalc() -> void:
 	move_mult += garden_move_pct
 	dodge_cd_mult -= garden_dodge_cd
 	ult_gain_mult += garden_ult_gain_add
+	# ---- v1.0.0: 신기(神器) 6종 고유 패시브 (★ 수치 비례) ----
+	for rid10 in GameData.RELIC_ORDER:
+		var rstar10: int = GameData.relic_star(relics, str(rid10))
+		if rstar10 <= 0 or not GameData.RELICS.has(str(rid10)):
+			continue
+		var rpd10: Dictionary = GameData.RELICS[str(rid10)]["passive"]
+		for rk10 in rpd10.keys():
+			var rv10: float = float(rpd10[rk10]) * float(rstar10)
+			match str(rk10):
+				"atk_pct": atk_mult += rv10
+				"hp_pct": hp_mult += rv10
+				"def_pct": def_mult += rv10
+				"crit": relic_crit += rv10
+				"crit_mult": crit_mult += rv10
+				"skill_pct": skill_mult += rv10
+				"ult_gain": ult_gain_mult += rv10
+				"move": move_mult += rv10
+				"dodge_cd": dodge_cd_mult -= rv10
+				"regen_pct": regen_pct += rv10
+				"boss_dmg": boss_dmg_bonus += rv10
+				"dmg_reduce": dmg_reduce += rv10
 	# ---- v0.9.0: 구역 올클리어 추가 보너스 + 칭호(보유만으로 영구) + 화첩 구역 세트 + 장비 도감 등급 세트 ----
 	crit_mult += zc_crit_mult
 	all_dmg_bonus += zc_all_dmg
@@ -1309,7 +1364,7 @@ func recalc() -> void:
 	atk = (float(b["atk"]) + e_atk + t_atk) * atk_mult
 	defense = (float(b["def"]) + e_def + t_def) * def_mult
 	spd = float(b["spd"]) * move_mult
-	crit = float(b["crit"]) + e_crit + t_crit + codex_crit + zc_crit + tower_crit + gi_crit + inner_crit + g_crit + garden_crit_add + float(acc9["crit"])
+	crit = float(b["crit"]) + e_crit + t_crit + codex_crit + zc_crit + tower_crit + gi_crit + inner_crit + g_crit + garden_crit_add + float(acc9["crit"]) + relic_crit
 	accuracy = e_acc + gi_acc + inner_acc + myth_acc
 	range_bonus = e_rng
 	evasion = e_eva
@@ -1537,6 +1592,94 @@ func get_inp() -> Vector2:
 		return move_input.limit_length(1.0)
 	return auto_move.limit_length(1.0)
 
+## v1.0.0 — 평타·근접 도술: 적 방향으로 살짝 파고드는 스텝 돌진
+func start_lunge(dir: Vector2, dist: float = 0.55, dur: float = 0.12) -> void:
+	if dead or dir.length() < 0.05:
+		return
+	step_lunge_dir = dir.normalized()
+	step_lunge_t = maxf(0.02, dur)
+	step_lunge_max = step_lunge_t
+	step_lunge_speed = dist / maxf(dur, 0.01)
+
+## v1.0.0 — 각성비기: 짧은 도약(Jump Arc) 후 내리찍기 + 착지 충격파
+func start_ult_jump() -> void:
+	ult_jump_t = 0.42
+	ult_jump_max = 0.42
+	ult_jump_h = 0.0
+	spawn_afterimage(Color(1.0, 0.86, 0.5, 0.62), 1.08)
+	spawn_afterimage(Color(1.0, 0.8, 0.42, 0.45), 0.97)
+
+func is_jumping() -> bool:
+	return ult_jump_t > 0.0
+
+## v1.0.0 — 반투명 잔상 Sprite3D 생성 (안개보·돌진·각성비기)
+func spawn_afterimage(tint: Color = Color(0.62, 0.86, 1.0, 0.5), scale_mul: float = 1.0) -> void:
+	if world == null or sprite == null or sprite.texture == null:
+		return
+	var spr := Sprite3D.new()
+	spr.texture = sprite.texture
+	spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	spr.shaded = false
+	spr.double_sided = true
+	spr.centered = true
+	spr.hframes = sprite.hframes
+	spr.vframes = sprite.vframes
+	spr.frame = sprite.frame
+	spr.flip_h = sprite.flip_h
+	spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	spr.texture_filter = sprite.texture_filter
+	spr.pixel_size = sprite.pixel_size
+	spr.offset = sprite.offset
+	spr.transparent = true
+	spr.modulate = tint
+	var wp: Vector3 = Vector3(pos.x, 0.0, pos.y) + Vector3(sprite.position.x, sprite.position.y, 0.0)
+	spr.position = wp
+	spr.rotation.z = sprite.rotation.z
+	var bs: Vector3 = sprite.scale * scale_mul
+	spr.scale = bs
+	world.add_child(spr)
+	afterimages.append({"node": spr, "t": 0.36, "max": 0.36, "tint": tint, "base": bs})
+	afterimage_total += 1
+
+## v1.0.0 — 이동/돌진 중 잔상 주기적 생성
+func trail_afterimage(delta: float, tint: Color = Color(0.62, 0.86, 1.0, 0.5), interval: float = 0.055) -> void:
+	_afterimage_spawn_t -= delta
+	if _afterimage_spawn_t <= 0.0:
+		_afterimage_spawn_t = interval
+		spawn_afterimage(tint)
+
+func _tick_afterimages(delta: float) -> void:
+	if afterimages.is_empty():
+		return
+	var i: int = afterimages.size() - 1
+	while i >= 0:
+		var a: Dictionary = afterimages[i]
+		a["t"] = float(a["t"]) - delta
+		var node = a["node"]
+		if float(a["t"]) <= 0.0 or node == null or not is_instance_valid(node):
+			if node != null and is_instance_valid(node):
+				node.queue_free()
+			afterimages.remove_at(i)
+		else:
+			var k: float = clampf(float(a["t"]) / float(a["max"]), 0.0, 1.0)
+			var tint: Color = a["tint"]
+			(node as Sprite3D).modulate = Color(tint.r, tint.g, tint.b, tint.a * k)
+			var bs: Vector3 = a["base"]
+			(node as Sprite3D).scale = bs * (1.0 + (1.0 - k) * 0.22)
+		i -= 1
+
+func _ult_land_shockwave() -> void:
+	if world == null:
+		return
+	var p: Vector2 = pos
+	world.fx.ring(p, 0.8, Color(1.0, 0.85, 0.45), 0.5, 0.4, 5.2)
+	world.fx.ring(p, 0.5, Color(1.0, 0.96, 0.8), 0.38, 0.25, 3.6)
+	world.fx.glow(p, 5.4, Color(1.0, 0.8, 0.4), 0.5)
+	world.fx.sparks(p + Vector2(0, -0.2), Color(1.0, 0.88, 0.55), 22, 8.0, 0.26, true)
+	world.fx.pillar(p, 1.2, Color(1.0, 0.82, 0.42), 0.4, 6.0)
+	world.add_shake(1.0)
+	Sfx.play("slam", -3.0, 0.85)
+
 ## 안개보 (회피기): 무적 판정 + 짧은 도약. 성공하면 회피 보너스.
 func try_dodge(dir: Vector2) -> bool:
 	if dead or dodge_cd > 0.0 or dodge_t > 0.0:
@@ -1558,6 +1701,9 @@ func try_dodge(dir: Vector2) -> bool:
 	world.fx.glow(pos, 1.8, Color(0.5, 0.75, 1.0), 0.3)
 	world.fx.popup(pos, "안개보!", Color(0.75, 0.92, 1.0), 22)
 	Sfx.play("dash", -3.0)
+	# v1.0.0 — 안개보 잔상 트레일 (진하게 1장 + 옅게 1장)
+	spawn_afterimage(Color(0.66, 0.88, 1.0, 0.68), 1.03)
+	spawn_afterimage(Color(0.76, 0.94, 1.0, 0.42), 0.96)
 	return true
 
 func on_perfect_dodge() -> void:
@@ -1595,6 +1741,18 @@ func update(delta: float) -> void:
 	hurt_flash = maxf(0.0, hurt_flash - delta)
 	input_locked = maxf(0.0, input_locked - delta)
 	attack_anim = maxf(0.0, attack_anim - delta)
+	flip_punch_t = maxf(0.0, flip_punch_t - delta)
+	step_lunge_t = maxf(0.0, step_lunge_t - delta)
+	_tick_afterimages(delta)
+	# v1.0.0 — 각성비기 도약 아크 + 착지 충격파
+	if ult_jump_t > 0.0:
+		ult_jump_t = maxf(0.0, ult_jump_t - delta)
+		var jp: float = 1.0 - ult_jump_t / maxf(ult_jump_max, 0.01)
+		ult_jump_h = sin(jp * PI) * 1.45
+		trail_afterimage(delta, Color(1.0, 0.86, 0.5, 0.5), 0.085)
+		if ult_jump_t <= 0.0:
+			ult_jump_h = 0.0
+			_ult_land_shockwave()
 	potion_anim = maxf(0.0, potion_anim - delta)
 	levelup_glow = maxf(0.0, levelup_glow - delta)
 	shield_t = maxf(0.0, shield_t - delta)
@@ -1612,6 +1770,7 @@ func update(delta: float) -> void:
 	if dodge_t > 0.0:
 		dodge_t -= delta
 		pos += dodge_dir * 23.0 * delta
+		trail_afterimage(delta, Color(0.66, 0.88, 1.0, 0.56), 0.06)
 		if world != null and int(time_alive * 60.0) % 3 == 0:
 			world.fx.sparks(pos, Color(0.6, 0.82, 1.0), 1, 1.5, 0.22, true)
 		_clamp_pos()
@@ -1637,6 +1796,10 @@ func update(delta: float) -> void:
 		if vel.length() < 0.08:
 			vel = Vector2.ZERO
 	pos += vel * delta
+	# v1.0.0 — 스텝 돌진 (평타·근접 도술)
+	if step_lunge_t > 0.0:
+		var lr: float = clampf(step_lunge_t / maxf(step_lunge_max, 0.01), 0.0, 1.0)
+		pos += step_lunge_dir * step_lunge_speed * (0.35 + 0.65 * lr) * delta
 	var cur_spd: float = vel.length()
 	moving = cur_spd > 0.25
 	var run_ratio: float = clampf((cur_spd / maxf(eff_spd, 0.01) - 0.62) / 0.38, 0.0, 1.0)
@@ -1691,11 +1854,19 @@ func _apply_pos() -> void:
 	position = Vector3(pos.x, 0.0, pos.y)
 
 func _update_visual(delta: float) -> void:
-	sprite.flip_h = facing < 0
-	mount_sprite.flip_h = facing < 0
+	# v1.0.0 — 방향 전환: 즉시 반전 대신 0.12초 탄성 스케일 펀치 (중간에 부드럽게 반전)
+	if facing != visual_facing:
+		if flip_punch_t <= 0.0:
+			flip_punch_t = 0.12
+		if flip_punch_t <= 0.06:
+			visual_facing = facing
+	elif flip_punch_t <= 0.0:
+		visual_facing = facing
+	sprite.flip_h = visual_facing < 0
+	mount_sprite.flip_h = visual_facing < 0
 	var cur_spd: float = vel.length()
 	var spd_ratio: float = clampf(cur_spd / maxf(spd, 0.01), 0.0, 1.0)
-	var fsign: float = float(facing)
+	var fsign: float = float(visual_facing)
 	# ---- 프레임 애니메이션 (8프레임 시트: 0..3 보행, 4..5 공격, 6 대기, 7 시전/웅크림) ----
 	var atk_phase: float = 0.0
 	if attack_anim > 0.0:
@@ -1722,33 +1893,61 @@ func _update_visual(delta: float) -> void:
 	var sq := 0.0  # 스쿼시&스트레치 (+면 납작해짐)
 	var base_y := 0.0
 	var run_ratio: float = clampf((spd_ratio - 0.62) / 0.38, 0.0, 1.0)
+	var idle_w: float = 1.0 if (not moving and attack_anim <= 0.0 and ult_jump_t <= 0.0 and dodge_t <= 0.0 and not dead) else 0.0
+	if idle_w > 0.0:
+		# v1.0.0 — 대기 호흡: Y스케일 미세 신축 + 상하 부유 + 미세 흔들림
+		var breath: float = sin(time_alive * 2.15)
+		motion_idle_breath = breath
+		base_y += (0.5 + 0.5 * breath) * 0.055
+		sq += -breath * 0.022
+		tilt_t += sin(time_alive * 1.35) * 0.016 * fsign
+	else:
+		motion_idle_breath = 0.0
 	if mount_sprite.visible:
 		# 탈것: 질주 바운스(발굽 리듬) + 전방 기울임, 기수는 위상이 다른 탄성 바운드
-		var m_bounce: float = absf(sin(mount_phase)) * (0.26 + 0.05 * run_ratio) * (0.3 + 0.7 * spd_ratio)
-		var m_tilt: float = (sin(mount_phase * 0.5) * 0.065 * spd_ratio + (0.06 + 0.04 * run_ratio) * spd_ratio) * fsign + sin(atk_phase * PI) * 0.13 * fsign
+		var m_bounce: float = absf(sin(mount_phase)) * (0.28 + 0.07 * run_ratio) * (0.3 + 0.7 * spd_ratio)
+		var m_tilt: float = (sin(mount_phase * 0.5) * 0.075 * spd_ratio + (0.07 + 0.06 * run_ratio) * spd_ratio) * fsign + sin(atk_phase * PI) * 0.16 * fsign
 		mount_sprite.position = Vector3(lunge * 0.5, m_bounce, 0.0)
 		mount_sprite.rotation.z = lerpf(mount_sprite.rotation.z, -m_tilt, clampf(12.0 * delta, 0.0, 1.0))
-		var r_bounce: float = absf(sin(mount_phase - 0.75)) * 0.17 * (0.3 + 0.7 * spd_ratio)
-		base_y = 0.72 + r_bounce
-		tilt_t = (sin(mount_phase - 0.75) * 0.08 * spd_ratio + (0.05 + 0.035 * run_ratio) * spd_ratio) * fsign + sin(atk_phase * PI) * 0.16 * fsign
-		sq = (absf(sin(mount_phase - 0.75)) - 0.5) * 0.06 * spd_ratio
+		var r_bounce: float = absf(sin(mount_phase - 0.75)) * 0.20 * (0.3 + 0.7 * spd_ratio)
+		base_y += 0.72 + r_bounce
+		motion_run_bounce = absf(sin(mount_phase - 0.75)) * spd_ratio
+		tilt_t = (sin(mount_phase - 0.75) * 0.09 * spd_ratio + (0.06 + 0.055 * run_ratio) * spd_ratio) * fsign + sin(atk_phase * PI) * 0.18 * fsign
+		sq = (absf(sin(mount_phase - 0.75)) - 0.5) * 0.065 * spd_ratio
 	else:
 		if moving:
-			var stride: float = absf(sin(walk_t * 0.55))
-			bob = stride * (0.12 + 0.035 * run_ratio) * spd_ratio
-			sq = (stride - 0.5) * (0.06 + 0.012 * run_ratio) * spd_ratio
-			tilt_t = (0.045 + 0.055 * run_ratio) * spd_ratio * fsign
-		base_y = bob
+			# 2박자 바운스 아크 + 속도 비례 전방 기울기
+			var stride: float = pow(absf(sin(walk_t * 0.55)), 1.25)
+			motion_run_bounce = stride * spd_ratio
+			bob = stride * (0.13 + 0.055 * run_ratio) * spd_ratio + sin(walk_t * 1.1) * 0.018 * spd_ratio
+			sq = (stride - 0.5) * (0.065 + 0.014 * run_ratio) * spd_ratio
+			tilt_t = (0.055 + 0.095 * run_ratio) * spd_ratio * fsign
+		else:
+			motion_run_bounce = 0.0
+		base_y += bob
 	if attack_anim > 0.0:
 		var ap: float = sin(pow(atk_phase, 0.8) * PI)
-		sq += 0.085 * ap
-		tilt_t += 0.135 * ap * fsign
+		# v1.0.0 — 웅크림(압축) → 타격 순간 신장 → 탄성 복원
+		if atk_phase < 0.28:
+			sq += 0.075 * sin(atk_phase / 0.28 * PI * 0.5)
+		elif atk_phase < 0.62:
+			sq += -0.13 * sin((atk_phase - 0.28) / 0.34 * PI)
+		else:
+			sq += 0.055 * sin((atk_phase - 0.62) / 0.38 * PI)
+		tilt_t += 0.16 * ap * fsign
 		if mount_sprite.visible:
 			base_y += 0.065 * ap
+	motion_squash = sq
+	# 각성비기 도약 높이
+	base_y += ult_jump_h
+	# 방향 전환 탄성 스케일 펀치 (0.12초)
+	var punch: float = sin(clampf(flip_punch_t / 0.12, 0.0, 1.0) * PI)
 	var tilt: float = sin(walk_t) * 0.02 if moving and not mount_sprite.visible else 0.0
 	sprite.position = Vector3(lunge, base_y, 0.0)
 	sprite.rotation.z = lerpf(sprite.rotation.z, tilt - tilt_t, clampf(12.0 * delta, 0.0, 1.0))
-	sprite.scale = Vector3(1.0 + sq, 1.0 - sq, 1.0)
+	sprite.scale = Vector3((1.0 + sq) * (1.0 - 0.34 * punch), (1.0 - sq) * (1.0 + 0.12 * punch), 1.0)
+	if mount_sprite.visible:
+		mount_sprite.scale = Vector3(1.0 - 0.18 * punch, 1.0 + 0.08 * punch, 1.0)
 	if not mount_sprite.visible:
 		mount_sprite.position = Vector3(lunge * 0.5, 0.0, 0.0)
 	# v0.7.0 — 갓·무기·오라·탈것 흔적을 스프라이트 위치/방향에 실시간 연동
@@ -1756,8 +1955,18 @@ func _update_visual(delta: float) -> void:
 		look_root.position = Vector3(sprite.position.x, sprite.position.y, 0.0)
 		look_root.scale = Vector3(fsign, 1.0, 1.0)
 	if weapon_root != null and weapon_root.visible:
-		var wtarget: float = -0.3 + sin(atk_phase * PI) * -1.15
+		# v1.0.0 — 대기 미세 흔들림 + 공격 스윙 호 궤적 강조
+		var w_idle: float = sin(time_alive * 2.15 + 0.6) * 0.07 if idle_w > 0.0 else 0.0
+		var w_run: float = sin(walk_t * 0.55) * 0.06 * spd_ratio if moving else 0.0
+		var wtarget: float = -0.3 + w_idle + w_run + sin(atk_phase * PI) * -1.5
 		weapon_root.rotation.z = lerpf(weapon_root.rotation.z, wtarget, clampf(14.0 * delta, 0.0, 1.0))
+		var wpop_t: float = 1.0 + (0.22 * sin(clampf(atk_phase / 0.6, 0.0, 1.0) * PI) if attack_anim > 0.0 else 0.0)
+		weapon_root.scale = weapon_root.scale.lerp(Vector3(wpop_t, wpop_t, wpop_t), clampf(16.0 * delta, 0.0, 1.0))
+	if hat_root != null:
+		# v1.0.0 — 갓·투구 미세 흔들림 (대기 호흡 · 이동 바운스 · 타격 반동)
+		var h_idle: float = sin(time_alive * 1.75 + 0.3) * 0.034 if idle_w > 0.0 else 0.0
+		var h_move: float = sin(walk_t * 0.55) * 0.03 * spd_ratio if moving else 0.0
+		hat_root.rotation.z = lerpf(hat_root.rotation.z, h_idle + h_move + sin(atk_phase * PI) * 0.06, clampf(12.0 * delta, 0.0, 1.0))
 	if aura_node != null and aura_node.visible:
 		var psc: float = 1.0 + 0.06 * sin(time_alive * 3.2)
 		aura_node.scale = Vector3(psc, psc, 1.0)
