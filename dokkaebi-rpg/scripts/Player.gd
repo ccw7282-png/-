@@ -75,6 +75,19 @@ var outfit := "default"
 var mount := "none"
 var outfits_owned: Array = ["default"]
 var mounts_owned: Array = ["none"]
+# v0.7.0 — 순수 외형 확장 (갓 · 무기 외형 · 염색 · 오라) + 문파 창고/버프 + 월드 보스 기록
+var hat := "none"
+var weapon_skin := "none"
+var dye := "none"
+var aura := "none"
+var hats_owned: Array = ["none"]
+var weapon_skins_owned: Array = ["none"]
+var auras_owned: Array = ["none"]
+var guild_warehouse := {"stones": 0, "gistone": 0, "yeongdan_high": 0}
+var guild_buffs := [0, 0, 0]
+var world_boss_kills := 0
+var world_boss_best := {}
+var combo_total := 0
 var codex := {}
 var codex_kills := {}
 
@@ -145,6 +158,15 @@ var mount_sprite: Sprite3D
 var shadow: MeshInstance3D
 var ring_node: MeshInstance3D
 var _hero_tex: Texture2D
+# v0.7.0 외형 비주얼 노드
+var look_root: Node3D
+var hat_root: Node3D
+var weapon_root: Node3D
+var aura_node: MeshInstance3D
+var aura_particles: CPUParticles3D
+var mount_trail: CPUParticles3D
+var _hat_style := ""
+var _weapon_style := ""
 
 func setup(p_world) -> void:
 	world = p_world
@@ -181,6 +203,39 @@ func setup(p_world) -> void:
 	ring_node.position = Vector3(0, 0.05, 0)
 	ring_node.scale = Vector3(1.05, 1.0, 1.05)
 	add_child(ring_node)
+	# v0.7.0 — 갓 · 무기 외형 · 오라 · 탈것 흔적 노드
+	look_root = Node3D.new()
+	add_child(look_root)
+	hat_root = Node3D.new()
+	look_root.add_child(hat_root)
+	weapon_root = Node3D.new()
+	weapon_root.position = Vector3(0.82, 1.46, 0.18)
+	look_root.add_child(weapon_root)
+	aura_node = MeshInstance3D.new()
+	var aq := QuadMesh.new()
+	aq.size = Vector2(4.0, 4.0)
+	aura_node.mesh = aq
+	var am := StandardMaterial3D.new()
+	am.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	am.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	am.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	am.albedo_texture = Ui.texture("res://assets/img/glow.png")
+	am.albedo_color = Color(1, 1, 1, 0.4)
+	am.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	am.billboard_keep_scale = true
+	am.cull_mode = BaseMaterial3D.CULL_DISABLED
+	aura_node.material_override = am
+	aura_node.position = Vector3(0, 1.5, -0.35)
+	aura_node.visible = false
+	add_child(aura_node)
+	aura_particles = _make_particle_node(14, 1.2, 0.95, Vector3(0, 1.0, 0), 0.18, 0.65, 0.09, 0.18)
+	aura_particles.color = Color(1.0, 0.85, 0.45)
+	aura_particles.emitting = false
+	add_child(aura_particles)
+	mount_trail = _make_particle_node(16, 0.55, 0.55, Vector3(0, 0.25, 0), 0.5, 1.5, 0.12, 0.26)
+	mount_trail.color = Color(1.0, 0.8, 0.5)
+	mount_trail.emitting = false
+	add_child(mount_trail)
 	_apply_look()
 
 func _shadow_mat() -> StandardMaterial3D:
@@ -222,10 +277,221 @@ func make_billboard(tex: Texture2D, h: float, discard: bool = true, frames: int 
 	s.offset = Vector2(0, th * 0.5)
 	return s
 
+func _make_particle_node(amount_i: int, life: float, radius: float, grav: Vector3, vmin: float, vmax: float, smin: float, smax: float) -> CPUParticles3D:
+	var cp := CPUParticles3D.new()
+	cp.amount = amount_i
+	cp.lifetime = life
+	cp.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	cp.emission_sphere_radius = radius
+	cp.gravity = grav
+	cp.initial_velocity_min = vmin
+	cp.initial_velocity_max = vmax
+	cp.scale_amount_min = smin
+	cp.scale_amount_max = smax
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.0, 1.0)
+	cp.mesh = qm
+	var pm := StandardMaterial3D.new()
+	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	pm.albedo_texture = Ui.texture("res://assets/img/glow.png")
+	pm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	pm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cp.material_override = pm
+	cp.position = Vector3(0, 1.4, 0)
+	cp.local_coords = false
+	return cp
+
+func _clear_children(n: Node) -> void:
+	if n == null:
+		return
+	for c in n.get_children():
+		n.remove_child(c)
+		c.queue_free()
+
+func _cosmetic_mat(col: Color, emis: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = 0.45
+	if emis > 0.0:
+		m.emission_enabled = true
+		m.emission = col
+		m.emission_energy_multiplier = emis
+	else:
+		m.emission_enabled = true
+		m.emission = col
+		m.emission_energy_multiplier = 0.05
+	return m
+
+func _rebuild_hat(style: String, col: Color, emis: float) -> void:
+	if _hat_style == style and style != "none":
+		var existing = hat_root.get_child(0) if hat_root.get_child_count() > 0 else null
+		if existing != null:
+			var mi: MeshInstance3D = existing.get_child(0) if existing.get_child_count() > 0 else null
+			if mi != null and mi.material_override is StandardMaterial3D:
+				var mm: StandardMaterial3D = mi.material_override
+				mm.albedo_color = col
+				mm.emission = col
+		return
+	_clear_children(hat_root)
+	_hat_style = style
+	hat_root.visible = style != "none"
+	if style == "none":
+		return
+	var mat := _cosmetic_mat(col, emis)
+	match style:
+		"gat":
+			var brim := MeshInstance3D.new()
+			var bm := CylinderMesh.new()
+			bm.top_radius = 0.74
+			bm.bottom_radius = 0.74
+			bm.height = 0.035
+			bm.radial_segments = 20
+			brim.mesh = bm
+			brim.material_override = mat
+			brim.position = Vector3(0, 2.86, 0)
+			hat_root.add_child(brim)
+			var crown := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.24
+			cm.bottom_radius = 0.31
+			cm.height = 0.34
+			cm.radial_segments = 16
+			crown.mesh = cm
+			crown.material_override = mat
+			crown.position = Vector3(0, 3.04, 0)
+			hat_root.add_child(crown)
+		"satgat":
+			var cone := MeshInstance3D.new()
+			var sm := CylinderMesh.new()
+			sm.top_radius = 0.03
+			sm.bottom_radius = 0.88
+			sm.height = 0.42
+			sm.radial_segments = 20
+			cone.mesh = sm
+			cone.material_override = mat
+			cone.position = Vector3(0, 3.03, 0)
+			hat_root.add_child(cone)
+		"crown":
+			var band := MeshInstance3D.new()
+			var cm2 := CylinderMesh.new()
+			cm2.top_radius = 0.34
+			cm2.bottom_radius = 0.36
+			cm2.height = 0.16
+			cm2.radial_segments = 18
+			band.mesh = cm2
+			band.material_override = mat
+			band.position = Vector3(0, 2.92, 0)
+			hat_root.add_child(band)
+			for k in 5:
+				var a := TAU * float(k) / 5.0
+				var prong := MeshInstance3D.new()
+				var pbox := BoxMesh.new()
+				pbox.size = Vector3(0.08, 0.26 + 0.08 * float(k % 2), 0.06)
+				prong.mesh = pbox
+				prong.material_override = mat
+				prong.position = Vector3(cos(a) * 0.3, 3.1, sin(a) * 0.3)
+				prong.rotation.z = -cos(a) * 0.22
+				prong.rotation.x = sin(a) * 0.22
+				hat_root.add_child(prong)
+			var gem := MeshInstance3D.new()
+			var gs := SphereMesh.new()
+			gs.radius = 0.1
+			gs.height = 0.2
+			gem.mesh = gs
+			gem.material_override = _cosmetic_mat(Color(1.0, 0.95, 0.7), 1.4)
+			gem.position = Vector3(0, 2.94, 0.36)
+			hat_root.add_child(gem)
+
+func _rebuild_weapon(style: String, col: Color, emis: float) -> void:
+	if _weapon_style == style and style != "none":
+		var ex = weapon_root.get_child(0) if weapon_root.get_child_count() > 0 else null
+		if ex != null:
+			var mi: MeshInstance3D = ex.get_child(0) if ex.get_child_count() > 0 else null
+			if mi != null and mi.material_override is StandardMaterial3D:
+				var mm: StandardMaterial3D = mi.material_override
+				mm.albedo_color = col
+				mm.emission = col
+		return
+	_clear_children(weapon_root)
+	_weapon_style = style
+	weapon_root.visible = style != "none"
+	if style == "none":
+		return
+	var mat := _cosmetic_mat(col, emis)
+	match style:
+		"sword":
+			var blade := MeshInstance3D.new()
+			var bb := BoxMesh.new()
+			bb.size = Vector3(0.09, 1.32, 0.035)
+			blade.mesh = bb
+			blade.material_override = mat
+			blade.position = Vector3(0, 0.55, 0)
+			blade.rotation.z = -0.32
+			weapon_root.add_child(blade)
+			var guard := MeshInstance3D.new()
+			var gb := BoxMesh.new()
+			gb.size = Vector3(0.34, 0.07, 0.08)
+			guard.mesh = gb
+			guard.material_override = _cosmetic_mat(col.darkened(0.35), 0.4)
+			guard.position = Vector3(-0.14, -0.08, 0)
+			weapon_root.add_child(guard)
+		"staff":
+			var rod := MeshInstance3D.new()
+			var rc := CylinderMesh.new()
+			rc.top_radius = 0.045
+			rc.bottom_radius = 0.055
+			rc.height = 1.95
+			rc.radial_segments = 10
+			rod.mesh = rc
+			rod.material_override = _cosmetic_mat(col.darkened(0.25), 0.5)
+			rod.position = Vector3(0.06, 0.7, 0)
+			rod.rotation.z = -0.18
+			weapon_root.add_child(rod)
+			var orb := MeshInstance3D.new()
+			var os := SphereMesh.new()
+			os.radius = 0.2
+			os.height = 0.4
+			orb.mesh = os
+			orb.material_override = mat
+			orb.position = Vector3(-0.11, 1.74, 0)
+			weapon_root.add_child(orb)
+		"fan":
+			var leaf := MeshInstance3D.new()
+			var lb := BoxMesh.new()
+			lb.size = Vector3(0.62, 0.4, 0.035)
+			leaf.mesh = lb
+			leaf.material_override = mat
+			leaf.position = Vector3(0.22, 0.24, 0)
+			leaf.rotation.z = -0.5
+			weapon_root.add_child(leaf)
+		"bow":
+			for side in [-1.0, 1.0]:
+				var limb := MeshInstance3D.new()
+				var lbb := BoxMesh.new()
+				lbb.size = Vector3(0.06, 0.78, 0.05)
+				limb.mesh = lbb
+				limb.material_override = mat
+				limb.position = Vector3(0.1, 0.35, 0)
+				limb.rotation.z = 0.5 * side
+				limb.position.x = 0.1 - 0.2 * absf(side) * 0.0
+				limb.position.y = 0.35 + side * 0.33
+				limb.position.x = 0.1 + (0.22 if side < 0.0 else -0.02)
+				weapon_root.add_child(limb)
+
+func effective_dye_color() -> Color:
+	return GameData.effective_dye(outfit, dye)
+
+func guild_exp_bonus() -> float:
+	return float(GameData.GUILD_BUFFS[1]["per"]) * float(int(guild_buffs[1])) if guild_buffs.size() > 1 else 0.0
+
+func guild_drop_bonus() -> float:
+	return float(GameData.GUILD_BUFFS[2]["per"]) * float(int(guild_buffs[2])) if guild_buffs.size() > 2 else 0.0
+
 func _apply_look() -> void:
-	var od: Dictionary = GameData.OUTFITS.get(outfit, GameData.OUTFITS["default"])
-	var dye: Color = od["dye"]
-	sprite.modulate = dye
+	var dye_c: Color = effective_dye_color()
+	sprite.modulate = dye_c
 	var md: Dictionary = GameData.MOUNTS.get(mount, GameData.MOUNTS["none"])
 	if str(md["sprite"]) != "":
 		var single: String = str(md["sprite"])
@@ -241,16 +507,53 @@ func _apply_look() -> void:
 		mount_sprite.pixel_size = float(md["h"]) / th
 		mount_sprite.offset = Vector2(0, th * 0.5)
 		mount_sprite.visible = true
-		mount_sprite.modulate = dye.lerp(Color(1, 1, 1), 0.55)
+		mount_sprite.modulate = dye_c.lerp(Color(1, 1, 1), 0.55)
 		sprite.position = Vector3(0, 0.72, 0)
 		shadow.scale = Vector3(2.4, 1.0, 1.5)
 	else:
 		mount_sprite.visible = false
 		sprite.position = Vector3(0, 0, 0)
 		shadow.scale = Vector3(1.7, 1.0, 1.1)
+	if mount_trail != null:
+		var tc: Color = md.get("trail", Color(1.0, 0.85, 0.5))
+		mount_trail.color = tc
+	# v0.7.0 — 갓 · 무기 · 염색 · 오라 실제 비주얼 반영
+	var hd: Dictionary = GameData.HATS.get(hat, GameData.HATS["none"])
+	if hat_root != null:
+		if str(hd.get("style", "none")) == "none":
+			_clear_children(hat_root)
+			_hat_style = "none"
+			hat_root.visible = false
+		else:
+			_rebuild_hat(str(hd["style"]), hd["color"], float(hd.get("emis", 0.0)))
+			hat_root.visible = true
+	var wd: Dictionary = GameData.WEAPON_SKINS.get(weapon_skin, GameData.WEAPON_SKINS["none"])
+	if weapon_root != null:
+		if str(wd.get("style", "none")) == "none":
+			_clear_children(weapon_root)
+			_weapon_style = "none"
+			weapon_root.visible = false
+		else:
+			_rebuild_weapon(str(wd["style"]), wd["color"], float(wd.get("emis", 0.0)))
+			weapon_root.visible = true
+	var ad: Dictionary = GameData.AURAS.get(aura, GameData.AURAS["none"])
+	var ac: Color = ad["color"]
+	if aura_node != null:
+		if aura == "none":
+			aura_node.visible = false
+		else:
+			aura_node.visible = true
+			var am: StandardMaterial3D = aura_node.material_override
+			am.albedo_color = Color(ac.r, ac.g, ac.b, 0.26)
+	if aura_particles != null:
+		aura_particles.emitting = aura != "none"
+		if aura != "none":
+			aura_particles.color = ac
 	var rm: StandardMaterial3D = ring_node.material_override
 	var fam := GameData.synergy_family(deck)
 	var c: Color = GameData.family_color(fam) if fam != "" else Color(1.0, 0.85, 0.5)
+	if aura != "none":
+		c = ac
 	rm.albedo_color = Color(c.r, c.g, c.b, 0.5)
 
 func apply_save(save: Dictionary) -> void:
@@ -421,6 +724,59 @@ func apply_save(save: Dictionary) -> void:
 	if not mounts_owned.has(mount):
 		mounts_owned.append("none")
 		mount = "none"
+	# v0.7.0 — 갓 · 무기 외형 · 염색 · 오라
+	hat = str(save.get("hat", "none"))
+	if not GameData.HATS.has(hat):
+		hat = "none"
+	hats_owned = []
+	for hh in save.get("hats_owned", ["none"]):
+		if GameData.HATS.has(str(hh)) and not hats_owned.has(str(hh)):
+			hats_owned.append(str(hh))
+	if not hats_owned.has(hat):
+		hats_owned.append("none")
+		hat = "none"
+	weapon_skin = str(save.get("weapon_skin", "none"))
+	if not GameData.WEAPON_SKINS.has(weapon_skin):
+		weapon_skin = "none"
+	weapon_skins_owned = []
+	for ww in save.get("weapon_skins_owned", ["none"]):
+		if GameData.WEAPON_SKINS.has(str(ww)) and not weapon_skins_owned.has(str(ww)):
+			weapon_skins_owned.append(str(ww))
+	if not weapon_skins_owned.has(weapon_skin):
+		weapon_skins_owned.append("none")
+		weapon_skin = "none"
+	dye = str(save.get("dye", "none"))
+	if not GameData.DYES.has(dye):
+		dye = "none"
+	aura = str(save.get("aura", "none"))
+	if not GameData.AURAS.has(aura):
+		aura = "none"
+	auras_owned = []
+	for aa in save.get("auras_owned", ["none"]):
+		if GameData.AURAS.has(str(aa)) and not auras_owned.has(str(aa)):
+			auras_owned.append(str(aa))
+	if not auras_owned.has(aura):
+		auras_owned.append("none")
+		aura = "none"
+	guild_warehouse = {"stones": 0, "gistone": 0, "yeongdan_high": 0}
+	var gw_in = save.get("guild_warehouse", {})
+	if gw_in is Dictionary:
+		for wk in GameData.GUILD_WAREHOUSE_ORDER:
+			guild_warehouse[wk] = maxi(0, int((gw_in as Dictionary).get(wk, 0)))
+	guild_buffs = [0, 0, 0]
+	var gb_in = save.get("guild_buffs", [0, 0, 0])
+	if gb_in is Array:
+		for bi in GameData.GUILD_BUFFS.size():
+			guild_buffs[bi] = clampi(int(gb_in[bi]) if bi < gb_in.size() else 0, 0, int(GameData.GUILD_BUFFS[bi]["max"]))
+	world_boss_kills = maxi(0, int(save.get("world_boss_kills", 0)))
+	world_boss_best = {}
+	var wb_in = save.get("world_boss_best", {})
+	if wb_in is Dictionary:
+		for bid in GameData.WORLD_BOSS_ORDER:
+			var gtxt: String = str((wb_in as Dictionary).get(bid, ""))
+			if gtxt != "":
+				world_boss_best[bid] = gtxt
+	combo_total = maxi(0, int(save.get("combo_total", 0)))
 	codex = {}
 	var sc: Dictionary = save.get("codex", {})
 	for k in GameData.CODEX_ORDER:
@@ -486,6 +842,10 @@ func to_save() -> Dictionary:
 		"gear_inv": gear_inv.duplicate(true),
 		"talismans": talismans.duplicate(true), "tal_eq": tal_eq.duplicate(true),
 		"outfit": outfit, "mount": mount, "outfits_owned": outfits_owned.duplicate(), "mounts_owned": mounts_owned.duplicate(),
+		"hat": hat, "weapon_skin": weapon_skin, "dye": dye, "aura": aura,
+		"hats_owned": hats_owned.duplicate(), "weapon_skins_owned": weapon_skins_owned.duplicate(), "auras_owned": auras_owned.duplicate(),
+		"guild_warehouse": guild_warehouse.duplicate(), "guild_buffs": guild_buffs.duplicate(),
+		"world_boss_kills": world_boss_kills, "world_boss_best": world_boss_best.duplicate(), "combo_total": combo_total,
 		"codex": codex.duplicate(), "codex_kills": codex_kills.duplicate(), "zone_clear": zone_clear.duplicate(),
 		"guild_contrib": guild_contrib, "guild_lanterns": guild_lanterns.duplicate(), "guild_weekly_dmg": guild_weekly_dmg,
 		"guild_week_id": guild_week_id, "guild_weekly_claimed": guild_weekly_claimed,
@@ -646,6 +1006,9 @@ func recalc() -> void:
 		hp_mult += float(gd.get("hp_pct", 0.0)) * float(glv)
 		def_mult += float(gd.get("def_pct", 0.0)) * float(glv)
 		skill_mult += float(gd.get("skill_pct", 0.0)) * float(glv)
+	# v0.7.0 — 문파 공헌 버프 (전투의 가호: 공격력)
+	if guild_buffs.size() > 0:
+		atk_mult += float(GameData.GUILD_BUFFS[0]["per"]) * float(int(guild_buffs[0]))
 	# 수련의 탑 최고층 영구 보상
 	var tower_crit := 0.0
 	for tm in GameData.TOWER_MILESTONES:
@@ -813,7 +1176,7 @@ func gain_exp(amount: float) -> void:
 	if level >= 99:
 		exp = 0
 		return
-	exp += int(amount)
+	exp += int(round(amount * (1.0 + guild_exp_bonus())))
 	var ups := 0
 	while exp >= GameData.exp_needed(level) and level < 99:
 		exp -= GameData.exp_needed(level)
@@ -1152,9 +1515,22 @@ func _update_visual(delta: float) -> void:
 	sprite.scale = Vector3(1.0 + sq, 1.0 - sq, 1.0)
 	if not mount_sprite.visible:
 		mount_sprite.position = Vector3(lunge * 0.5, 0.0, 0.0)
-	var od: Dictionary = GameData.OUTFITS.get(outfit, GameData.OUTFITS["default"])
-	var dye: Color = od["dye"]
-	var col := Color(dye.r, dye.g, dye.b, 1.0)
+	# v0.7.0 — 갓·무기·오라·탈것 흔적을 스프라이트 위치/방향에 실시간 연동
+	if look_root != null:
+		look_root.position = Vector3(sprite.position.x, sprite.position.y, 0.0)
+		look_root.scale = Vector3(fsign, 1.0, 1.0)
+	if weapon_root != null and weapon_root.visible:
+		var wtarget: float = -0.3 + sin(atk_phase * PI) * -1.15
+		weapon_root.rotation.z = lerpf(weapon_root.rotation.z, wtarget, clampf(14.0 * delta, 0.0, 1.0))
+	if aura_node != null and aura_node.visible:
+		var psc: float = 1.0 + 0.06 * sin(time_alive * 3.2)
+		aura_node.scale = Vector3(psc, psc, 1.0)
+	if aura_particles != null and aura != "none":
+		aura_particles.position = Vector3(0.0, 1.35 + 0.06 * sin(time_alive * 2.5), 0.0)
+	if mount_trail != null:
+		mount_trail.emitting = mount_sprite.visible and moving
+	var dye_c: Color = effective_dye_color()
+	var col := Color(dye_c.r, dye_c.g, dye_c.b, 1.0)
 	if invuln > 0.0 and hurt_flash <= 0.0:
 		col = Color(1.0, 0.82, 0.82, 0.92)
 	if hurt_flash > 0.0:
@@ -1165,7 +1541,7 @@ func _update_visual(delta: float) -> void:
 		col = Color(0.6, 0.85, 1.0, 0.72)
 	sprite.modulate = col
 	if mount_sprite.visible:
-		mount_sprite.modulate = Color(dye.r, dye.g, dye.b, 1.0).lerp(Color(1, 1, 1), 0.55)
+		mount_sprite.modulate = Color(dye_c.r, dye_c.g, dye_c.b, 1.0).lerp(Color(1, 1, 1), 0.55)
 		if hurt_flash > 0.0:
 			mount_sprite.modulate = Color(1.0, 0.5, 0.45, 1.0)
 	elif dodge_inv > 0.0:

@@ -3,9 +3,9 @@ extends RefCounted
 ## 도깨비전: 여명록 — 게임 데이터 / 밸런스 / 정의 (100% 오리지널 한국 설화 세계관)
 
 const GAME_TITLE := "도깨비전: 여명록"
-const VERSION := "0.6.0"
+const VERSION := "0.7.0"
 const IMG := "res://assets/img/"
-const SAVE_VER := 6
+const SAVE_VER := 7
 
 # 재화 3각 순환: 엽전(필드 사냥 → 강화) · 금전(보스·문파·비경·거래소) · 돌파석(비경·분해 → 개방·돌파)
 const CUR_FIELD := "엽전"
@@ -27,8 +27,31 @@ const DECK_SIZE := 5
 const MAX_DECK := 6
 const SYNERGY_NEED := 3
 
-const STATUS_NAMES := {"burn": "화상", "shock": "감전", "bind": "속박", "curse": "저주"}
-const STATUS_COLORS := {"burn": Color(1.0, 0.5, 0.2), "shock": Color(0.78, 0.62, 1.0), "bind": Color(0.55, 0.9, 1.0), "curse": Color(0.85, 0.35, 0.9)}
+const STATUS_NAMES := {"burn": "화상", "shock": "감전", "bind": "속박", "curse": "저주", "mark": "표식", "bleed": "출혈"}
+const STATUS_COLORS := {"burn": Color(1.0, 0.5, 0.2), "shock": Color(0.78, 0.62, 1.0), "bind": Color(0.55, 0.9, 1.0), "curse": Color(0.85, 0.35, 0.9), "mark": Color(1.0, 0.84, 0.32), "bleed": Color(0.92, 0.18, 0.22)}
+## v0.7.0 — 상태이상 스택 (표식 3 · 출혈 5 · 화상 3 · 감전 2)
+const STATUS_MAX_STACKS := {"mark": 3, "bleed": 5, "burn": 3, "shock": 2}
+const STATUS_ICON_CHARS := {"mark": "표", "burn": "화", "shock": "감", "bleed": "출"}
+## v0.7.0 — 상태이상 연계 폭발 콤보 (원작 핵심: 표식·출혈·화상·감전)
+## a + b 조합이 모두 걸린 적에게 새 상태이상을 부여하면 두 상태이상을 소모하고 콤보가 폭발한다.
+const STATUS_COMBOS := [
+	{"id": "upfire", "a": "mark", "b": "burn", "name": "업화 폭발", "mult": 2.4, "radius": 3.0, "color": Color(1.0, 0.46, 0.14), "desc": "표식 + 화상 → 주위 3m 업화 폭발"},
+	{"id": "bloodthunder", "a": "shock", "b": "bleed", "name": "혈뢰 연쇄", "mult": 2.1, "radius": 3.6, "chain": 4, "color": Color(0.86, 0.28, 0.62), "desc": "감전 + 출혈 → 최대 4명 혈뢰 연쇄"},
+	{"id": "thunderflame", "a": "burn", "b": "shock", "name": "뇌염 충격", "mult": 2.6, "radius": 2.4, "stun": 1.2, "color": Color(0.72, 0.52, 1.0), "desc": "화상 + 감전 → 뇌염 충격 + 기절"},
+	{"id": "bloodmark", "a": "mark", "b": "bleed", "name": "혈인 참격", "mult": 2.0, "radius": 2.2, "color": Color(0.95, 0.22, 0.2), "desc": "표식 + 출혈 → 혈인 참격"},
+]
+
+static func status_combo_for(sa: String, sb: String) -> Dictionary:
+	for c in STATUS_COMBOS:
+		if (str(c["a"]) == sa and str(c["b"]) == sb) or (str(c["a"]) == sb and str(c["b"]) == sa):
+			return c
+	return {}
+
+static func status_combo_by_id(id: String) -> Dictionary:
+	for c in STATUS_COMBOS:
+		if str(c["id"]) == id:
+			return c
+	return {}
 
 const SKILLS := {
 	# ---- 화력 (불·폭발) ----
@@ -42,31 +65,31 @@ const SKILLS := {
 		"desc": "전방을 불꽃 검기로 2번 베어낸다. [화상] 부여",
 		"mult": 1.45, "hits": 2, "range": 4.4, "arc": 125.0, "status": "burn", "status_t": 4.0},
 	"meteor": {"name": "유성낙하", "fam": "fire", "icon": "sk_meteor.png", "cd": 10.0, "mp": 36.0, "kind": "field",
-		"desc": "하늘에서 유성이 떨어져 3번 폭발한다. [화상] 부여",
-		"mult": 1.35, "radius": 3.8, "pulses": 3, "status": "burn", "status_t": 4.0},
+		"desc": "하늘에서 유성이 떨어져 3번 폭발한다. [화상] + [표식] 부여",
+		"mult": 1.35, "radius": 3.8, "pulses": 3, "status": "burn", "status_t": 4.0, "status_b": "mark", "status_b_t": 6.0},
 	# ---- 질풍 (연타·이동) ----
 	"rush": {"name": "연풍연타", "fam": "wind", "icon": "sk_rush.png", "cd": 3.4, "mp": 10.0, "kind": "melee_multi",
-		"desc": "전방으로 빠른 연타 4회. 화상·감전 적에게 추가 피해",
-		"mult": 0.92, "hits": 4, "range": 3.5, "arc": 110.0, "bonus_status": 0.3},
+		"desc": "전방으로 빠른 연타 4회. [출혈] 부여 · 상태이상 적에게 추가 피해",
+		"mult": 0.92, "hits": 4, "range": 3.5, "arc": 110.0, "bonus_status": 0.3, "status_b": "bleed", "status_b_t": 4.0},
 	"galedash": {"name": "질풍돌진", "fam": "wind", "icon": "sk_galedash.png", "cd": 6.0, "mp": 20.0, "kind": "dash",
-		"desc": "전방으로 7.5m 돌진해 경로의 적을 베고 기세를 얻는다",
-		"mult": 2.5, "range": 7.5, "width": 2.6},
+		"desc": "전방으로 7.5m 돌진해 경로의 적을 베고 [출혈]을 남긴다",
+		"mult": 2.5, "range": 7.5, "width": 2.6, "status_b": "bleed", "status_b_t": 4.0},
 	"whirl": {"name": "광풍휘두르기", "fam": "wind", "icon": "sk_whirl.png", "cd": 5.0, "mp": 18.0, "kind": "aoe_self",
-		"desc": "회전하며 주위 3.4m를 녹색 바람으로 벤다",
-		"mult": 1.85, "radius": 3.4},
+		"desc": "회전하며 주위 3.4m를 녹색 바람으로 벤다. [출혈] 부여",
+		"mult": 1.85, "radius": 3.4, "status_b": "bleed", "status_b_t": 3.5},
 	"storm": {"name": "천풍난무", "fam": "wind", "icon": "sk_storm.png", "cd": 11.0, "mp": 38.0, "kind": "storm",
-		"desc": "주위 4m에 6연속 폭풍 베기. 상태이상 적에게 추가 피해",
-		"mult": 0.9, "hits": 6, "radius": 4.0, "bonus_status": 0.3},
+		"desc": "주위 4m에 6연속 폭풍 베기. [출혈] 부여 · 상태이상 적에게 추가 피해",
+		"mult": 0.9, "hits": 6, "radius": 4.0, "bonus_status": 0.3, "status_b": "bleed", "status_b_t": 4.0},
 	# ---- 주술 (제어·번개) ----
 	"thunder": {"name": "뇌전부", "fam": "curse", "icon": "sk_thunder.png", "cd": 5.0, "mp": 18.0, "kind": "chain_strike",
 		"desc": "적 3명에게 번개를 내리친다. [감전] 부여",
 		"mult": 1.95, "count": 3, "range": 11.0, "status": "shock", "status_t": 4.0},
 	"bind": {"name": "속박부", "fam": "curse", "icon": "sk_bind.png", "cd": 8.0, "mp": 24.0, "kind": "bind",
-		"desc": "대상 주변 2.6m를 봉인해 2.2초 [속박]하고 피해를 준다",
-		"mult": 1.1, "radius": 2.6, "stun": 2.2, "range": 11.0, "status": "bind", "status_t": 2.2},
+		"desc": "대상 주변 2.6m를 봉인해 2.2초 [속박] + [표식]을 남긴다",
+		"mult": 1.1, "radius": 2.6, "stun": 2.2, "range": 11.0, "status": "bind", "status_t": 2.2, "status_b": "mark", "status_b_t": 6.0},
 	"curse": {"name": "저주부", "fam": "curse", "icon": "sk_curse.png", "cd": 7.0, "mp": 22.0, "kind": "curse_aoe",
-		"desc": "대상 주변 3m에 [저주]를 걸어 6초간 받는 피해 +20%",
-		"mult": 1.3, "radius": 3.0, "range": 11.0, "status": "curse", "status_t": 6.0},
+		"desc": "대상 주변 3m에 [저주] + [표식]을 걸어 약화시킨다",
+		"mult": 1.3, "radius": 3.0, "range": 11.0, "status": "curse", "status_t": 6.0, "status_b": "mark", "status_b_t": 6.0},
 	"skylight": {"name": "낙뢰", "fam": "curse", "icon": "sk_skylight.png", "cd": 9.0, "mp": 34.0, "kind": "chain_strike",
 		"desc": "적 5명에게 연쇄 낙뢰. [감전] 부여",
 		"mult": 1.5, "count": 5, "range": 12.0, "status": "shock", "status_t": 4.0},
@@ -94,18 +117,18 @@ const SKILLS := {
 		"desc": "10초간 생명의 샘을 설치. 0.5초마다 체력 3% 회복 + 주위 적에게 피해",
 		"mult": 0.55, "radius": 3.6, "pulses": 20, "heal_pct": 0.03, "duration": 10.0},
 	"eclipse_advance": {"name": "월식 진격", "fam": "wind", "icon": "sk_eclipse_advance.png", "cd": 8.5, "mp": 30.0, "kind": "eclipse", "special": true,
-		"desc": "전방 8.5m 달빛 돌진(경로 베기). 지나간 자리에 2초 월식 장판 — [저주]",
-		"mult": 2.8, "range": 8.5, "radius": 2.4, "field_mult": 0.7, "field_pulses": 3, "status": "curse", "status_t": 4.0},
+		"desc": "전방 8.5m 달빛 돌진(경로 베기). 지나간 자리에 월식 장판 — [저주] + [출혈]",
+		"mult": 2.8, "range": 8.5, "radius": 2.4, "field_mult": 0.7, "field_pulses": 3, "status": "curse", "status_t": 4.0, "status_b": "bleed", "status_b_t": 4.0},
 }
 
 ## 각성비기 (같은 계열 3개 장착 시 자동 활성화 → 궁극기 슬롯)
 const ULTIMATES := {
-	"fire": {"name": "천화폭렬", "icon": "ult_fire.png", "desc": "주위 7m를 천화로 불태운다. [화상] 부여",
-		"mult": 7.0, "radius": 7.0, "status": "burn", "status_t": 5.0, "color": Color(1.0, 0.45, 0.18)},
-	"wind": {"name": "천풍난무", "icon": "ult_wind.png", "desc": "주위 적에게 천 번의 바람 칼날을 퍼붓는다 (8연타)",
-		"mult": 1.55, "hits": 8, "radius": 6.5, "color": Color(0.38, 0.95, 0.62)},
-	"curse": {"name": "뇌제강림", "icon": "ult_thunder.png", "desc": "적 6명에게 뇌제의 벼락을 내리친다. 상태이상 적에게 추가 피해",
-		"mult": 3.0, "count": 6, "range": 14.0, "status": "shock", "status_t": 5.0, "bonus_status": 0.35, "color": Color(0.75, 0.55, 1.0)},
+	"fire": {"name": "천화폭렬", "icon": "ult_fire.png", "desc": "주위 7m를 천화로 불태운다. [화상] + [표식] 부여",
+		"mult": 7.0, "radius": 7.0, "status": "burn", "status_t": 5.0, "status_b": "mark", "status_b_t": 6.0, "color": Color(1.0, 0.45, 0.18)},
+	"wind": {"name": "천풍난무", "icon": "ult_wind.png", "desc": "주위 적에게 천 번의 바람 칼날을 퍼붓는다 (8연타 · [출혈])",
+		"mult": 1.55, "hits": 8, "radius": 6.5, "status_b": "bleed", "status_b_t": 5.0, "color": Color(0.38, 0.95, 0.62)},
+	"curse": {"name": "뇌제강림", "icon": "ult_thunder.png", "desc": "적 6명에게 뇌제의 벼락을 내리친다. [감전] + [출혈] · 상태이상 적 추가 피해",
+		"mult": 3.0, "count": 6, "range": 14.0, "status": "shock", "status_t": 5.0, "status_b": "bleed", "status_b_t": 5.0, "bonus_status": 0.35, "color": Color(0.75, 0.55, 1.0)},
 	"guard": {"name": "금강결계", "icon": "ult_guard.png", "desc": "결계를 펼쳐 35% 회복 + 보호막 + 8초간 공격력 +40%",
 		"mult": 2.6, "radius": 5.0, "heal_pct": 0.35, "shield_pct": 0.40, "buff": 0.40, "buff_t": 8.0, "color": Color(1.0, 0.85, 0.42)},
 }
@@ -301,7 +324,59 @@ const MONSTERS := {
 		"exp": 540.0, "gold": [260, 460], "aggro": 9.5, "atk_range": 8.5, "atk_cd": 1.8, "radius": 0.95, "shadow": 0.9, "ranged": true, "elite": true},
 	"boss_pass": {"name": "귀문 대왕", "sprite": "mon_boss_pass.png", "h": 6.0, "hp": 8000.0, "atk": 235.0, "def": 52.0, "spd": 2.9,
 		"exp": 3200.0, "gold": [1300, 2300], "aggro": 16.0, "atk_range": 3.6, "atk_cd": 1.8, "radius": 2.2, "shadow": 2.4, "ranged": false, "boss": true},
+	# ---- v0.7.0 월드 보스 2종 (월드 보스 전용: 일반 필드 보스와 별도 트랙으로 등장) ----
+	"wboss_gumiho": {"name": "구미호 요왕", "sprite": "mon_boss_ruins.png", "h": 7.2, "hp": 3600.0, "atk": 120.0, "def": 30.0, "spd": 2.7,
+		"exp": 2100.0, "gold": [500, 900], "aggro": 20.0, "atk_range": 4.0, "atk_cd": 1.7, "radius": 2.5, "shadow": 2.8, "ranged": false, "boss": true, "world_boss": true},
+	"wboss_iron": {"name": "철갑 도깨비 장군", "sprite": "mon_boss_waste.png", "h": 7.6, "hp": 6800.0, "atk": 190.0, "def": 46.0, "spd": 2.5,
+		"exp": 4200.0, "gold": [900, 1600], "aggro": 20.0, "atk_range": 4.0, "atk_cd": 1.8, "radius": 2.6, "shadow": 2.9, "ranged": false, "boss": true, "world_boss": true},
 }
+
+## v0.7.0 — 필드 월드 보스 (특정 구역 제단에 일정 주기로 출현 · 기여도 등급 보상)
+const WORLD_BOSS_ORDER := ["gumiho", "iron"]
+const WORLD_BOSS_GRADE_RANK := {"C": 0, "B": 1, "A": 2, "S": 3}
+const WORLD_BOSS_GRADES := ["C", "B", "A", "S"]
+const WORLD_BOSS_THRESH_S := 0.25
+const WORLD_BOSS_THRESH_A := 0.12
+const WORLD_BOSS_THRESH_B := 0.04
+const WORLD_BOSSES := {
+	"gumiho": {
+		"id": "gumiho", "name": "구미호 요왕", "kind": "wboss_gumiho", "zone": "fog", "pos": Vector2(0.0, 2.6), "level": 22,
+		"spawn_cd": 60.0, "respawn_cd": 75.0, "accent": Color(1.0, 0.62, 0.82),
+		"intro": "월광 구미호 요왕이 안개 기슭 제단에 강림했다!",
+		"rewards": {
+			"S": {"gokok": 2, "legend_bp": 1, "yd_high": 2, "gi": 8, "coin": 5},
+			"A": {"gokok": 1, "legend_bp": 1, "yd_high": 1, "gi": 5, "coin": 3},
+			"B": {"gokok": 0, "legend_bp": 1, "yd_high": 1, "gi": 3, "coin": 2},
+			"C": {"gokok": 0, "legend_bp": 0, "yd_high": 0, "gi": 1, "coin": 1},
+		},
+	},
+	"iron": {
+		"id": "iron", "name": "철갑 도깨비 장군", "kind": "wboss_iron", "zone": "altar", "pos": Vector2(0.0, 3.2), "level": 36,
+		"spawn_cd": 70.0, "respawn_cd": 85.0, "accent": Color(1.0, 0.58, 0.28),
+		"intro": "철갑 도깨비 장군이 구름 제단에 강림했다!",
+		"rewards": {
+			"S": {"gokok": 3, "legend_bp": 2, "yd_high": 3, "gi": 12, "coin": 8},
+			"A": {"gokok": 2, "legend_bp": 1, "yd_high": 2, "gi": 8, "coin": 5},
+			"B": {"gokok": 1, "legend_bp": 1, "yd_high": 1, "gi": 4, "coin": 3},
+			"C": {"gokok": 0, "legend_bp": 0, "yd_high": 0, "gi": 2, "coin": 1},
+		},
+	},
+}
+
+static func world_boss_for_zone(zid: String) -> String:
+	for bid in WORLD_BOSS_ORDER:
+		if str(WORLD_BOSSES[bid]["zone"]) == zid:
+			return str(bid)
+	return ""
+
+static func world_boss_grade(ratio: float) -> String:
+	if ratio >= WORLD_BOSS_THRESH_S:
+		return "S"
+	if ratio >= WORLD_BOSS_THRESH_A:
+		return "A"
+	if ratio >= WORLD_BOSS_THRESH_B:
+		return "B"
+	return "C"
 
 ## v0.5.0 — Lv.1~99 몬스터 스탯 스케일 (hp·atk·def 각각 레벨 다항 곡선)
 static func monster_hp_mult(level: int) -> float:
@@ -399,7 +474,7 @@ const ZONES := {
 			{"name": "제5무리 · 사냥꾼 둔덕", "kind": "hunter", "center": Vector2(15.0, 8.0), "count": 5, "radius": 2.4},
 		],
 		"chests": [Vector2(-28.2, -14.2), Vector2(28.4, 14.2), Vector2(22.0, -14.8)],
-		"portal": Vector2(0.0, 16.4), "portal_to": "altar", "spawn_point": Vector2(0.0, 13.4),
+		"portal": Vector2(0.0, 16.4), "portal_to": "altar", "spawn_point": Vector2(0.0, 13.4), "world_boss": "gumiho",
 	},
 	"altar": {
 		"name": "구름 제단", "short": "제단", "sub": "제3 사냥터 · Lv.25~40", "gnd": "gnd_altar.jpg", "backdrop": "backdrop_altar.jpg",
@@ -414,7 +489,7 @@ const ZONES := {
 			{"name": "제5무리 · 제단 뒤편", "kind": "wraith", "center": Vector2(15.0, 8.0), "count": 5, "radius": 2.4},
 		],
 		"chests": [Vector2(-28.4, -14.4), Vector2(28.4, 14.4), Vector2(-27.8, 13.8)],
-		"portal": Vector2(0.0, 16.4), "portal_to": "waste", "spawn_point": Vector2(0.0, 13.4), "boss_pos": Vector2(0.0, -12.6), "boss_kind": "boss",
+		"portal": Vector2(0.0, 16.4), "portal_to": "waste", "spawn_point": Vector2(0.0, 13.4), "boss_pos": Vector2(0.0, -12.6), "boss_kind": "boss", "world_boss": "iron",
 	},
 	"waste": {
 		"name": "황무지 옛터", "short": "황무지", "sub": "제4 사냥터 · Lv.40~55", "gnd": "gnd_waste.jpg", "backdrop": "backdrop_waste.jpg",
@@ -648,12 +723,56 @@ const OUTFITS := {
 	"gold": {"name": "금광 도포", "dye": Color(1.12, 1.02, 0.72), "desc": "여명 금빛 염색"},
 	"shadow": {"name": "묵야 도포", "dye": Color(0.62, 0.62, 0.86), "desc": "밤안개 염색"},
 }
-const MOUNT_ORDER := ["none", "tiger", "lion"]
+const MOUNT_ORDER := ["none", "tiger", "lion", "cloudtiger", "blackhorse", "crane"]
 const MOUNTS := {
 	"none": {"name": "없음", "sprite": "", "h": 0.0, "desc": "직접 걸어 다닙니다"},
-	"tiger": {"name": "산군 호랑이", "sprite": "mount_tiger.png", "h": 2.3, "desc": "산을 다스리는 신통한 호랑이"},
-	"lion": {"name": "구름 해태", "sprite": "mount_lion.png", "h": 2.3, "desc": "구름을 타고 다니는 해태"},
+	"tiger": {"name": "산군 호랑이", "sprite": "mount_tiger.png", "h": 2.3, "trail": Color(1.0, 0.78, 0.36), "desc": "산을 다스리는 신통한 호랑이"},
+	"lion": {"name": "구름 해태", "sprite": "mount_lion.png", "h": 2.3, "trail": Color(0.82, 0.92, 1.0), "desc": "구름을 타고 다니는 해태"},
+	"cloudtiger": {"name": "구름 호랑이", "sprite": "mount_cloudtiger.png", "h": 2.5, "trail": Color(0.68, 0.94, 1.0), "desc": "구름 갈기를 휘날리는 신수 호랑이"},
+	"blackhorse": {"name": "흑풍마", "sprite": "mount_blackhorse.png", "h": 2.5, "trail": Color(0.66, 0.42, 0.98), "desc": "흑풍을 가르는 검은 준마"},
+	"crane": {"name": "청학", "sprite": "mount_crane.png", "h": 2.6, "trail": Color(0.42, 0.86, 1.0), "desc": "하늘을 나는 청빛 선학"},
 }
+
+# ---------------- v0.7.0 외형 확장: 갓 · 무기 외형 · 염색 · 오라 (능력치 없는 순수 꾸미기) ----------------
+const HAT_ORDER := ["none", "gat", "satgat", "hwangwan", "yeomyeong"]
+const HATS := {
+	"none": {"name": "없음", "desc": "머리 장식 없음", "color": Color(0, 0, 0, 0), "style": "none"},
+	"gat": {"name": "흑립 갓", "desc": "선비의 검은 챙 넓은 갓", "color": Color(0.10, 0.10, 0.13), "style": "gat"},
+	"satgat": {"name": "대나무 삿갓", "desc": "대숲 바람을 담은 삿갓", "color": Color(0.86, 0.74, 0.42), "style": "satgat"},
+	"hwangwan": {"name": "금관 화관", "desc": "여명을 빚은 황금 빛 관", "color": Color(1.0, 0.82, 0.32), "style": "crown", "emis": 0.8},
+	"yeomyeong": {"name": "여명 투관", "desc": "은빛 새벽 갓끈 장식", "color": Color(0.72, 0.86, 1.0), "style": "crown", "emis": 0.9},
+}
+const WEAPON_SKIN_ORDER := ["none", "dawn_sword", "thunder_fan", "flame_staff", "moon_bow"]
+const WEAPON_SKINS := {
+	"none": {"name": "없음", "desc": "기본 외형 (무기 표시 없음)", "color": Color(0, 0, 0, 0), "style": "none"},
+	"dawn_sword": {"name": "여명검", "desc": "금빛 여명이 서린 장검", "color": Color(1.0, 0.84, 0.42), "style": "sword", "emis": 1.0},
+	"thunder_fan": {"name": "뇌전 부채", "desc": "보라 번개가 튀는 부채", "color": Color(0.72, 0.58, 1.0), "style": "fan", "emis": 1.0},
+	"flame_staff": {"name": "화염 지팡이", "desc": "불씨가 타오르는 지팡이", "color": Color(1.0, 0.5, 0.2), "style": "staff", "emis": 1.1},
+	"moon_bow": {"name": "월광궁", "desc": "청월을 쏘는 은빛 활", "color": Color(0.62, 0.9, 1.0), "style": "bow", "emis": 1.0},
+}
+const DYE_ORDER := ["none", "sakura", "midnight", "emerald", "royal"]
+const DYES := {
+	"none": {"name": "기본 염색", "desc": "도포 고유 색", "tint": Color(1.0, 1.0, 1.0)},
+	"sakura": {"name": "벚꽃빛", "desc": "분홍빛 엷은 물들임", "tint": Color(1.18, 0.84, 0.96)},
+	"midnight": {"name": "청야빛", "desc": "짙은 푸른 밤빛", "tint": Color(0.74, 0.84, 1.18)},
+	"emerald": {"name": "벽옥빛", "desc": "맑은 옥빛 물들임", "tint": Color(0.78, 1.16, 0.92)},
+	"royal": {"name": "자금빛", "desc": "귀한 자줏빛 금빛", "tint": Color(1.14, 0.82, 1.12)},
+}
+const AURA_ORDER := ["none", "dawn", "flame", "frost", "storm"]
+const AURAS := {
+	"none": {"name": "없음", "desc": "오라 표시 없음", "color": Color(0, 0, 0, 0)},
+	"dawn": {"name": "여명 오라", "desc": "금빛 여명이 감도는 오라", "color": Color(1.0, 0.82, 0.4)},
+	"flame": {"name": "화염 오라", "desc": "붉은 불꽃이 타오는 오라", "color": Color(1.0, 0.4, 0.16)},
+	"frost": {"name": "빙월 오라", "desc": "푸른 달빛 서리는 오라", "color": Color(0.5, 0.82, 1.0)},
+	"storm": {"name": "뇌풍 오라", "desc": "보랏빛 번개가 감도는 오라", "color": Color(0.68, 0.5, 1.0)},
+}
+
+static func effective_dye(outfit_id: String, dye_id: String) -> Color:
+	var od: Dictionary = OUTFITS.get(outfit_id, OUTFITS["default"])
+	var base: Color = od["dye"]
+	var dd: Dictionary = DYES.get(dye_id, DYES["none"])
+	var t: Color = dd["tint"]
+	return Color(clampf(base.r * t.r, 0.2, 1.6), clampf(base.g * t.g, 0.2, 1.6), clampf(base.b * t.b, 0.2, 1.6), 1.0)
 
 # ---------------- 부적(가호) 세트 ----------------
 const TAL_SET_ORDER := ["rabbit", "lotus", "dokkaebi", "butterfly", "phoenix"]
@@ -779,6 +898,33 @@ const GUILD_SKILL_SHOP := [
 	{"id": "skill_life_spring", "skill": "life_spring", "name": "특수 도술 · 생명의 샘", "desc": "10초 회복·피해 장판", "cost": 80, "tokens": 2, "icon": "sk_life_spring.png", "color": Color(0.42, 0.92, 0.6)},
 	{"id": "skill_eclipse_advance", "skill": "eclipse_advance", "name": "특수 도술 · 월식 진격", "desc": "돌진 + 월식 장판 [저주]", "cost": 80, "tokens": 2, "icon": "sk_eclipse_advance.png", "color": Color(0.55, 0.88, 1.0)},
 ]
+## v0.7.0 — 문파 창고(재물 보관 · 창고 포인트) + 문파 공헌 버프 3종(공격력/경험치/드랍률)
+const GUILD_WAREHOUSE_ORDER := ["stones", "gistone", "yeongdan_high"]
+const GUILD_WAREHOUSE := {
+	"stones": {"name": "강화석", "unit": 5, "points": 2, "icon": "icon_stone.png", "field": "stones"},
+	"gistone": {"name": "기운석", "unit": 1, "points": 3, "icon": "icon_gi.png", "field": "gi_stones"},
+	"yeongdan_high": {"name": "상급 영단", "unit": 1, "points": 6, "icon": "icon_yeongdan_high.png", "field": "yeongdan_high"},
+}
+const GUILD_BUFFS := [
+	{"id": "atk", "name": "전투의 가호", "desc": "공격력 +4% / Lv (최대 Lv.5)", "max": 5, "cost_base": 30, "cost_grow": 20, "per": 0.04, "color": Color(1.0, 0.55, 0.35)},
+	{"id": "exp", "name": "수련의 가호", "desc": "경험치 획득 +5% / Lv (최대 Lv.5)", "max": 5, "cost_base": 35, "cost_grow": 20, "per": 0.05, "color": Color(0.55, 0.85, 1.0)},
+	{"id": "drop", "name": "수확의 가호", "desc": "엽전·드랍률 +4% / Lv (최대 Lv.5)", "max": 5, "cost_base": 35, "cost_grow": 20, "per": 0.04, "color": Color(1.0, 0.82, 0.4)},
+]
+const GUILD_BUFF_MAX := 5
+
+static func guild_buff_cost(idx: int, lv: int) -> int:
+	if idx < 0 or idx >= GUILD_BUFFS.size():
+		return 0
+	var bd: Dictionary = GUILD_BUFFS[idx]
+	if lv >= int(bd["max"]):
+		return 0
+	return int(bd["cost_base"]) + lv * int(bd["cost_grow"])
+
+static func guild_warehouse_points(wh: Dictionary) -> int:
+	var pts := 0
+	for k in GUILD_WAREHOUSE_ORDER:
+		pts += int(wh.get(k, 0)) * int(GUILD_WAREHOUSE[k]["points"])
+	return pts
 
 # =====================================================================
 #  v0.4.0 — 기운 발현(별자리 노드) · 내면의 길(잠재 옵션 감정)
@@ -1591,6 +1737,10 @@ static func new_save() -> Dictionary:
 		"equipped": {"weapon": null, "armor": null, "helm": null, "gloves": null, "bracelet": null, "belt": null}, "gear_inv": [],
 		"talismans": [], "tal_eq": [null, null, null, null, null],
 		"outfit": "default", "mount": "none", "outfits_owned": ["default"], "mounts_owned": ["none"],
+		"hat": "none", "weapon_skin": "none", "dye": "none", "aura": "none",
+		"hats_owned": ["none"], "weapon_skins_owned": ["none"], "auras_owned": ["none"],
+		"guild_warehouse": {"stones": 0, "gistone": 0, "yeongdan_high": 0}, "guild_buffs": [0, 0, 0],
+		"world_boss_kills": 0, "world_boss_best": {}, "combo_total": 0,
 		"codex": codex, "codex_kills": ck, "chests": chests, "zone_clear": zc,
 		"guild_contrib": 0, "guild_lanterns": [0, 0, 0], "guild_weekly_dmg": 0.0, "guild_week_id": 0, "guild_weekly_claimed": false,
 		"quest_idx": 0, "quest_prog": 0, "zone": "village", "pos": [-6.0, 2.4],

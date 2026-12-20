@@ -1,5 +1,5 @@
 ; Engine configuration file.
-; 도깨비전: 여명록 — 2.5D K-판타지 도깨비 RPG (v0.6.0)
+; 도깨비전: 여명록 — 2.5D K-판타지 도깨비 RPG (v0.7.0)
 
 config_version=5
 
@@ -7,7 +7,7 @@ config_version=5
 
 config/name="도깨비전: 여명록"
 config/description="오리지널 한국 설화 K-판타지 2.5D 액션 RPG — 무직업 4계열 도술 덱·각성비기·안개보 회피·3D 월드"
-config/version="0.6.0"
+config/version="0.7.0"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.png"

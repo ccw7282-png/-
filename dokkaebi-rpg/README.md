@@ -1,11 +1,39 @@
 # 👹 도깨비전 : 여명록 (Dokkaebi Chronicle: Dawn Record)
 
-**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.6.0 (문파전 3종 대보강 · 가호 5종 · 이면 사냥터 · 세트 장비 · 숙제 · 전투 BGM)**
+**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.7.0 (상태이상 연계 콤보 · 월드 보스 2종 · 8구역 분위기 · 외형 실제 비주얼 연동 · 문파 창고/공헌 버프 · UI 정리)**
 
 Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.5D(K-판타지) 액션 RPG입니다.
 3D 한옥 마을·대나무숲·안개 고개·혈월 제단 위에 **2D 빌보드 스프라이트**(`Sprite3D`)로 캐릭터·요괴·보스·상자를 올린
 **2.5D 하이브리드 비주얼**과, 무직업 4계열 도술 덱·각성비기(궁극기)·안개보 회피·후판정 보스전을 구현했습니다.
 세계관·명칭·스토리·아트·사운드는 **100% 오리지널 제작물**이며 특정 상용 게임의 고유 명사·이미지를 사용하지 않습니다.
+
+### 🔥 v0.7.0 — 상태이상 연계 콤보 · 월드 보스 · 외형 실제 반영 · 문파 창고/버프
+
+| 타이틀 (v0.7.0) | 테스트 패널 (4열 29버튼 — 월드 보스·연계 콤보) | 연계 콤보 — 표식 + 화상 → **업화 폭발!** |
+|---|---|---|
+| ![title070](docs/screenshots_v0.7.0/01_title_v070.png) | ![test070](docs/screenshots_v0.7.0/03_test_modal_v070.png) | ![combo070](docs/screenshots_v0.7.0/04_combo_upfire_v070.png) |
+
+| 안개 기슭 분위기 · 월드 보스 [구미호 요왕] 강림 | 구미호 요왕 전투 (월드 보스 전용 체력바·기여도) | 구름 제단 — [철갑 도깨비 장군] 강림 |
+|---|---|---|
+| ![wb1](docs/screenshots_v0.7.0/07_worldboss_gumiho_v070.png) | ![wb2](docs/screenshots_v0.7.0/08_worldboss_gumiho_battle_v070.png) | ![wb3](docs/screenshots_v0.7.0/25_worldboss_iron_v070.png) |
+
+| 철갑 도깨비 장군 전투 — 기여도 35% S등급 | 메뉴 [외형] 탭 — 도포·갓·무기·염색·오라·탈것 31종 | 외형 선택 즉시 반영 (적월 도포·청야빛·흑립 갓·여명검·여명 오라·구름 호랑이) |
+|---|---|---|
+| ![wb4](docs/screenshots_v0.7.0/26_worldboss_iron_battle_v070.png) | ![outfit1](docs/screenshots_v0.7.0/09_outfit_tab_v070.png) | ![outfit2](docs/screenshots_v0.7.0/10_outfit_selected_v070.png) |
+
+| 필드 — 구름 호랑이 탑승 | 탈것 질주 모션·흔적 | 필드 — 흑풍마 / 청학 |
+|---|---|---|
+| ![mount1](docs/screenshots_v0.7.0/11_field_cloudtiger_v070.png) | ![mount2](docs/screenshots_v0.7.0/12_field_mount_motion_v070.png) | ![mount3](docs/screenshots_v0.7.0/14_field_blackhorse_v070.png) |
+
+| 메뉴 [문파] 탭 — 창고·공헌 버프 3종·전장·상점 | 문파 창고 보관 + 공헌 버프 3종 활성화 | 메뉴 14탭 컴팩트 정렬 (겹침 없음) — 스킬 덱 탭 |
+|---|---|---|
+| ![guild1](docs/screenshots_v0.7.0/16_guild_tab_v070.png) | ![guild2](docs/screenshots_v0.7.0/17_guild_buffs_v070.png) | ![deck](docs/screenshots_v0.7.0/23_deck_tab_v070.png) |
+
+| 황무지 옛터 | 독기 동굴 | 귀문관 고갯마루 |
+|---|---|---|
+| ![waste](docs/screenshots_v0.7.0/27_waste_atmosphere_v070.png) | ![cave](docs/screenshots_v0.7.0/28_cave_atmosphere_v070.png) | ![pass](docs/screenshots_v0.7.0/30_pass_atmosphere_v070.png) |
+
+> v0.7.0 상세: `docs/RELEASE_NOTES_v0.7.0.md` · 자동 테스트 **770 통과 / 0 실패** · 웹 검수 30장 `docs/screenshots_v0.7.0/`.
 
 ### 👹 v0.6.0 — 문파전 3종 대보강 · 가호(수호령) 5종 · 이면 사냥터 · 전투 BGM
 
@@ -111,14 +139,15 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.
 |---|---|---|
 | ![deck](docs/screenshots_v0.4.0/27_menu_deck_v4.png) | ![modal](docs/screenshots_v0.4.0/25_dungeon_modal_v4.png) | ![field](docs/screenshots_v0.4.0/26_field_battle_v4.png) |
 
-> v0.1.0 스크린샷은 `docs/screenshots/`, v0.2.0 21장은 `docs/screenshots_v0.2.0/`, v0.3.0 26장은 `docs/screenshots_v0.3.0/`, v0.4.0 29장은 `docs/screenshots_v0.4.0/`, v0.4.1 5장은 `docs/screenshots_v0.4.1/`, v0.5.0 18장은 `docs/screenshots_v0.5.0/`에 있습니다.
+> v0.1.0 스크린샷은 `docs/screenshots/`, v0.2.0 21장은 `docs/screenshots_v0.2.0/`, v0.3.0 26장은 `docs/screenshots_v0.3.0/`, v0.4.0 29장은 `docs/screenshots_v0.4.0/`, v0.4.1 5장은 `docs/screenshots_v0.4.1/`, v0.5.0 18장은 `docs/screenshots_v0.5.0/`, v0.6.0 24장은 `docs/screenshots_v0.6.0/`, v0.7.0 30장은 `docs/screenshots_v0.7.0/`에 있습니다.
 
 ## 📲 설치
 
-- 파일: **`dokkaebi-rpg-v0.5.0.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36, versionCode 6)
+- 파일: **`dokkaebi-rpg-v0.7.0.apk`** (arm64-v8a, Android 7.0+ / targetSdk 36, versionCode 8)
 - 패키지명: `com.siuju.dokkaebirpg` · 앱 이름: **도깨비전: 여명록** · 가로(landscape) 전용
 - 서명: 자체 서명 릴리즈 키 (**APK Signature Scheme v2/v3** `apksigner verify` 통과)
-- 크기: **52.7MB** — v0.5.0부터 스프라이트 시트·바닥·배경 텍스처를 손실 WebP(품질 0.82)로 임포트해 대확장에도 이전 버전(56.8MB)보다 작습니다.
+- 크기: **56,154,268 bytes** (WebP 경량화 유지, 신규 탈것 3종·효과음 포함)
+- SHA-256: `17fea92103c6eebc968ddbd3c248ae56d686540f0367e44b7cee1a8e8371e531`
 - 설치: APK를 폰으로 받아 탭 → *출처를 알 수 없는 앱 설치* 허용.
   Play Protect가 "보안 위험" 경고를 띄우면 **"무시하고 설치(계속)"** 를 선택하세요. (자체 서명 APK라 정상)
 
@@ -242,11 +271,11 @@ Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.
 # 2) 웹 export + Playwright Chromium(WebGL2) 스크린샷 검수
 godot --headless --path . --export-release "Web" build/web/index.html
 export LD_LIBRARY_PATH=/workspace/sysroot/usr/lib/x86_64-linux-gnu PLAYWRIGHT_BROWSERS_PATH=/workspace/.pw TMPDIR=/workspace/tmpbig
-python3 tools/web_shot_v3.py A && python3 tools/web_shot_v3.py B && python3 tools/web_shot_v3.py C && python3 tools/web_shot_v3.py D
+python3 tools/web_shot_v8.py A && python3 tools/web_shot_v8.py B && python3 tools/web_shot_v8.py C && python3 tools/web_shot_v8.py D
 
 # 3) Android APK (릴리즈 키스토어는 저장소에 포함하지 않음)
-tools/build_apk.sh build/dokkaebi-rpg-v0.4.1.apk
-apksigner verify --verbose build/dokkaebi-rpg-v0.4.1.apk
+tools/build_apk.sh build/dokkaebi-rpg-v0.7.0.apk
+apksigner verify --verbose build/dokkaebi-rpg-v0.7.0.apk
 ```
 
 ### 자동 테스트 항목 (`tests/TestRunner.gd`, 367 checks · fails=0)

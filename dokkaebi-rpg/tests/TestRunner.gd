@@ -728,6 +728,7 @@ func _ready() -> void:
 	p2.yeongdan = {"low": 5, "mid": 2, "high": 1}
 	var g_yd: int = p2.gold
 	var st_yd: int = p2.stones
+	seed(4242)
 	var lines_low: Array = w2.open_yeongdan_tier("low", 10)
 	_check(p2.yeongdan["low"] == 0 and lines_low.size() > 0, "open_yeongdan_tier(10) opens all 5 owned low orbs and returns results")
 	_check(p2.gold > g_yd and p2.stones > st_yd, "opening low yeongdan grants gold and enhance stones")
@@ -864,7 +865,7 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.test_btn_rects.size() == 27, "TEST modal renders 27 buttons (26 actions + close) in 4 columns")
+	_check(main.hud.test_btn_rects.size() == 29, "TEST modal renders 29 buttons (28 actions + close) in 4 columns")
 	main.hud.modal_open = false
 
 	# ---------------- 24. 상단 지역 배너/토스트 지원 문자 (이모지 네모 깨짐 수정) ----------------
@@ -982,7 +983,7 @@ func _ready() -> void:
 	p2.dead = false
 
 	# ---------------- 26. GameData v0.3.0 정적 검증 ----------------
-	_check(GameData.VERSION == "0.6.0" and GameData.SAVE_VER == 6, "GameData VERSION 0.6.0 / SAVE_VER 6")
+	_check(GameData.VERSION == "0.7.0" and GameData.SAVE_VER == 7, "GameData VERSION 0.7.0 / SAVE_VER 7")
 	_check(GameData.RARITY_NAMES.size() == 5 and GameData.RARITY_NAMES[4] == "전설", "rarity tier adds 전설 (5 tiers)")
 	var t26_ids: Array = GameData.blueprint_all_ids()
 	_check(t26_ids.size() == 27, "27 blueprints exist (희귀·영웅·전설 x 9부위) [%d]" % t26_ids.size())
@@ -1450,7 +1451,7 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(main.hud.test_btn_rects.size() == 27, "TEST modal renders 27 buttons (26 actions + close) in 4 columns")
+	_check(main.hud.test_btn_rects.size() == 29, "TEST modal renders 29 buttons (28 actions + close) in 4 columns")
 	var t33_has_offline := false
 	for t33_b in main.hud.test_btn_rects:
 		if str(t33_b["action"]) == "offline":
@@ -1465,7 +1466,7 @@ func _ready() -> void:
 	w2.save_game()
 	var t34_raw: String = FileAccess.get_file_as_string("user://save.json")
 	var t34_d: Dictionary = JSON.parse_string(t34_raw)
-	_check(int(t34_d.get("ver", 0)) == 6 and int(t34_d.get("saved_at", 0)) > 0, "save v6 stores saved_at timestamp")
+	_check(int(t34_d.get("ver", 0)) == 7 and int(t34_d.get("saved_at", 0)) > 0, "save v6 stores saved_at timestamp")
 	_check(int(t34_d.get("gold_coin", -1)) == 77 and int(t34_d.get("tower_best", 0)) == 3 and t34_d.has("blueprints") and t34_d.has("market_listings") and t34_d.has("dungeon_best"), "save v3 stores 금전/도안/탑기록/거래소/비경기록")
 	# 저장 시각을 2시간 전으로 조작 후 재시작 시뮬레이션
 	t34_d["saved_at"] = int(Time.get_unix_time_from_system()) - 7200
@@ -2108,7 +2109,7 @@ func _ready() -> void:
 	w2.pending_offline = {}
 	w2.save_game()
 	var t41_d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t41_d.get("ver", 0)) == 6 and int(t41_d.get("gi_stones", -1)) == 42 and int(t41_d.get("sect_tokens", -1)) == 7 and int(t41_d.get("skill_awaken_lv", -1)) == 3, "save v6 stores 기운석·증표·도술 각성")
+	_check(int(t41_d.get("ver", 0)) == 7 and int(t41_d.get("gi_stones", -1)) == 42 and int(t41_d.get("sect_tokens", -1)) == 7 and int(t41_d.get("skill_awaken_lv", -1)) == 3, "save v6 stores 기운석·증표·도술 각성")
 	_check(t41_d.has("skill_bt") and t41_d.has("gi_nodes") and t41_d.has("inner_path") and t41_d.has("arena_best") and t41_d.has("arena_clears"), "save v4 stores 도술 돌파·기운 노드·내면의 길·전장 기록")
 	main.show_title()
 	await get_tree().process_frame
@@ -2646,7 +2647,7 @@ func _ready() -> void:
 	t58_w.save_game()
 	await get_tree().process_frame
 	var t58_d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t58_d.get("ver", 0)) == 6 and t58_d["chests"].has("pass") and (t58_d["chests"]["cave"] as Array).size() == 3, "v0.6: 저장 v6 — 8개 구역 상자 상태 포함 · 이어하기 호환")
+	_check(int(t58_d.get("ver", 0)) == 7 and t58_d["chests"].has("pass") and (t58_d["chests"]["cave"] as Array).size() == 3, "v0.6: 저장 v6 — 8개 구역 상자 상태 포함 · 이어하기 호환")
 	var menu5: Menu = main.menu
 	main.open_menu(0)
 	await get_tree().process_frame
@@ -2674,7 +2675,7 @@ func _ready() -> void:
 	var w6: World = main.world
 	var p6: Player = w6.player
 	var menu6: Menu = main.menu
-	_check(GameData.VERSION == "0.6.0" and GameData.SAVE_VER == 6 and GameData.ARENA_ORDER.size() == 3 and GameData.ARENA_ORDER[2] == "arena_trial", "v0.6: 버전 0.6.0 · 저장 v6 · 문파전 3종")
+	_check(GameData.VERSION == "0.7.0" and GameData.SAVE_VER == 7 and GameData.ARENA_ORDER.size() == 3 and GameData.ARENA_ORDER[2] == "arena_trial", "v0.7: 버전 0.7.0 · 저장 v7 · 문파전 3종")
 	# --- 보상 감소 공식 ---
 	_check(GameData.reward_state(1000.0, 1400.0) == "high_risk" and absf(GameData.reward_factor(1000.0, 1400.0) - 0.2) < 0.0001, "v0.6: 권장 전투력이 내 전투력보다 30%% 초과 → 보상 20%% (고위험)")
 	_check(GameData.reward_state(1000.0, 1000.0) == "normal" and absf(GameData.reward_factor(1000.0, 1000.0) - 1.0) < 0.0001, "v0.6: 권장 전투력 근접 → 보상 100%%")
@@ -2974,7 +2975,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	w6.save_game()
 	var t59_sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t59_sd.get("ver", 0)) == 6 and int(t59_sd.get("gokok", -1)) == 7 and int(t59_sd.get("mirror_best", -1)) == 5 and str(t59_sd.get("guardian_eq", "")) == "lotus", "v0.6: 저장 v6 — 곡옥·이면·가호 장착 저장")
+	_check(int(t59_sd.get("ver", 0)) == 7 and int(t59_sd.get("gokok", -1)) == 7 and int(t59_sd.get("mirror_best", -1)) == 5 and str(t59_sd.get("guardian_eq", "")) == "lotus", "v0.6: 저장 v6 — 곡옥·이면·가호 장착 저장")
 	_check(t59_sd.has("guardians") and t59_sd.has("daily_prog") and t59_sd.has("weekly_prog") and int(t59_sd["daily_key"]) != 0, "v0.6: 저장 v6 — 가호·숙제 진행/키 저장")
 	main.show_title()
 	await get_tree().process_frame
@@ -3011,6 +3012,205 @@ func _ready() -> void:
 	main.hud.queue_redraw()
 	await get_tree().process_frame
 	_check(true, "v0.6: 확장 HUD(보상 경고·3종 전장 바) 렌더 완료")
+
+	# ---------------- 60. v0.7.0 — 상태이상 연계 · 월드 보스 · 외형 실제 반영 · 문파 창고/버프 · UI 정렬 ----------------
+	var w7: World = main.world
+	var p7: Player = w7.player
+	_check(GameData.STATUS_NAMES.has("mark") and GameData.STATUS_NAMES["mark"] == "표식" and GameData.STATUS_NAMES.has("bleed") and GameData.STATUS_NAMES["bleed"] == "출혈", "v0.7: 상태이상 표식·출혈 정의")
+	_check(GameData.STATUS_COMBOS.size() == 4 and str(GameData.status_combo_for("mark", "burn").get("name", "")) == "업화 폭발" and str(GameData.status_combo_for("shock", "bleed").get("name", "")) == "혈뢰 연쇄" and str(GameData.status_combo_for("burn", "shock").get("name", "")) == "뇌염 충격", "v0.7: 연계 콤보 4종 (업화 폭발·혈뢰 연쇄·뇌염 충격·혈인 참격)")
+	var cm := Monster.new()
+	cm.setup(w7, "kid", 5, p7.pos + Vector2(2.2, 0.0), 8.0)
+	w7.add_child(cm)
+	w7.monsters.append(cm)
+	cm.apply_status("mark", 8.0, p7.atk * 0.45)
+	cm.apply_status("mark", 8.0, p7.atk * 0.45)
+	cm.apply_status("mark", 8.0, p7.atk * 0.45)
+	cm.apply_status("mark", 8.0, p7.atk * 0.45)
+	_check(cm.mark_stacks == 3 and cm.mark_t > 0.0, "v0.7: 표식 스택 최대 3 중첩")
+	_check(cm.status_icons.size() == 4 and cm.status_icons[0].visible and str(cm.status_icons[0].text).begins_with("표"), "v0.7: 몬스터 머리 위 상태이상 아이콘·스택 표시")
+	var t7_combo_before: int = p7.combo_total
+	var t7_hp_before: float = cm.hp
+	cm.apply_status("burn", 6.0, p7.atk * 0.45)
+	_check(p7.combo_total == t7_combo_before + 1 and w7.combo_last == "업화 폭발" and cm.hp < t7_hp_before, "v0.7: 표식 + 화상 → 업화 폭발 연계 발동")
+	_check(cm.mark_t == 0.0 and cm.burn_t == 0.0, "v0.7: 연계 폭발 시 짝 상태이상 소모")
+	cm.apply_status("shock", 6.0)
+	cm.apply_status("bleed", 6.0, p7.atk * 0.45)
+	_check(w7.combo_last == "혈뢰 연쇄", "v0.7: 감전 + 출혈 → 혈뢰 연쇄")
+	cm.apply_status("burn", 6.0, p7.atk)
+	cm.apply_status("shock", 6.0)
+	_check(w7.combo_last == "뇌염 충격", "v0.7: 화상 + 감전 → 뇌염 충격")
+	cm.apply_status("bleed", 6.0, p7.atk * 0.45)
+	cm.apply_status("bleed", 6.0, p7.atk * 0.45)
+	cm.apply_status("mark", 6.0)
+	_check(w7.combo_last == "혈인 참격", "v0.7: 표식 + 출혈 → 혈인 참격")
+	var cm2 := Monster.new()
+	cm2.setup(w7, "kid", 5, p7.pos + Vector2(-2.2, 0.0), 8.0)
+	w7.add_child(cm2)
+	w7.monsters.append(cm2)
+	var t7_dot0: float = cm2.hp
+	cm2.spawn_t = 0.0
+	cm2.apply_status("bleed", 5.0, p7.atk * 0.8)
+	cm2.bleed_stacks = 3
+	for k in 30:
+		cm2.update(0.05)
+	_check(cm2.hp < t7_dot0, "v0.7: 출혈 지속 피해")
+	_check(str(GameData.SKILLS["meteor"].get("status_b", "")) == "mark" and str(GameData.SKILLS["rush"].get("status_b", "")) == "bleed" and str(GameData.SKILLS["bind"].get("status_b", "")) == "mark", "v0.7: 도술별 표식·출혈 부여 속성")
+	_check(GameData.world_boss_for_zone("fog") == "gumiho" and GameData.world_boss_for_zone("altar") == "iron", "v0.7: 구역별 월드 보스 배정 (안개 기슭·구름 제단)")
+	_check(GameData.world_boss_grade(0.30) == "S" and GameData.world_boss_grade(0.15) == "A" and GameData.world_boss_grade(0.05) == "B" and GameData.world_boss_grade(0.0) == "C", "v0.7: 월드 보스 기여도 등급 S/A/B/C")
+	p7.level = 50
+	p7.recalc()
+	p7.hp = p7.max_hp
+	p7.mp = p7.max_mp
+	w7.travel_to_zone("fog")
+	await get_tree().process_frame
+	_check(w7.zone_id == "fog" and w7.world_boss_id == "gumiho" and w7.world_boss_timer > 0.0, "v0.7: 월드 보스 구역 진입 — 등장 타이머 가동")
+	_check(w7._spawn_world_boss("gumiho"), "v0.7: 월드 보스(구미호 요왕) 출현")
+	_check(w7.world_boss_alive and w7.world_boss != null and w7.world_boss.is_world_boss and w7.world_boss.is_boss, "v0.7: 월드 보스 플래그·보스 처리")
+	var t7_gok0: int = p7.gokok
+	var t7_gi0: int = p7.gi_stones
+	var t7_hi0: int = int(p7.yeongdan.get("high", 0))
+	var t7_bp0: int = 0
+	for bpid in p7.blueprints.keys():
+		t7_bp0 += int(p7.blueprints[bpid])
+	w7.player_damage(w7.world_boss, 5.0, 1.0, p7.pos, {})
+	_check(w7.world_boss_dmg > 0.0 and w7.world_boss_contrib_pct() > 0.0, "v0.7: 월드 보스 기여도(딜량) 누적")
+	w7.world_boss_dmg = w7.world_boss_max_hp * 0.5
+	w7.world_boss.hp = 1.0
+	w7.player_damage(w7.world_boss, 50.0, 1.0, p7.pos, {})
+	await get_tree().process_frame
+	_check(p7.world_boss_kills == 1 and str(p7.world_boss_best.get("gumiho", "")) == "S", "v0.7: 월드 보스 처치 · 최고 등급 S 기록")
+	_check(p7.gokok > t7_gok0 and p7.gi_stones > t7_gi0 and int(p7.yeongdan.get("high", 0)) > t7_hi0, "v0.7: 월드 보스 S등급 보상 — 곡옥·기운석·상급 영단")
+	var t7_bp1: int = 0
+	for bpid in p7.blueprints.keys():
+		t7_bp1 += int(p7.blueprints[bpid])
+	_check(t7_bp1 > t7_bp0, "v0.7: 월드 보스 보상 — 전설 도안 지급")
+	_check(not w7.world_boss_alive and w7.world_boss == null and w7.world_boss_cd > 0.0, "v0.7: 월드 보스 처치 후 재등장 쿨타임")
+	var t7_atm_ok := true
+	var t7_decor_ok := true
+	for zid in GameData.ZONE_ORDER:
+		w7.travel_to_zone(zid)
+		await get_tree().process_frame
+		if w7.atmosphere_nodes.is_empty():
+			t7_atm_ok = false
+		if w7.zone_decor_count < 10:
+			t7_decor_ok = false
+	_check(t7_atm_ok, "v0.7: 8개 구역 분위기 파티클(반딧불·안개·불씨) 생성")
+	_check(t7_decor_ok, "v0.7: 8개 구역 바닥·배경 3D 오브젝트 디테일 보강 (구역당 10+ 오브젝트)")
+	w7.travel_to_zone("village")
+	await get_tree().process_frame
+	w7.test_unlock_cosmetics()
+	_check(p7.hats_owned.size() == 5 and p7.weapon_skins_owned.size() == 5 and p7.auras_owned.size() == 5 and p7.mounts_owned.size() == 6, "v0.7: 갓 5 · 무기 외형 5 · 오라 5 · 탈것 6 확장")
+	main.open_menu(3)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var menu7: Menu = main.menu
+	_check(menu7.visible and menu7.tab == 3 and menu7.outfit_rects.size() == 5 and menu7.hat_rects.size() == 5 and menu7.weapon_rects.size() == 5 and menu7.dye_rects.size() == 5 and menu7.aura_rects.size() == 5 and menu7.mount_rects.size() == 6, "v0.7: [외형] 탭 — 도포·갓·무기·염색·오라·탈것 카드 렌더")
+	menu7._execute({"kind": "outfit", "id": "crimson"})
+	menu7._execute({"kind": "hat", "id": "gat"})
+	menu7._execute({"kind": "weapon", "id": "dawn_sword"})
+	menu7._execute({"kind": "dye", "id": "midnight"})
+	menu7._execute({"kind": "aura", "id": "dawn"})
+	menu7._execute({"kind": "mount", "id": "cloudtiger"})
+	await get_tree().process_frame
+	_check(p7.outfit == "crimson" and p7.hat == "gat" and p7.weapon_skin == "dawn_sword" and p7.dye == "midnight" and p7.aura == "dawn" and p7.mount == "cloudtiger", "v0.7: [외형] 탭 선택 즉시 플레이어 외형 데이터 반영")
+	var t7_exp_dye: Color = GameData.effective_dye("crimson", "midnight")
+	_check(absf(p7.sprite.modulate.r - t7_exp_dye.r) < 0.05 and absf(p7.sprite.modulate.g - t7_exp_dye.g) < 0.05 and absf(p7.sprite.modulate.b - t7_exp_dye.b) < 0.05, "v0.7: 도포+염색 색조가 필드 스프라이트에 즉시 반영")
+	_check(p7.hat_root.visible and p7.hat_root.get_child_count() > 0 and p7.weapon_root.visible and p7.weapon_root.get_child_count() > 0, "v0.7: 갓·무기 3D 외형 노드 필드 반영")
+	_check(p7.aura_node.visible and p7.aura_particles.emitting, "v0.7: 오라 글로우·파티클 반영")
+	_check(p7.mount_sprite.visible and p7.mount_sprite.texture != null and p7.mount_trail != null, "v0.7: 구름 호랑이 탈것 스프라이트·흔적 노드 반영")
+	menu7._execute({"kind": "mount", "id": "blackhorse"})
+	await get_tree().process_frame
+	_check(p7.mount == "blackhorse" and p7.mount_sprite.visible, "v0.7: 흑풍마 탈것 즉시 교체")
+	menu7._execute({"kind": "mount", "id": "crane"})
+	_check(p7.mount == "crane" and p7.mount_sprite.visible, "v0.7: 청학 탈것 즉시 교체")
+	main.close_menu()
+	await get_tree().process_frame
+	p7.guild_contrib = 600
+	p7.stones = 20
+	p7.gi_stones = 10
+	p7.yeongdan["high"] = 3
+	main.open_menu(5)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(menu7.visible and menu7.tab == 5 and menu7.guild_deposit_rects.size() == 3 and menu7.guild_withdraw_rects.size() == 3 and menu7.guild_buff_rects.size() == 3, "v0.7: [문파] 탭 — 창고 보관/꺼내기 3종 + 공헌 버프 3종 렌더")
+	menu7._execute({"kind": "guild_deposit", "id": "stones"})
+	menu7._execute({"kind": "guild_deposit", "id": "gistone"})
+	menu7._execute({"kind": "guild_deposit", "id": "yeongdan_high"})
+	_check(int(p7.guild_warehouse["stones"]) == 1 and int(p7.guild_warehouse["gistone"]) == 1 and int(p7.guild_warehouse["yeongdan_high"]) == 1 and p7.stones == 15 and p7.gi_stones == 9 and int(p7.yeongdan["high"]) == 2, "v0.7: 문파 창고 보관 — 재료 차감·보관 수량")
+	_check(GameData.guild_warehouse_points(p7.guild_warehouse) == 11, "v0.7: 문파 창고 포인트 계산 (2+3+6=11)")
+	menu7._execute({"kind": "guild_withdraw", "id": "stones"})
+	_check(int(p7.guild_warehouse["stones"]) == 0 and p7.stones == 20, "v0.7: 문파 창고 꺼내기 — 보관 재료 반환")
+	var t7_atk0: float = p7.atk
+	menu7._execute({"kind": "guild_buff", "idx": 0})
+	menu7._execute({"kind": "guild_buff", "idx": 1})
+	menu7._execute({"kind": "guild_buff", "idx": 2})
+	_check(int(p7.guild_buffs[0]) == 1 and int(p7.guild_buffs[1]) == 1 and int(p7.guild_buffs[2]) == 1, "v0.7: 문파 공헌 버프 3종 활성화 (공격력·경험치·드랍률)")
+	_check(p7.atk > t7_atk0 and p7.guild_exp_bonus() > 0.0 and p7.guild_drop_bonus() > 0.0, "v0.7: 문파 버프 효과 — 공격력 상승 · 경험치/드랍 보너스")
+	_check(p7.guild_contrib == 600 - 30 - 35 - 35, "v0.7: 문파 버프 비용 공헌도 차감")
+	main.close_menu()
+	await get_tree().process_frame
+	main.open_menu(0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t7_tabs_ok := menu7.tab_rects.size() == 14
+	var t7_tab_end := 0.0
+	for i in menu7.tab_rects.size():
+		var tr: Rect2 = menu7.tab_rects[i]["rect"]
+		t7_tab_end = maxf(t7_tab_end, tr.end.x)
+		if not Menu.PANEL.encloses(tr):
+			t7_tabs_ok = false
+		if i > 0 and tr.position.x < (menu7.tab_rects[i - 1]["rect"] as Rect2).end.x:
+			t7_tabs_ok = false
+	_check(t7_tabs_ok, "v0.7: 메뉴 14탭 컴팩트 정렬 — 서로 겹침 없음")
+	_check(t7_tab_end < Menu.PANEL.end.x - 300.0 and menu7.close_rect.position.x >= Menu.PANEL.end.x - 100.0, "v0.7: 탭·재화 영역·닫기 버튼 영역 분리 (겹침 없음)")
+	_check(main.hud._quest_rect().end.y <= main.hud._toast_log_rect().position.y and main.hud._toast_log_rect().end.y < 720.0, "v0.7: HUD 퀘스트 패널 ↔ 드랍 미니 로그 겹침 없음")
+	main.close_menu()
+	await get_tree().process_frame
+	p7.hat = "gat"
+	p7.weapon_skin = "dawn_sword"
+	p7.dye = "midnight"
+	p7.aura = "dawn"
+	p7.guild_buffs = [2, 1, 1]
+	p7.guild_warehouse["stones"] = 3
+	p7.world_boss_kills = 2
+	p7.world_boss_best["gumiho"] = "S"
+	p7.combo_total = 9
+	w7.save_game()
+	var t7_sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
+	_check(int(t7_sd.get("ver", 0)) == 7 and str(t7_sd.get("hat", "")) == "gat" and str(t7_sd.get("weapon_skin", "")) == "dawn_sword" and str(t7_sd.get("dye", "")) == "midnight" and str(t7_sd.get("aura", "")) == "dawn", "v0.7: 저장 v7 — 갓·무기 외형·염색·오라 저장")
+	_check((t7_sd.get("guild_buffs", []) as Array).size() == 3 and int((t7_sd["guild_buffs"] as Array)[0]) == 2 and int((t7_sd.get("guild_warehouse", {}) as Dictionary).get("stones", 0)) == 3 and int(t7_sd.get("world_boss_kills", 0)) == 2 and int(t7_sd.get("combo_total", 0)) == 9, "v0.7: 저장 v7 — 문파 창고/버프·월드 보스·연계 콤보 기록")
+	main.show_title()
+	await get_tree().process_frame
+	main.continue_game()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var w7b: World = main.world
+	var p7b: Player = w7b.player
+	_check(p7b.hat == "gat" and p7b.weapon_skin == "dawn_sword" and p7b.dye == "midnight" and p7b.aura == "dawn" and int(p7b.guild_buffs[0]) == 2 and int(p7b.guild_warehouse.get("stones", 0)) == 3 and p7b.world_boss_kills == 2 and p7b.combo_total == 9, "v0.7: 이어하기 — 신규 외형·문파·월드 보스 기록 복원")
+	_check(p7b.hat_root.visible and p7b.hat_root.get_child_count() > 0 and p7b.aura_node.visible, "v0.7: 이어하기 후 외형 비주얼 노드 재적용")
+	var t7_old: Dictionary = GameData.new_save()
+	t7_old["ver"] = 6
+	for k in ["hat", "weapon_skin", "dye", "aura", "hats_owned", "weapon_skins_owned", "auras_owned", "guild_warehouse", "guild_buffs", "world_boss_kills", "world_boss_best", "combo_total"]:
+		t7_old.erase(k)
+	main._start_game(t7_old)
+	await get_tree().process_frame
+	var p7m: Player = main.world.player
+	_check(p7m.hat == "none" and p7m.weapon_skin == "none" and p7m.aura == "none" and int(p7m.guild_buffs[0]) == 0 and int(p7m.guild_warehouse.get("stones", 0)) == 0 and p7m.world_boss_kills == 0, "v0.7: v6 세이브 호환 — 신규 필드 기본값 보충")
+	var menu70: Menu = main.menu
+	main.open_menu(0)
+	await get_tree().process_frame
+	var t7_tabs_ok2 := true
+	for tt in Menu.TAB_NAMES.size():
+		menu70.tab = tt
+		menu70.scroll = 0
+		menu70.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if menu70.tab != tt:
+			t7_tabs_ok2 = false
+	_check(t7_tabs_ok2, "v0.7: 메뉴 14탭 전체 렌더 무오류")
+	main.close_menu()
+	await get_tree().process_frame
 
 	# ---------------- 마무리 ----------------
 	_clear_save()

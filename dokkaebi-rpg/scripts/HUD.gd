@@ -694,18 +694,32 @@ func _clip(pos: Vector2, text: String, max_w: float, sz: int, color: Color, cent
 		draw_string(f, Vector2(pos.x, y), text, HORIZONTAL_ALIGNMENT_LEFT, max_w, sz, color)
 
 func _draw_boss_bar() -> void:
-	if not world.boss_alive:
+	var is_wb: bool = world.world_boss_alive
+	if not is_wb and not world.boss_alive:
 		return
-	var b = world.boss
+	var b = world.world_boss if is_wb else world.boss
 	if b == null or not is_instance_valid(b) or not b.alive:
 		return
-	var w := 520.0
+	var w := 500.0
 	var x := size.x * 0.5 - w * 0.5
-	Ui.ctext(self, Rect2(x, 118, w, 26), "%s   Lv.%d%s" % [str(b.mname), b.level, "   [혈월 폭주]" if b.enraged else ""], 22, Color(1.0, 0.72, 0.55), Ui.serif(), 4)
+	var title_str: String = "%s   Lv.%d%s" % [str(b.mname), b.level, "   [혈월 폭주]" if b.enraged else ""]
+	var title_col := Color(1.0, 0.72, 0.55)
+	var edge_col := Color(0.75, 0.2, 0.16)
+	var fill_col := Color(0.88, 0.16, 0.13)
+	if is_wb:
+		title_str = "월드 보스 · %s   Lv.%d   기여도 %d%% (%s등급)" % [str(b.mname), b.level, int(round(world.world_boss_contrib_pct() * 100.0)), world.world_boss_grade_now()]
+		title_col = Color(1.0, 0.84, 0.46)
+		edge_col = Color(0.88, 0.62, 0.2)
+		fill_col = Color(0.92, 0.5, 0.14)
+	Ui.ctext(self, Rect2(x, 114, w, 26), title_str, 18, title_col, Ui.serif(), 4)
 	var bar_r := Rect2(x, 146, w, 24)
-	Ui.panel(self, Rect2(x - 8, 144, w + 16, 28), Color(0.05, 0.02, 0.02, 0.9), Color(0.75, 0.2, 0.16), 8, 2, 3)
-	Ui.bar(self, bar_r, b.hp_ratio(), Color(0.88, 0.16, 0.13), Color(0.06, 0.02, 0.02, 0.9), 5)
-	draw_rect(Rect2(bar_r.position.x + 3, bar_r.position.y + 3, (bar_r.size.x - 6) * b.hp_ratio(), 4), Color(1, 0.65, 0.55, 0.35))
+	Ui.panel(self, Rect2(x - 8, 144, w + 16, 28), Color(0.05, 0.02, 0.02, 0.9), edge_col, 8, 2, 3)
+	Ui.bar(self, bar_r, b.hp_ratio(), fill_col, Color(0.06, 0.02, 0.02, 0.9), 5)
+	draw_rect(Rect2(bar_r.position.x + 3, bar_r.position.y + 3, (bar_r.size.x - 6) * b.hp_ratio(), 4), Color(1, 0.75, 0.55, 0.35))
+	if is_wb:
+		for th in [GameData.WORLD_BOSS_THRESH_B, GameData.WORLD_BOSS_THRESH_A, GameData.WORLD_BOSS_THRESH_S]:
+			var tx: float = bar_r.position.x + bar_r.size.x * float(th)
+			draw_line(Vector2(tx, bar_r.position.y), Vector2(tx, bar_r.end.y), Color(1.0, 0.9, 0.5, 0.6), 1.5)
 	Ui.ctext(self, bar_r, "%s / %s" % [Ui.fmt(int(ceil(b.hp))), Ui.fmt(int(b.max_hp))], 15, Color(1, 0.95, 0.9), Ui.sans(), 3)
 
 func _target_bar_data() -> Dictionary:
@@ -715,8 +729,10 @@ func _target_bar_data() -> Dictionary:
 	if t == null or not is_instance_valid(t) or not t.alive or t.is_boss:
 		return {}
 	var st_txt := ""
+	if t.mark_t > 0.0: st_txt += " 표식×%d" % t.mark_stacks
+	if t.burn_t > 0.0: st_txt += " 화상×%d" % t.burn_stacks
 	if t.shock_t > 0.0: st_txt += " 감전"
-	if t.burn_t > 0.0: st_txt += " 화상"
+	if t.bleed_t > 0.0: st_txt += " 출혈×%d" % t.bleed_stacks
 	if t.curse_t > 0.0: st_txt += " 저주"
 	if t.bind_t > 0.0 or t.stun > 0.0: st_txt += " 속박"
 	return {"name": t.mname, "level": t.level, "hp": t.hp, "max_hp": t.max_hp, "ratio": t.hp_ratio(), "st": st_txt}
@@ -1695,6 +1711,8 @@ func _draw_test_modal() -> void:
 		["skillmax", "전체 도술 6돌파 완성"],
 		["guardians", "가호 5종 전체 수집"],
 		["gokok", "곡옥 +5 지급"],
+		["worldboss", "월드 보스 즉시 소환"],
+		["combo", "연계 콤보 시연 (표식+화상)"],
 		["", "닫기"],
 	]
 	var cols := 4
@@ -1711,7 +1729,7 @@ func _draw_test_modal() -> void:
 		var tlen: int = str(defs[i][1]).length()
 		Ui.button(self, br, str(defs[i][1]), {"size": 15 if tlen <= 7 else (14 if tlen <= 9 else 13), "primary": action == "boss"})
 		test_btn_rects.append({"rect": br, "action": action})
-	Ui.ltext(self, Vector2(x + 28.0, by + 7.0 * (bh + 9.0) + 12.0), "비경 입장은 HUD [비경] · 문파 전장은 HUD [전장] · 절전은 HUD [절전] · 구역 이동은 HUD [월드맵]", 12, Ui.TEXT_DIM)
+	Ui.ltext(self, Vector2(x + 28.0, by + 8.0 * (bh + 9.0) + 4.0), "비경 입장은 HUD [비경] · 문파 전장은 HUD [전장] · 절전은 HUD [절전] · 구역 이동은 HUD [월드맵]", 12, Ui.TEXT_DIM)
 
 func _draw_toasts() -> void:
 	# v0.5.0 — 드랍/알림 토스트는 퀘스트 패널 아래 좌측 컴팩트 미니 로그(최대 4줄·반투명·13px)로 이동.

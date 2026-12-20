@@ -135,7 +135,7 @@ func _flat_mat(color: Color, additive: bool = true) -> StandardMaterial3D:
 	return m
 
 # ---------------- 데미지 숫자 ----------------
-func popup(pos: Vector2, text: String, color: Color, size: int = 26, crit: bool = false) -> void:
+func popup(pos: Vector2, text: String, color: Color, size: int = 26, crit: bool = false, p_y: float = -1.0) -> void:
 	var lbl := Label3D.new()
 	lbl.text = text
 	lbl.font = Ui.sans()
@@ -149,7 +149,8 @@ func popup(pos: Vector2, text: String, color: Color, size: int = 26, crit: bool 
 	lbl.no_depth_test = true
 	lbl.render_priority = 5
 	lbl.outline_render_priority = 4
-	var p := _p(pos + Vector2(rng.randf_range(-0.4, 0.4), 0.0), 2.4 + rng.randf_range(-0.15, 0.25))
+	var base_y: float = (2.4 if p_y < 0.0 else p_y) + rng.randf_range(-0.15, 0.25)
+	var p := _p(pos + Vector2(rng.randf_range(-0.4, 0.4), 0.0), base_y)
 	lbl.position = p
 	add_child(lbl)
 	_add({"type": "num", "nodes": [lbl], "pos": p, "text": text, "color": color, "size": size, "crit": crit,

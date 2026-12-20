@@ -3,7 +3,9 @@ extends Node
 
 const SOUNDS := ["swing", "hit", "crit", "fire", "lightning", "talisman", "heal", "levelup", "coin", "potion", "boss_roar", "slam", "death", "click", "hurt", "dash", "ult", "whirl", "curse", "chest", "portal",
 	# v0.6.0 타격 사운드 보강
-	"hit_heavy", "swing_heavy", "gong", "shrine_buff", "repair", "shield_break", "guardian_call", "golden_relic"]
+	"hit_heavy", "swing_heavy", "gong", "shrine_buff", "repair", "shield_break", "guardian_call", "golden_relic",
+	# v0.7.0 상태이상 연계 콤보 전용 타격음
+	"combo"]
 
 ## v0.4.1 — K-판타지 인스트루멘탈 메인 BGM (90초, 루프 재생)
 const BGM_PATH := "res://assets/sfx/bgm_field.mp3"

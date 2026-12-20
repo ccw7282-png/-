@@ -25,6 +25,8 @@ var source := "basic"
 var fam := ""
 var status := ""
 var status_t := 0.0
+var status_b := ""
+var status_b_t := 0.0
 var bonus_status := 0.0
 var is_ult := false
 var trail_t := 0.0
@@ -105,7 +107,7 @@ func update(delta: float) -> void:
 	_sync(delta)
 
 func _opts() -> Dictionary:
-	return {"fam": fam, "status": status, "status_t": status_t, "bonus_status": bonus_status, "ult": is_ult, "source": source}
+	return {"fam": fam, "status": status, "status_t": status_t, "status_b": status_b, "status_b_t": status_b_t, "bonus_status": bonus_status, "ult": is_ult, "source": source}
 
 func _hit_monster(m: Monster) -> void:
 	world.player_damage(m, mult, crit_chance, pos, _opts())

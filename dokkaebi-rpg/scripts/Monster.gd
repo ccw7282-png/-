@@ -58,9 +58,19 @@ var spot_index := -1
 var burn_t := 0.0
 var burn_dps := 0.0
 var burn_tick := 0.0
+var burn_stacks := 1
 var shock_t := 0.0
 var curse_t := 0.0
 var bind_t := 0.0
+# v0.7.0 — 표식 · 출혈 스택 + 월드 보스 플래그
+var mark_t := 0.0
+var mark_stacks := 0
+var bleed_t := 0.0
+var bleed_dps := 0.0
+var bleed_tick := 0.0
+var bleed_stacks := 0
+var is_world_boss := false
+var status_icons: Array = []
 
 var sprite: Sprite3D
 var shadow: MeshInstance3D
@@ -165,6 +175,25 @@ func setup(p_world, p_kind: String, p_level: int, p_pos: Vector2, hp_bonus: floa
 	hpbar.add_child(hpbar_fill)
 
 	spawn_t = 0.45
+	is_world_boss = bool(mdef.get("world_boss", false))
+	# v0.7.0 — 머리 위 상태이상 아이콘·스택 표시 (표식·화상·감전·출혈)
+	var icon_keys := ["mark", "burn", "shock", "bleed"]
+	for ii in icon_keys.size():
+		var lb := Label3D.new()
+		lb.text = ""
+		lb.font = Ui.sans()
+		lb.font_size = 30
+		lb.outline_size = 10
+		lb.outline_modulate = Color(0.02, 0.015, 0.015)
+		lb.modulate = GameData.STATUS_COLORS[icon_keys[ii]]
+		lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lb.fixed_size = true
+		lb.pixel_size = 0.00095
+		lb.no_depth_test = true
+		lb.position = Vector3((float(ii) - 1.5) * 0.95, height * base_scale + 1.08, 0.0)
+		lb.visible = false
+		add_child(lb)
+		status_icons.append(lb)
 	sprite.modulate = Color(1, 1, 1, 0)
 	scale = Vector3.ONE * 1.15
 	atk_cd = randf_range(0.5, 1.1)
@@ -193,7 +222,7 @@ func hp_ratio() -> float:
 	return clampf(hp / max_hp, 0.0, 1.0)
 
 func has_status() -> bool:
-	return burn_t > 0.0 or shock_t > 0.0 or curse_t > 0.0 or bind_t > 0.0
+	return burn_t > 0.0 or shock_t > 0.0 or curse_t > 0.0 or bind_t > 0.0 or mark_t > 0.0 or bleed_t > 0.0
 
 func status_dmg_mult() -> float:
 	var m := 1.0
@@ -201,16 +230,29 @@ func status_dmg_mult() -> float:
 		m += 0.25
 	if curse_t > 0.0:
 		m += 0.20
+	if mark_t > 0.0:
+		m += 0.08 * float(maxi(1, mark_stacks))
 	return m
+
+## v0.7.0 — 상태이상 스택 개수 (HUD·아이콘 표시용)
+func status_stacks(status: String) -> int:
+	match status:
+		"mark": return mark_stacks if mark_t > 0.0 else 0
+		"burn": return burn_stacks if burn_t > 0.0 else 0
+		"shock": return 1 if shock_t > 0.0 else 0
+		"bleed": return bleed_stacks if bleed_t > 0.0 else 0
+	return 0
 
 func apply_status(status: String, duration: float, dps: float = 0.0) -> void:
 	if not alive or status == "":
 		return
+	var before := {"mark": mark_t > 0.0, "burn": burn_t > 0.0, "shock": shock_t > 0.0, "bleed": bleed_t > 0.0}
 	match status:
 		"burn":
 			burn_t = maxf(burn_t, duration)
 			burn_dps = maxf(burn_dps, dps)
 			burn_tick = minf(burn_tick if burn_tick > 0.0 else 0.6, 0.6)
+			burn_stacks = mini(int(GameData.STATUS_MAX_STACKS.get("burn", 3)), (burn_stacks if burn_t > 0.0 else 0) + 1)
 		"shock":
 			shock_t = maxf(shock_t, duration)
 		"curse":
@@ -219,6 +261,50 @@ func apply_status(status: String, duration: float, dps: float = 0.0) -> void:
 			bind_t = maxf(bind_t, duration)
 			stun = maxf(stun, duration)
 			windup = -1.0
+		"mark":
+			mark_t = maxf(mark_t, duration)
+			mark_stacks = mini(int(GameData.STATUS_MAX_STACKS.get("mark", 3)), (mark_stacks if before["mark"] else 0) + 1)
+		"bleed":
+			bleed_t = maxf(bleed_t, duration)
+			bleed_dps = maxf(bleed_dps, dps)
+			bleed_tick = minf(bleed_tick if bleed_tick > 0.0 else 0.8, 0.8)
+			bleed_stacks = mini(int(GameData.STATUS_MAX_STACKS.get("bleed", 5)), (bleed_stacks if before["bleed"] else 0) + 1)
+	# v0.7.0 — 상태이상 연계 콤보 판정: 이번 부여로 짝 상태이상이 모두 활성되면 폭발
+	if world != null and world.player != null:
+		var after := {"mark": mark_t > 0.0, "burn": burn_t > 0.0, "shock": shock_t > 0.0, "bleed": bleed_t > 0.0}
+		for c in GameData.STATUS_COMBOS:
+			var a: String = str(c["a"])
+			var b: String = str(c["b"])
+			if not (bool(after.get(a, false)) and bool(after.get(b, false))):
+				continue
+			var trig := false
+			if status == a and bool(before.get(b, false)):
+				trig = true
+			elif status == b and bool(before.get(a, false)):
+				trig = true
+			if not trig:
+				continue
+			_clear_status(a)
+			_clear_status(b)
+			world.trigger_status_combo(self, c)
+			break
+	_update_status_icons()
+
+func _clear_status(st: String) -> void:
+	match st:
+		"mark":
+			mark_t = 0.0
+			mark_stacks = 0
+		"burn":
+			burn_t = 0.0
+			burn_dps = 0.0
+			burn_stacks = 1
+		"shock":
+			shock_t = 0.0
+		"bleed":
+			bleed_t = 0.0
+			bleed_dps = 0.0
+			bleed_stacks = 0
 
 func take_damage(dmg: float, is_crit: bool, from_pos: Vector2, knock_power: float = 0.0, stun_time: float = 0.0) -> void:
 	if not alive:
@@ -257,6 +343,9 @@ func die() -> void:
 	show_ring = false
 	dead_t = 0.5
 	windup = -1.0
+	for lb in status_icons:
+		if lb != null and is_instance_valid(lb):
+			lb.visible = false
 	if ring_node != null:
 		ring_node.visible = false
 	if hpbar != null:
@@ -322,9 +411,25 @@ func update(delta: float) -> void:
 		if burn_tick <= 0.0:
 			burn_tick = 1.0
 			if world != null and burn_dps > 0.0:
-				world.player_dot(self, burn_dps, Color(1.0, 0.55, 0.25), "화상")
+				world.player_dot(self, burn_dps * (0.6 + 0.4 * float(burn_stacks)), Color(1.0, 0.55, 0.25), "화상")
 		if burn_t <= 0.0:
 			burn_dps = 0.0
+			burn_stacks = 1
+	# v0.7.0 — 표식·출혈 지속시간/도트
+	if mark_t > 0.0:
+		mark_t -= delta
+		if mark_t <= 0.0:
+			mark_stacks = 0
+	if bleed_t > 0.0:
+		bleed_t -= delta
+		bleed_tick -= delta
+		if bleed_tick <= 0.0:
+			bleed_tick = 1.0
+			if world != null and bleed_dps > 0.0:
+				world.player_dot(self, bleed_dps * (0.5 + 0.3 * float(bleed_stacks)), Color(0.92, 0.2, 0.24), "출혈")
+		if bleed_t <= 0.0:
+			bleed_dps = 0.0
+			bleed_stacks = 0
 	if knock.length() > 0.05:
 		pos += knock * delta
 		knock = knock.move_toward(Vector2.ZERO, 16.0 * delta)
@@ -493,6 +598,24 @@ func _wander(delta: float) -> void:
 	else:
 		_stop_move(delta)
 
+func _update_status_icons() -> void:
+	if status_icons.is_empty():
+		return
+	var keys := ["mark", "burn", "shock", "bleed"]
+	for i in status_icons.size():
+		var lb = status_icons[i]
+		if lb == null or not is_instance_valid(lb):
+			continue
+		var key: String = keys[i] if i < keys.size() else ""
+		var stk: int = status_stacks(key)
+		if stk <= 0 or not alive:
+			lb.visible = false
+			continue
+		lb.visible = true
+		var ch: String = str(GameData.STATUS_ICON_CHARS.get(key, "?"))
+		lb.text = ("%s×%d" % [ch, stk]) if stk > 1 else ch
+		lb.modulate = GameData.STATUS_COLORS.get(key, Color(1, 1, 1))
+
 func _update_visual(delta: float) -> void:
 	sprite.flip_h = facing < 0
 	var cur_spd: float = vel.length()
@@ -531,12 +654,16 @@ func _update_visual(delta: float) -> void:
 		col = col.lerp(Color(0.85, 0.72, 1.35, 1.0), 0.5)
 	if curse_t > 0.0:
 		col = col.lerp(Color(1.25, 0.6, 1.25, 1.0), 0.45)
+	if bleed_t > 0.0:
+		col = col.lerp(Color(1.35, 0.55, 0.58, 1.0), 0.42)
+	if mark_t > 0.0:
+		col = col.lerp(Color(1.28, 1.18, 0.82, 1.0), 0.32)
 	if enraged:
 		col = col.lerp(Color(1.3, 0.8, 0.8, 1.0), 0.35)
 	if hurt_flash > 0.0:
 		col = Color(1.9, 1.9, 1.9, 1.0)
 	sprite.modulate = col
-	# 타겟 링
+	_update_status_icons()
 	ring_node.visible = show_ring
 	if show_ring:
 		var pul: float = 0.5 + 0.5 * sin(time_alive * 6.0)

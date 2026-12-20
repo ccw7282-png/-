@@ -22,6 +22,18 @@ var boss: Monster = null
 var boss_alive := false
 var boss_spawn_t := 0.0
 var boss_cd := 0.0
+# v0.7.0 — 필드 월드 보스 (구미호 요왕 · 철갑 도깨비 장군) · 연계 콤보 · 구역 분위기
+var world_boss: Monster = null
+var world_boss_alive := false
+var world_boss_id := ""
+var world_boss_dmg := 0.0
+var world_boss_max_hp := 0.0
+var world_boss_timer := 0.0
+var world_boss_cd := 0.0
+var combo_last := ""
+var combo_last_t := 0.0
+var zone_decor_count := 0
+var atmosphere_nodes: Array = []
 
 var auto_hunt := false
 var auto_target: Monster = null
@@ -264,6 +276,14 @@ func _clear_stage_nodes() -> void:
 	delayed.clear()
 	boss = null
 	boss_alive = false
+	world_boss = null
+	world_boss_alive = false
+	world_boss_id = ""
+	world_boss_dmg = 0.0
+	world_boss_max_hp = 0.0
+	world_boss_timer = 0.0
+	world_boss_cd = 0.0
+	atmosphere_nodes.clear()
 	target_monster = null
 	target_t = 0.0
 	dash_t = -1.0
@@ -382,6 +402,8 @@ func load_zone(zid: String, initial: bool = false) -> void:
 	_build_spots(zd)
 	_build_portal(zd)
 	_build_chests(zd)
+	_build_zone_details(zone_id)
+	_build_atmosphere(zone_id, zd)
 	if zone_id == "village":
 		for nid in GameData.NPC_ORDER:
 			var nd: Dictionary = GameData.NPCS[nid]
@@ -399,6 +421,13 @@ func load_zone(zid: String, initial: bool = false) -> void:
 	boss_cd = 0.0
 	if zd.has("boss_kind"):
 		boss_spawn_t = 2.2
+	# v0.7.0 — 월드 보스 등장 타이머
+	world_boss_timer = 0.0
+	world_boss_cd = 0.0
+	if zd.has("world_boss"):
+		world_boss_id = str(zd["world_boss"])
+		if GameData.WORLD_BOSSES.has(world_boss_id):
+			world_boss_timer = float(GameData.WORLD_BOSSES[world_boss_id].get("spawn_cd", 60.0))
 	# 카메라 스냅
 	var pp := Vector3(player.pos.x, 0.0, player.pos.y)
 	cam_rig.position = pp
@@ -936,6 +965,177 @@ func _build_pass() -> void:
 		_add_cyl(stage, 1.0, 1.2, 0.4, Vector3(sx2, 0.2, -11.6), Color(0.2, 0.16, 0.24), 10)
 		_add_sphere(stage, 0.7, Vector3(sx2, 1.0, -11.6), Color(0.4, 0.55, 1.0), 1.3, Vector3(1.0, 1.3, 1.0))
 
+# =====================================================================
+#  v0.7.0 — 8개 구역 바닥·배경 3D 디테일 + 분위기 파티클 (반딧불·안개·불씨 등)
+# =====================================================================
+
+func _decor_count() -> void:
+	zone_decor_count += 1
+
+func _build_zone_details(zid: String) -> void:
+	zone_decor_count = 0
+	var acc: Color = GameData.ZONES.get(zid, {}).get("accent", Color(1.0, 0.8, 0.4))
+	match zid:
+		"village":
+			# 우물 + 두레박 지붕
+			_add_cyl(stage, 0.95, 1.05, 0.9, Vector3(-16.0, 0.45, 7.0), Color(0.46, 0.45, 0.42), 14); _decor_count()
+			_add_cyl(stage, 0.75, 0.75, 0.12, Vector3(-16.0, 0.92, 7.0), Color(0.12, 0.24, 0.32), 14); _decor_count()
+			_add_cyl(stage, 0.1, 0.12, 2.3, Vector3(-16.75, 1.15, 7.0), Color(0.4, 0.28, 0.18), 6); _decor_count()
+			_add_cyl(stage, 0.1, 0.12, 2.3, Vector3(-15.25, 1.15, 7.0), Color(0.4, 0.28, 0.18), 6); _decor_count()
+			_add_prism(stage, Vector3(2.2, 0.8, 1.8), Vector3(-16.0, 2.7, 7.0), Color(0.16, 0.2, 0.26)); _decor_count()
+			# 장터 앞 화분 + 등룻줄
+			for i in 6:
+				var fx_p := Vector2(-27.0 + i * 2.2, 14.6)
+				_add_sphere(stage, 0.3, Vector3(fx_p.x, 0.35, fx_p.y), Color(0.86, 0.5, 0.6), 0.0, Vector3(1.0, 0.8, 1.0)); _decor_count()
+				_add_cyl(stage, 0.05, 0.06, 1.2, Vector3(fx_p.x, 0.6, fx_p.y), Color(0.3, 0.25, 0.18), 5); _decor_count()
+			for i in 5:
+				_add_cyl(stage, 0.55, 0.62, 0.1, Vector3(-10.0 + i * 5.0, 0.06, 9.0), Color(0.58, 0.54, 0.48), 10); _decor_count()
+			# 중앙 등롯대 4개
+			for p in [Vector2(-7.0, 6.2), Vector2(7.0, 6.2), Vector2(-7.0, -1.2), Vector2(7.0, -1.2)]:
+				_add_cyl(stage, 0.08, 0.1, 2.2, Vector3(p.x, 1.1, p.y), Color(0.32, 0.22, 0.14), 6); _decor_count()
+				_add_sphere(stage, 0.24, Vector3(p.x, 2.32, p.y), Color(1.0, 0.8, 0.42), 1.2); _decor_count()
+		"bamboo":
+			# 대궁 디딤돌 길 + 들꽃 + 대나무 울타리
+			for i in 9:
+				_add_cyl(stage, 0.5, 0.56, 0.08, Vector3(-9.0 + i * 2.25, 0.05, -1.5 + sin(i * 0.7) * 1.8), Color(0.46, 0.48, 0.4), 9); _decor_count()
+			for i in 14:
+				var fp := Vector2(-24.0 + float(i % 7) * 8.0, -11.0 + float(int(i / 7.0)) * 22.0)
+				_add_sphere(stage, 0.22, Vector3(fp.x, 0.22, fp.y), Color(0.9, 0.72, 0.8) if i % 2 == 0 else Color(0.75, 0.92, 0.6), 0.25, Vector3(1.0, 0.6, 1.0)); _decor_count()
+			for i in 5:
+				_add_box(stage, Vector3(0.12, 1.3, 0.12), Vector3(-10.0 + i * 0.5, 0.65, 12.2), Color(0.34, 0.42, 0.24)); _decor_count()
+				_add_box(stage, Vector3(0.1, 0.12, 2.4), Vector3(-10.0 + i * 0.5, 1.05, 11.0), Color(0.34, 0.42, 0.24)); _decor_count()
+			for p in [Vector2(-19.0, -10.5), Vector2(19.0, 10.8)]:
+				_add_cyl(stage, 0.42, 0.52, 0.7, Vector3(p.x, 0.35, p.y), Color(0.44, 0.42, 0.36), 10); _decor_count()
+				_add_sphere(stage, 0.3, Vector3(p.x, 0.95, p.y), Color(0.56, 0.9, 0.72), 0.8); _decor_count()
+		"fog":
+			# 안개 연못 + 이끼 낀 비석 + 갈대
+			for p in [Vector2(-19.0, 6.0), Vector2(18.0, -6.0), Vector2(0.0, 2.4)]:
+				var mist := _add_sphere(stage, 2.0, Vector3(p.x, 0.12, p.y), Color(0.68, 0.8, 0.9, 0.2), 0.25, Vector3(1.8, 0.06, 1.4)); _decor_count()
+				var mm := StandardMaterial3D.new()
+				mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				mm.albedo_color = Color(0.68, 0.8, 0.9, 0.16)
+				mm.emission_enabled = true
+				mm.emission = Color(0.55, 0.7, 0.85)
+				mm.emission_energy_multiplier = 0.35
+				mist.material_override = mm
+			for i in 10:
+				var rp := Vector2(-24.0 + float(i % 5) * 12.0, -13.2 + float(int(i / 5.0)) * 26.4)
+				_add_box(stage, Vector3(0.06, 1.2, 0.06), Vector3(rp.x, 0.6, rp.y), Color(0.42, 0.52, 0.46), 0.0); _decor_count()
+				_add_sphere(stage, 0.09, Vector3(rp.x, 1.25, rp.y), Color(0.7, 0.85, 0.8), 0.1, Vector3(1.0, 2.2, 1.0)); _decor_count()
+			for p in [Vector2(-14.0, 4.0), Vector2(14.0, -4.0), Vector2(4.0, 10.0), Vector2(-4.0, -10.0)]:
+				_add_box(stage, Vector3(0.9, 1.5, 0.22), Vector3(p.x, 0.75, p.y), Color(0.42, 0.46, 0.48), randf_range(-0.2, 0.2)); _decor_count()
+				_add_sphere(stage, 0.16, Vector3(p.x, 1.55, p.y), Color(0.55, 0.95, 1.0), 1.0); _decor_count()
+		"altar":
+			# 제단 대형 룬 링 + 뗄 수 있는 흑요석 석주 + 화로 보강
+			for i in 12:
+				var a := TAU * float(i) / 12.0
+				_add_box(stage, Vector3(1.6, 0.05, 0.2), Vector3(cos(a) * 8.2, 0.06, -12.6 + sin(a) * 6.0), Color(1.0, 0.26, 0.2), -a, 1.3); _decor_count()
+			for i in 8:
+				var a2 := TAU * float(i) / 8.0
+				var op := Vector3(cos(a2) * 13.0, 2.4, sin(a2) * 8.0 + 0.0)
+				_add_box(stage, Vector3(1.1, 4.8, 1.1), op, Color(0.16, 0.12, 0.16), a2 * 0.3); _decor_count()
+				_add_sphere(stage, 0.24, Vector3(op.x, 5.0, op.z), Color(1.0, 0.34, 0.26), 1.6); _decor_count()
+			for p in [Vector2(-7.0, 10.6), Vector2(7.0, 10.6), Vector2(-20.0, -2.0), Vector2(20.0, -2.0)]:
+				_add_cyl(stage, 0.36, 0.5, 0.9, Vector3(p.x, 0.45, p.y), Color(0.22, 0.18, 0.2), 10); _decor_count()
+				_add_sphere(stage, 0.32, Vector3(p.x, 1.05, p.y), Color(1.0, 0.4, 0.14), 1.5, Vector3(1.0, 1.3, 1.0)); _decor_count()
+		"waste":
+			# 무너진 수레·마른 우물·모래 더미·부러진 기둥
+			_add_box(stage, Vector3(2.6, 0.5, 1.4), Vector3(-12.0, 0.55, 6.5), Color(0.44, 0.34, 0.22), 0.4); _decor_count()
+			_add_cyl(stage, 0.7, 0.7, 0.16, Vector3(-10.8, 0.35, 6.0), Color(0.3, 0.24, 0.16), 12).rotation.z = PI * 0.5; _decor_count()
+			_add_cyl(stage, 0.7, 0.7, 0.16, Vector3(-11.4, 0.35, 7.2), Color(0.3, 0.24, 0.16), 12).rotation.z = PI * 0.5; _decor_count()
+			for i in 10:
+				var sp := Vector2(-24.0 + float(i % 5) * 12.0, -13.8 + float(int(i / 5.0)) * 27.6)
+				_add_sphere(stage, 1.1, Vector3(sp.x, 0.24, sp.y), Color(0.72, 0.58, 0.38), 0.0, Vector3(1.5, 0.34, 1.0)); _decor_count()
+			for p in [Vector2(-6.0, -8.0), Vector2(7.0, -8.5), Vector2(-16.0, 2.6), Vector2(16.0, 2.2)]:
+				_add_cyl(stage, 0.38, 0.52, 2.2 + randf() * 1.2, Vector3(p.x, 1.2, p.y), Color(0.54, 0.46, 0.36), 8); _decor_count()
+				_add_cyl(stage, 0.3, 0.42, 0.5, Vector3(p.x, 2.6, p.y), Color(0.5, 0.42, 0.32), 8).rotation.z = 0.35; _decor_count()
+		"cave":
+			# 발광 버섯 군락 + 수정 + 지하수 안개
+			for i in 12:
+				var mp := Vector2(-25.0 + float(i % 6) * 10.0, -12.5 + float(int(i / 6.0)) * 25.0 + randf_range(-1.0, 1.0))
+				var h := randf_range(0.5, 1.0)
+				_add_cyl(stage, 0.08, 0.11, h, Vector3(mp.x, h * 0.5, mp.y), Color(0.72, 0.82, 0.68), 6); _decor_count()
+				_add_sphere(stage, 0.26, Vector3(mp.x, h + 0.08, mp.y), Color(0.45, 1.0, 0.65), 1.4, Vector3(1.0, 0.55, 1.0)); _decor_count()
+			for p in [Vector2(-20.0, 0.0), Vector2(20.0, 1.0), Vector2(-14.0, 11.0), Vector2(14.0, -10.8)]:
+				_crystal(p, 2.2, Color(0.55, 0.9, 1.0)); _decor_count()
+			for p in [Vector2(0.0, 5.0), Vector2(-12.0, -4.0), Vector2(12.0, -4.0)]:
+				_add_sphere(stage, 1.8, Vector3(p.x, 0.1, p.y), Color(0.2, 0.5, 0.4, 0.25), 0.3, Vector3(1.6, 0.05, 1.1)); _decor_count()
+		"ruins":
+			# 부러진 석상·기둥 잔해·보랏빛 화로
+			for p in [Vector2(-12.0, -6.0), Vector2(12.0, -6.0), Vector2(-12.0, 6.0), Vector2(12.0, 6.0)]:
+				_add_box(stage, Vector3(1.2, 0.8, 1.2), Vector3(p.x, 0.4, p.y), Color(0.34, 0.32, 0.42)); _decor_count()
+				_add_cyl(stage, 0.42, 0.52, 2.0, Vector3(p.x, 1.8, p.y), Color(0.38, 0.36, 0.46), 8); _decor_count()
+				_add_sphere(stage, 0.36, Vector3(p.x, 2.95, p.y), Color(0.4, 0.38, 0.5), 0.0, Vector3(1.0, 1.15, 1.0)); _decor_count()
+				_add_sphere(stage, 0.09, Vector3(p.x - 0.15, 3.0, p.y + 0.32), Color(0.75, 0.6, 1.0), 1.5); _decor_count()
+				_add_sphere(stage, 0.09, Vector3(p.x + 0.15, 3.0, p.y + 0.32), Color(0.75, 0.6, 1.0), 1.5); _decor_count()
+			for i in 8:
+				var a := TAU * float(i) / 8.0
+				_add_cyl(stage, 0.5, 0.6, 0.5 + randf() * 1.4, Vector3(cos(a) * 17.0, 0.5, sin(a) * 10.0), Color(0.36, 0.34, 0.44), 8); _decor_count()
+			for p in [Vector2(-8.0, 10.5), Vector2(8.0, 10.5)]:
+				_add_cyl(stage, 0.32, 0.44, 0.9, Vector3(p.x, 0.45, p.y), Color(0.26, 0.24, 0.36), 10); _decor_count()
+				_add_sphere(stage, 0.3, Vector3(p.x, 1.05, p.y), Color(0.72, 0.55, 1.0), 1.5, Vector3(1.0, 1.25, 1.0)); _decor_count()
+		"pass", "mirror":
+			# 사슬 석주 · 귀화 등롯대 · 룬 바닥
+			for i in 10:
+				var a := TAU * float(i) / 10.0
+				_add_box(stage, Vector3(1.8, 0.05, 0.18), Vector3(cos(a) * 9.4, 0.06, -3.0 + sin(a) * 6.4), Color(0.5, 0.7, 1.0) if zid == "pass" else Color(0.78, 0.55, 1.0), -a, 1.2); _decor_count()
+			for p in [Vector2(-12.0, -6.4), Vector2(12.0, -6.4), Vector2(-12.0, 6.8), Vector2(12.0, 6.8), Vector2(0.0, 8.6)]:
+				_add_cyl(stage, 0.14, 0.18, 3.4, Vector3(p.x, 1.7, p.y), Color(0.18, 0.14, 0.22), 6); _decor_count()
+				_add_sphere(stage, 0.26, Vector3(p.x, 3.56, p.y), Color(0.55, 0.75, 1.0) if zid == "pass" else Color(0.78, 0.55, 1.0), 1.4); _decor_count()
+			for i in 6:
+				_add_box(stage, Vector3(0.08, 1.5, 0.08), Vector3(-10.0 + i * 4.0, 0.75, 12.6), Color(0.22, 0.18, 0.26)); _decor_count()
+				_add_box(stage, Vector3(0.06, 0.06, 3.6), Vector3(-10.0 + i * 4.0, 1.2, 10.8), Color(0.3, 0.26, 0.34)); _decor_count()
+		_:
+			for i in 6:
+				_add_cyl(stage, 0.5, 0.6, 0.1, Vector3(-15.0 + i * 6.0, 0.06, 4.0), acc, 10); _decor_count()
+
+func _build_atmosphere(zid: String, zd: Dictionary) -> void:
+	var pr: Rect2 = play_rect()
+	var center: Vector2 = pr.get_center()
+	var cfg := {
+		"village": {"col": Color(1.0, 0.72, 0.82), "amt": 22, "life": 7.0, "grav": Vector3(0, -0.35, 0), "vel": 0.4, "size": 0.22, "h": 4.2},
+		"bamboo": {"col": Color(0.75, 1.0, 0.55), "amt": 30, "life": 5.5, "grav": Vector3(0, 0.15, 0), "vel": 0.35, "size": 0.2, "h": 2.8},
+		"fog": {"col": Color(0.72, 0.86, 1.0), "amt": 34, "life": 8.0, "grav": Vector3(0, 0.04, 0), "vel": 0.25, "size": 0.26, "h": 3.2},
+		"altar": {"col": Color(1.0, 0.45, 0.24), "amt": 28, "life": 5.0, "grav": Vector3(0, 0.5, 0), "vel": 0.5, "size": 0.2, "h": 2.6},
+		"waste": {"col": Color(1.0, 0.78, 0.5), "amt": 26, "life": 7.5, "grav": Vector3(0, 0.06, 0), "vel": 0.6, "size": 0.24, "h": 3.4},
+		"cave": {"col": Color(0.5, 1.0, 0.68), "amt": 26, "life": 6.5, "grav": Vector3(0, 0.16, 0), "vel": 0.3, "size": 0.2, "h": 2.6},
+		"ruins": {"col": Color(0.76, 0.6, 1.0), "amt": 28, "life": 6.0, "grav": Vector3(0, 0.2, 0), "vel": 0.4, "size": 0.22, "h": 3.4},
+		"pass": {"col": Color(0.55, 0.78, 1.0), "amt": 30, "life": 6.0, "grav": Vector3(0, 0.24, 0), "vel": 0.45, "size": 0.22, "h": 3.6},
+		"mirror": {"col": Color(0.82, 0.55, 1.0), "amt": 30, "life": 6.0, "grav": Vector3(0, 0.24, 0), "vel": 0.45, "size": 0.22, "h": 3.6},
+	}
+	var c: Dictionary = cfg.get(zid, cfg["pass"])
+	var cp := CPUParticles3D.new()
+	cp.name = "AtmosphereParticles"
+	cp.amount = int(c["amt"])
+	cp.lifetime = float(c["life"])
+	cp.preprocess = float(c["life"]) * 0.6
+	cp.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	cp.emission_box_extents = Vector3(pr.size.x * 0.44, 1.2, pr.size.y * 0.44)
+	cp.direction = Vector3(0, 1, 0)
+	cp.spread = 80.0
+	cp.gravity = c["grav"]
+	cp.initial_velocity_min = float(c["vel"]) * 0.5
+	cp.initial_velocity_max = float(c["vel"])
+	cp.scale_amount_min = float(c["size"]) * 0.6
+	cp.scale_amount_max = float(c["size"])
+	cp.position = Vector3(center.x, float(c["h"]), center.y)
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.0, 1.0)
+	cp.mesh = qm
+	var pm := StandardMaterial3D.new()
+	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	pm.albedo_texture = Ui.texture("res://assets/img/glow.png")
+	pm.albedo_color = c["col"]
+	pm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	pm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cp.material_override = pm
+	cp.local_coords = false
+	stage.add_child(cp)
+	atmosphere_nodes.append(cp)
+
 ## v0.5.0 — 사냥 스팟 바닥 표식 링 + 깃발 + 이름표 (제1무리~제5무리)
 func _build_spots(zd: Dictionary) -> void:
 	if not zd.has("spots"):
@@ -1220,6 +1420,168 @@ func _spawn_boss() -> void:
 		hud.toast("필드 보스 [%s]가 강림했습니다! 빨간 장판은 안개보로 회피하세요!" % bname, Color(1.0, 0.62, 0.5))
 
 # =====================================================================
+#  v0.7.0 — 상태이상 연계 콤보 · 필드 월드 보스
+# =====================================================================
+
+func trigger_status_combo(m: Monster, combo: Dictionary) -> void:
+	if m == null or not is_instance_valid(m) or not m.alive:
+		return
+	var cid: String = str(combo.get("id", ""))
+	var cname: String = str(combo.get("name", "연계"))
+	var color: Color = combo.get("color", Color(1.0, 0.8, 0.4))
+	var rad: float = float(combo.get("radius", 2.4))
+	var mult: float = float(combo.get("mult", 2.0))
+	var center: Vector2 = m.pos
+	combo_last = cname
+	combo_last_t = 2.2
+	player.combo_total += 1
+	if hud != null:
+		hud.flash_screen(Color(color.r, color.g, color.b, 0.28), 0.24)
+		hud.toast("연계 콤보 [%s]! %s" % [cname, str(combo.get("desc", ""))], color)
+	# 전용 콤보 팝업 · 파티클 · 타격음
+	fx.popup(center + Vector2(0, 0), "연계 · %s!" % cname, color, 40, true, 1.05)
+	fx.ring(center, 0.8, color, 0.5, 0.32, rad * 1.9)
+	fx.ring(center, rad * 0.5, color.lightened(0.3), 0.42, 0.24, 2.8)
+	fx.glow(center, rad * 1.3, color, 0.55)
+	fx.pillar(center, 1.35, color, 0.55, 7.5)
+	fx.sparks(center + Vector2(0, -m.height * 0.4), color, 28, 8.5, 0.28, true)
+	fx.sparks(center + Vector2(0, -m.height * 0.3), Color(1, 0.96, 0.86), 8, 4.5, 0.2, true)
+	add_shake(0.95)
+	Sfx.play("combo", -1.5)
+	match cid:
+		"upfire":
+			Sfx.play("fire", -3.0, 1.2)
+			for k in 6:
+				var a := TAU * float(k) / 6.0
+				fx.pillar(center + Vector2(cos(a), sin(a) * 0.7) * rad * 0.62, 0.9, Color(1.0, 0.55, 0.15), 0.45, 4.6)
+		"bloodthunder":
+			Sfx.play("lightning", -2.5, 0.92)
+		"thunderflame":
+			Sfx.play("lightning", -1.5, 1.25)
+			fx.lightning(center + Vector2(0, 6.5), center, Color(0.82, 0.62, 1.0), 0.4)
+		"bloodmark":
+			Sfx.play("swing_heavy", -3.0, 1.12)
+			for k in 3:
+				fx.slash(center, PI * 0.33 * k + 0.4, rad * 0.85, 150.0, Color(0.95, 0.24, 0.22), 0.26, 22.0, 90.0)
+	# 주 피해
+	player_damage(m, mult, player.crit, center, {"fam": "curse", "source": "combo"})
+	if combo.has("stun") and m != null and is_instance_valid(m) and m.alive:
+		m.apply_stun(float(combo["stun"]))
+	# 연계별 추가 효과 — 폭발 광역 · 혈뢰 연쇄
+	if cid == "bloodthunder":
+		var targets: Array = _nearest_monsters(center, int(combo.get("chain", 4)) + 1, 9.5)
+		var n := 0
+		for other in targets:
+			if other == m or not is_instance_valid(other) or not other.alive:
+				continue
+			if n >= int(combo.get("chain", 4)):
+				break
+			n += 1
+			fx.lightning(other.pos + Vector2(0, 3.2), other.pos, Color(0.9, 0.35, 0.62), 0.35)
+			fx.sparks(other.pos, color, 8, 5.2, 0.22, true)
+			player_damage(other, mult * 0.7, player.crit, center, {"fam": "curse", "source": "combo"})
+	else:
+		for other in _monsters_in_radius(center, rad):
+			if other == m or not is_instance_valid(other) or not other.alive:
+				continue
+			player_damage(other, mult * 0.55, player.crit, center, {"fam": "curse", "source": "combo"})
+
+func _spawn_world_boss(id: String = "") -> bool:
+	var bid: String = id if id != "" else world_boss_id
+	if bid == "":
+		bid = GameData.world_boss_for_zone(zone_id)
+	if bid == "" or not GameData.WORLD_BOSSES.has(bid):
+		return false
+	var wb: Dictionary = GameData.WORLD_BOSSES[bid]
+	if world_boss_alive and world_boss != null and is_instance_valid(world_boss) and world_boss.alive:
+		return false
+	var wkind: String = str(wb["kind"])
+	if not GameData.MONSTERS.has(wkind):
+		return false
+	var bp: Vector2 = wb["pos"]
+	world_boss_id = bid
+	var m := Monster.new()
+	var wlv: int = int(wb.get("level", 20))
+	m.setup(self, wkind, wlv, bp, 1.0)
+	# v0.7.0 — 월드 보스 전용 밸런스: 구역 레벨대 플레이어가 1~2방에 쓰러지지 않는 완만한 곡선
+	var wdef: Dictionary = GameData.MONSTERS[wkind]
+	m.max_hp = float(wdef["hp"]) * (1.0 + 0.08 * float(wlv - 1))
+	m.hp = m.max_hp
+	m.atk = float(wdef["atk"]) * (1.0 + 0.03 * float(wlv - 1))
+	m.defense = float(wdef["def"]) * (1.0 + 0.04 * float(wlv - 1))
+	add_child(m)
+	monsters.append(m)
+	world_boss = m
+	world_boss_alive = true
+	world_boss_dmg = 0.0
+	world_boss_max_hp = m.max_hp
+	world_boss_timer = 0.0
+	var acc: Color = wb.get("accent", Color(1.0, 0.6, 0.4))
+	fx.ring(bp, 3.0, acc, 0.9, 0.5, 3.6)
+	fx.glow(bp, 6.5, acc, 0.9)
+	fx.pillar(bp, 2.6, acc, 0.9, 9.0)
+	fx.popup(bp + Vector2(0, 0), "월드 보스 · %s 강림!" % str(wb["name"]), acc.lightened(0.2), 40, true, 1.4)
+	add_shake(1.4)
+	Sfx.play("boss_roar", 0.0, 0.9)
+	if hud != null:
+		hud.banner("월드 보스 강림", "%s — 기여도 보상: 곡옥 · 전설 도안 · 상급 영단 · 기운석" % str(wb["name"]), acc)
+		hud.toast("◆ 월드 보스 [%s] 강림! ◆ 처치 기여도(딜량)에 따라 보상 등급 S/A/B/C" % str(wb["name"]), acc)
+	update_bgm()
+	return true
+
+func world_boss_contrib_pct() -> float:
+	if world_boss_max_hp <= 0.0:
+		return 0.0
+	return clampf(world_boss_dmg / world_boss_max_hp, 0.0, 1.0)
+
+func world_boss_grade_now() -> String:
+	return GameData.world_boss_grade(world_boss_contrib_pct())
+
+func _on_world_boss_killed(m: Monster) -> void:
+	var bid: String = world_boss_id
+	var wb: Dictionary = GameData.WORLD_BOSSES.get(bid, {})
+	var ratio: float = world_boss_contrib_pct()
+	var grade: String = GameData.world_boss_grade(ratio)
+	var rewards: Dictionary = (wb.get("rewards", {}) as Dictionary).get(grade, {})
+	world_boss_alive = false
+	world_boss = null
+	world_boss_dmg = 0.0
+	world_boss_cd = float(wb.get("respawn_cd", 80.0))
+	player.world_boss_kills += 1
+	var prev: String = str(player.world_boss_best.get(bid, ""))
+	if int(GameData.WORLD_BOSS_GRADE_RANK.get(grade, 0)) >= int(GameData.WORLD_BOSS_GRADE_RANK.get(prev, 0)):
+		player.world_boss_best[bid] = grade
+	var parts: Array = []
+	if int(rewards.get("gokok", 0)) > 0:
+		player.gokok += int(rewards["gokok"])
+		parts.append("곡옥 +%d" % int(rewards["gokok"]))
+	for bi in int(rewards.get("legend_bp", 0)):
+		give_blueprint(GameData.random_blueprint_id(0.0, 4), 1, true)
+		parts.append("전설 도안 +1")
+	if int(rewards.get("yd_high", 0)) > 0:
+		player.yeongdan["high"] = int(player.yeongdan.get("high", 0)) + int(rewards["yd_high"])
+		parts.append("상급 영단 +%d" % int(rewards["yd_high"]))
+	if int(rewards.get("gi", 0)) > 0:
+		player.gi_stones += int(rewards["gi"])
+		parts.append("기운석 +%d" % int(rewards["gi"]))
+	if int(rewards.get("coin", 0)) > 0:
+		player.gold_coin += int(rewards["coin"])
+		parts.append("금전 +%d" % int(rewards["coin"]))
+	var acc: Color = wb.get("accent", Color(1.0, 0.6, 0.4))
+	var pos: Vector2 = m.pos
+	fx.popup(pos + Vector2(0, 0), "월드 보스 토벌 · %s등급!" % grade, acc.lightened(0.2), 42, true, 1.3)
+	fx.ring(pos, 3.0, acc, 0.9, 0.5, 4.0)
+	fx.pillar(pos, 2.4, acc, 0.9, 10.0)
+	add_shake(1.5)
+	if hud != null:
+		hud.banner("월드 보스 토벌 성공!", "%s · 기여도 %d%% · %s등급 — %s" % [str(wb.get("name", m.mname)), int(round(ratio * 100.0)), grade, " · ".join(parts)], acc)
+		hud.toast("◆ 월드 보스 [%s] 토벌! 기여도 %d%% · %s등급 — %s" % [str(wb.get("name", m.mname)), int(round(ratio * 100.0)), grade, " · ".join(parts)], Ui.GOLD)
+		hud.flash_screen(Color(acc.r, acc.g, acc.b, 0.35), 0.35)
+	Sfx.play("levelup", -2.0, 1.2)
+	Sfx.play("coin", -4.0, 1.0)
+	update_bgm()
+
+# =====================================================================
 #  메인 루프
 # =====================================================================
 
@@ -1484,6 +1846,22 @@ func _tick(delta: float) -> void:
 				if boss_cd <= 0.0:
 					_spawn_boss()
 
+	# v0.7.0 — 필드 월드 보스: 일정 주기 출현 · 처치 후 재출현 쿨타임
+	if zd.has("world_boss"):
+		if world_boss_alive and (world_boss == null or not is_instance_valid(world_boss) or not world_boss.alive):
+			world_boss_alive = false
+			world_boss_cd = maxf(world_boss_cd, 10.0)
+		if not world_boss_alive and not player.dead:
+			if world_boss_cd > 0.0:
+				world_boss_cd -= delta
+				if world_boss_cd <= 0.0:
+					_spawn_world_boss()
+			elif world_boss_timer > 0.0:
+				world_boss_timer -= delta
+				if world_boss_timer <= 0.0:
+					_spawn_world_boss()
+	combo_last_t = maxf(0.0, combo_last_t - delta)
+
 	# 상자 자동 개봉 (가까이 가면)
 	for c in chests:
 		if not c["opened"] and player.pos.distance_to(c["pos"]) < 1.55 and not player.dead:
@@ -1685,7 +2063,7 @@ func cast_skill(idx: int, dir: Vector2) -> bool:
 	dir = dir.normalized()
 	player.face_toward(dir)
 	var origin: Vector2 = player.pos
-	var opts := {"fam": fam, "source": "skill", "status": str(s.get("status", "")), "status_t": float(s.get("status_t", 0.0)), "bonus_status": float(s.get("bonus_status", 0.0))}
+	var opts := {"fam": fam, "source": "skill", "status": str(s.get("status", "")), "status_t": float(s.get("status_t", 0.0)), "status_b": str(s.get("status_b", "")), "status_b_t": float(s.get("status_b_t", 0.0)), "bonus_status": float(s.get("bonus_status", 0.0))}
 	player.add_ult_gauge(7.0)
 	match kind:
 		"heal":
@@ -1844,6 +2222,8 @@ func cast_skill(idx: int, dir: Vector2) -> bool:
 			p.fam = fam
 			p.status = str(s.get("status", ""))
 			p.status_t = float(s.get("status_t", 0.0))
+			p.status_b = str(s.get("status_b", ""))
+			p.status_b_t = float(s.get("status_b_t", 0.0))
 			p.bonus_status = float(s.get("bonus_status", 0.0))
 			p.pos = origin + dir * 0.8
 			add_child(p)
@@ -2009,6 +2389,8 @@ func player_damage(m: Monster, mult: float, crit_chance: float, from_pos: Vector
 		if in_trial():
 			trial_damage += float(final)
 	m.take_damage(float(final), is_crit, from_pos, 9.0 if m.is_boss else 14.0, 0.0)
+	if m.is_world_boss and world_boss_alive:
+		world_boss_dmg += float(final)
 	var hit_pos := m.pos + Vector2(0.0, -m.height * 0.5)
 	if is_crit:
 		# v0.4.0 치명타 피드백 강화 — 큰 숫자 팝업 · 금빛 폭발 링 · 추가 스파크 · 화면 진동
@@ -2027,6 +2409,10 @@ func player_damage(m: Monster, mult: float, crit_chance: float, from_pos: Vector
 			Sfx.play("hit_heavy", -7.0, randf_range(0.92, 1.08))
 	if str(opts.get("status", "")) != "":
 		m.apply_status(str(opts["status"]), float(opts.get("status_t", 3.0)), player.atk * 0.45)
+	if str(opts.get("status_b", "")) != "" and m.alive:
+		m.apply_status(str(opts["status_b"]), float(opts.get("status_b_t", 3.0)), player.atk * 0.45)
+	if str(opts.get("ult_status", "")) != "" and m.alive:
+		m.apply_status(str(opts["ult_status"]), float(opts.get("ult_status_t", 3.0)), player.atk * 0.45)
 	if in_relic() and m is BattleUnit and m.alive and (m as BattleUnit).carrying:
 		arena_relic_drop(m)
 	player.add_ult_gauge(2.5)
@@ -2422,7 +2808,7 @@ func cast_ult(dir: Vector2 = Vector2.ZERO) -> bool:
 	add_shake(1.1)
 	fx.ring(origin, 1.2, col, 0.6, 0.45, 7.0)
 	fx.glow(origin, 5.0, col, 0.6)
-	var opts := {"fam": fam, "source": "skill", "ult": true, "status": str(u.get("status", "")), "status_t": float(u.get("status_t", 0.0)), "bonus_status": float(u.get("bonus_status", 0.0))}
+	var opts := {"fam": fam, "source": "skill", "ult": true, "status": str(u.get("status", "")), "status_t": float(u.get("status_t", 0.0)), "status_b": str(u.get("status_b", "")), "status_b_t": float(u.get("status_b_t", 0.0)), "bonus_status": float(u.get("bonus_status", 0.0))}
 	match fam:
 		"fire":
 			_slash_ring(origin, float(u["radius"]), col.lightened(0.2), 0.5)
@@ -2498,14 +2884,19 @@ func on_monster_killed(m: Monster) -> void:
 	_codex_on_kill(m)
 	_quests_bump_kill(m)
 	# v0.6.0 — 전투력 기반 보상 감소(고위험 20% · 하위 사냥터 70%→20%) + 이면 사냥터 고배율 엽전
+	# v0.7.0 — 문파 수확의 가호: 엽전·드랍률 추가 보너스
 	var rf: float = 1.0
 	var gold_mult: float = 1.0
+	var gdrop: float = player.guild_drop_bonus()
 	var in_mirror: bool = (not in_dungeon()) and zone_id == "mirror"
 	if not in_dungeon():
-		rf = current_reward_factor()
-		gold_mult = rf
+		var rf_raw: float = current_reward_factor()
+		rf = minf(1.0, rf_raw * (1.0 + gdrop))
+		gold_mult = rf_raw * (1.0 + gdrop)
 		if in_mirror:
 			gold_mult *= GameData.mirror_gold_mult(mirror_stage)
+	else:
+		gold_mult = 1.0 + gdrop
 	if in_dungeon():
 		dungeon_kills += 1
 		if in_defense():
@@ -2535,7 +2926,9 @@ func on_monster_killed(m: Monster) -> void:
 	Sfx.play("death", -3.0, 1.0 if not m.is_boss else 0.6)
 	fx.sparks(cx, Color(1.0, 0.75, 0.4), 12 if not m.is_boss else 30, 6.0 if not m.is_boss else 11.0, 0.24, true)
 	fx.glow(cx, m.height * 0.55, Color(1.0, 0.6, 0.3), 0.35)
-	if m.is_boss:
+	if m.is_world_boss:
+		_on_world_boss_killed(m)
+	if m.is_boss and not m.is_world_boss:
 		player.boss_kills += 1
 		boss_alive = false
 		boss = null
@@ -2547,7 +2940,7 @@ func on_monster_killed(m: Monster) -> void:
 		if hud != null:
 			hud.toast("%s 처치! 보스 전리품이 쏟아집니다!" % m.mname, Ui.GOLD)
 			hud.flash_screen(Color(1.0, 0.85, 0.5, 0.5), 0.35)
-	else:
+	elif not m.is_boss:
 		player.kills += 1
 
 	player.gain_exp(m.exp_val)
@@ -5072,7 +5465,7 @@ func _auto_relic(delta: float) -> void:
 
 func update_bgm(force: bool = false) -> void:
 	var kind := "field"
-	if in_dungeon() or zone_id == "mirror" or boss_alive:
+	if in_dungeon() or zone_id == "mirror" or boss_alive or world_boss_alive:
 		kind = "battle"
 	Sfx.set_bgm(kind)
 
@@ -6308,6 +6701,94 @@ func guild_buy(id: String) -> bool:
 	return true
 
 # =====================================================================
+#  v0.7.0 — 문파 창고(보관/꺼내기) · 문파 공헌 버프 3종
+# =====================================================================
+
+func guild_deposit(kind: String) -> bool:
+	if not GameData.GUILD_WAREHOUSE.has(kind):
+		return false
+	var wd: Dictionary = GameData.GUILD_WAREHOUSE[kind]
+	var unit: int = int(wd["unit"])
+	var ok := false
+	match kind:
+		"stones":
+			if player.stones >= unit:
+				player.stones -= unit
+				ok = true
+		"gistone":
+			if player.gi_stones >= unit:
+				player.gi_stones -= unit
+				ok = true
+		"yeongdan_high":
+			if int(player.yeongdan.get("high", 0)) >= unit:
+				player.yeongdan["high"] = int(player.yeongdan.get("high", 0)) - unit
+				ok = true
+	if not ok:
+		if hud != null:
+			hud.toast("[%s]이(가) 부족합니다 — %d개 필요" % [str(wd["name"]), unit], Color(0.95, 0.6, 0.5))
+		Sfx.play("click", -8.0)
+		return false
+	player.guild_warehouse[kind] = int(player.guild_warehouse.get(kind, 0)) + 1
+	Sfx.play("talisman", -5.0, 1.08)
+	if hud != null:
+		hud.toast("문파 창고 보관: %s %d개 (+%d 창고 포인트) · 총 %d점" % [str(wd["name"]), unit, int(wd["points"]), GameData.guild_warehouse_points(player.guild_warehouse)], Ui.GOLD)
+	save_game()
+	return true
+
+func guild_withdraw(kind: String) -> bool:
+	if not GameData.GUILD_WAREHOUSE.has(kind):
+		return false
+	var wd: Dictionary = GameData.GUILD_WAREHOUSE[kind]
+	if int(player.guild_warehouse.get(kind, 0)) < 1:
+		if hud != null:
+			hud.toast("문파 창고에 꺼낼 [%s]이(가) 없습니다" % str(wd["name"]))
+		Sfx.play("click", -8.0)
+		return false
+	player.guild_warehouse[kind] = int(player.guild_warehouse.get(kind, 0)) - 1
+	var unit: int = int(wd["unit"])
+	match kind:
+		"stones":
+			player.stones += unit
+		"gistone":
+			player.gi_stones += unit
+		"yeongdan_high":
+			player.yeongdan["high"] = int(player.yeongdan.get("high", 0)) + unit
+	Sfx.play("coin", -6.0, 1.1)
+	if hud != null:
+		hud.toast("문파 창고에서 꺼냄: %s %d개" % [str(wd["name"]), unit], Ui.GOLD)
+	save_game()
+	return true
+
+func guild_buff_level(idx: int) -> int:
+	if idx < 0 or idx >= GameData.GUILD_BUFFS.size() or idx >= player.guild_buffs.size():
+		return 0
+	return int(player.guild_buffs[idx])
+
+func guild_buy_buff(idx: int) -> bool:
+	if idx < 0 or idx >= GameData.GUILD_BUFFS.size():
+		return false
+	var bd: Dictionary = GameData.GUILD_BUFFS[idx]
+	var lv: int = guild_buff_level(idx)
+	if lv >= int(bd["max"]):
+		if hud != null:
+			hud.toast("[%s] 버프는 이미 최고 단계(Lv.%d)입니다" % [str(bd["name"]), int(bd["max"])], Ui.GOLD)
+		return false
+	var cost: int = GameData.guild_buff_cost(idx, lv)
+	if player.guild_contrib < cost:
+		if hud != null:
+			hud.toast("문파 공헌도가 부족합니다 — [%s] Lv.%d 비용 %d (보유 %d)" % [str(bd["name"]), lv + 1, cost, player.guild_contrib], Color(0.95, 0.6, 0.5))
+		Sfx.play("click", -8.0)
+		return false
+	player.guild_contrib -= cost
+	player.guild_buffs[idx] = lv + 1
+	player.recalc()
+	Sfx.play("levelup", -5.0, 1.12)
+	if hud != null:
+		hud.toast("문파 공헌 버프 활성화! [%s] Lv.%d — %s (공헌도 -%d)" % [str(bd["name"]), lv + 1, str(bd["desc"]), cost], bd["color"])
+	save_game()
+	return true
+
+# =====================================================================
 #  v0.4.0 — 도술 돌파·각성 / 기운 발현 / 내면의 길
 # =====================================================================
 
@@ -6573,8 +7054,45 @@ func run_test_action(action: String) -> void:
 		"skillmax": test_skill_max()
 		"guardians": test_give_guardians()
 		"gokok": test_give_gokok()
+		"worldboss": test_summon_world_boss()
+		"combo": test_combo_demo()
 		_:
 			pass
+
+## v0.7.0 — 월드 보스 즉시 소환 (TEST 패널 · 자동 테스트)
+func test_summon_world_boss(bid: String = "") -> bool:
+	var target_id: String = bid
+	if target_id == "":
+		target_id = GameData.world_boss_for_zone(zone_id)
+	if target_id == "" or not GameData.WORLD_BOSSES.has(target_id):
+		target_id = "gumiho"
+	var wb: Dictionary = GameData.WORLD_BOSSES.get(target_id, {})
+	if wb.is_empty():
+		return false
+	if in_dungeon():
+		exit_dungeon(true)
+	var zid: String = str(wb["zone"])
+	if zone_id != zid:
+		travel_to_zone(zid)
+	if hud != null:
+		hud.modal_close()
+	var ok: bool = _spawn_world_boss(target_id)
+	if ok and hud != null:
+		hud.toast("TEST: 월드 보스 [%s] 소환 — %s" % [str(wb["name"]), str(GameData.ZONES[zid]["name"])], Ui.GOLD)
+	return ok
+
+## v0.7.0 — 연계 콤보 시연 (표식 + 화상 → 업화 폭발)
+func test_combo_demo() -> String:
+	if hud != null:
+		hud.modal_close()
+	var spawn_p: Vector2 = player.pos + Vector2(2.8, 0.0)
+	var m := Monster.new()
+	m.setup(self, "kid", maxi(5, player.level), spawn_p, 4.0)
+	add_child(m)
+	monsters.append(m)
+	m.apply_status("mark", 8.0, player.atk * 0.45)
+	m.apply_status("burn", 6.0, player.atk * 0.45)
+	return combo_last
 
 func test_grant_gold(amount: int = 10000) -> void:
 	player.gold += amount
@@ -6667,8 +7185,17 @@ func test_unlock_cosmetics() -> void:
 	for m in GameData.MOUNT_ORDER:
 		if not player.mounts_owned.has(m):
 			player.mounts_owned.append(m)
+	for hh in GameData.HAT_ORDER:
+		if not player.hats_owned.has(hh):
+			player.hats_owned.append(hh)
+	for ww in GameData.WEAPON_SKIN_ORDER:
+		if not player.weapon_skins_owned.has(ww):
+			player.weapon_skins_owned.append(ww)
+	for aa in GameData.AURA_ORDER:
+		if not player.auras_owned.has(aa):
+			player.auras_owned.append(aa)
 	if hud != null:
-		hud.toast("TEST: 전체 외형 %d종 · 탈것 %d종 해금" % [player.outfits_owned.size(), player.mounts_owned.size()], Ui.GOLD)
+		hud.toast("TEST: 전체 외형(도포 %d·갓 %d·무기 %d) · 오라 %d · 탈것 %d종 해금" % [player.outfits_owned.size(), player.hats_owned.size(), player.weapon_skins_owned.size(), player.auras_owned.size(), player.mounts_owned.size()], Ui.GOLD)
 	Sfx.play("talisman", -3.0, 1.1)
 
 func test_give_talismans(n: int = 5) -> int:
@@ -6841,6 +7368,6 @@ static func read_save() -> Dictionary:
 	var txt := f.get_as_text()
 	f.close()
 	var parsed = JSON.parse_string(txt)
-	if parsed is Dictionary and int(parsed.get("ver", 0)) in [1, 2, 3, 4, 5, 6] and parsed.has("deck"):
+	if parsed is Dictionary and int(parsed.get("ver", 0)) in [1, 2, 3, 4, 5, 6, 7] and parsed.has("deck"):
 		return parsed
 	return {}
