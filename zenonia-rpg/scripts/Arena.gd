@@ -21,9 +21,10 @@ const RANKER_DEFS := [
 static func rankers(p: Player) -> Array:
 	var out: Array = []
 	var offset: int = clampi(int((p.arena_rating - 1000) / 2.2), -60, 520)
+	var lv_base: int = mini(p.level, 110)   # v0.3.0: Lv.120에서도 AI 레벨 편차(102~120) 유지
 	for i in RANKER_DEFS.size():
 		var d: Dictionary = RANKER_DEFS[i]
-		var lv: int = clampi(p.level + (i - 4) * 2, 1, GameData.MAX_LEVEL)
+		var lv: int = clampi(lv_base + (i - 4) * 2, 1, GameData.MAX_LEVEL)
 		out.append({"id": i, "name": d["name"], "cls": d["cls"], "lv": lv, "rating": int(d["base"]) + offset, "rank": i + 1})
 	return out
 
@@ -48,14 +49,20 @@ static func _ai_stats(p: Player, rk: Dictionary, mult: float) -> Dictionary:
 	var rar: String = "rare"
 	if tp.level >= 50: rar = "unique"
 	if tp.level >= 95: rar = "legend"
+	seed(4400 + int(rk.get("id", 0)) * 97 + tp.level * 13)
 	for slot in GameData.SLOTS:
 		var it: Dictionary = tp.make_item(tp.level, rar, slot, "", tp.cls if slot == "weapon" else "", false)
 		it["refine"] = clampi(int(tp.level / 24), 0, 4)
+		it["affix"] = {}   # v0.3.0: AI 랭커도 랜덤 수식어 제거(공정·재현 가능 비교)
 		tp.equipment[slot] = it
 	tp.recalc()
-	var rating_bonus: float = 1.0 + clampf((float(rk["rating"]) - float(p.arena_rating)) / 2500.0, -0.12, 0.25)
-	var st := {"cls": tp.cls, "lv": tp.level, "name": str(rk["name"]), "att": tp.att * mult * rating_bonus, "def": tp.def * mult * rating_bonus,
-		"hp": tp.max_hp * mult * rating_bonus, "eva": tp.eva, "crit": tp.crit, "critdmg": tp.critdmg, "cdr": tp.cdr}
+	var rating_bonus: float = 1.0 + clampf((float(rk["rating"]) - float(p.arena_rating)) / 4000.0, -0.12, 0.15)
+	# v0.3.0: AI 팔라딘은 자동 전투에서 힐·반사·회피를 온전히 쓰지 못하므로 보정(심층 아레나 4직업 공략 가능)
+	var cls_att := 1.0; var cls_def := 1.0; var cls_hp := 1.0
+	if tp.cls == "teo":
+		cls_att = 0.76; cls_def = 0.86; cls_hp = 0.75
+	var st := {"cls": tp.cls, "lv": tp.level, "name": str(rk["name"]), "att": tp.att * mult * rating_bonus * cls_att, "def": tp.def * mult * rating_bonus * cls_def,
+		"hp": tp.max_hp * mult * rating_bonus * cls_hp, "eva": tp.eva, "crit": tp.crit, "critdmg": tp.critdmg, "cdr": tp.cdr}
 	tp.free()
 	return st
 
@@ -66,7 +73,8 @@ static func _dps_of(st: Dictionary) -> float:
 	var cls: String = str(st["cls"])
 	var aps := {"red": 1.0 / 0.26, "luka": 1.0 / 0.24, "arin": 1.0 / 0.28, "teo": 1.0 / 0.28}
 	var base: float = float(aps.get(cls, 3.8)) * 1.1875
-	var skill_mult := {"red": 1.55, "luka": 1.45, "arin": 1.72, "teo": 1.5}
+	# v0.3.0: 팔라딘은 방어·힐 특화로 1v1 순수 딜 계수를 낮춰 심층 아레나에서 4직업 모두 공략 가능하도록 조율
+	var skill_mult := {"red": 1.65, "luka": 1.58, "arin": 1.88, "teo": 1.22}
 	var crit: float = clampf(float(st["crit"]), 0.0, 80.0) / 100.0
 	var critf: float = 1.0 + crit * maxf(0.0, float(st["critdmg"])) / 100.0
 	return float(st["att"]) * base * float(skill_mult.get(cls, 1.3)) * critf
@@ -109,7 +117,7 @@ static func duel(p: Player, idx: int, mode: String = "duel") -> Dictionary:
 	if mode == "war":
 		for k in 3:
 			foes.append(rks[clampi(idx + k, 0, rks.size() - 1)])
-		var mults := [1.0, 1.08, 1.16]
+		var mults := [1.0, 1.02, 1.04]
 		for k in 3:
 			pa["hp"] = p.max_hp
 			var pb: Dictionary = _ai_stats(p, foes[k], mults[k])

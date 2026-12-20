@@ -18,7 +18,7 @@ var muted_flag := false
 var time := 0.0
 var atk_repeat := 0.0
 var item_icons := ["eq_weapon_red", "eq_weapon_luka", "eq_weapon_arin", "eq_weapon_teo", "eq_helmet", "eq_armor", "eq_gloves", "eq_boots", "eq_accessory",
-	"icon_stone_red", "icon_stone_blue", "icon_potion_hp", "icon_potion_sp", "icon_scroll", "icon_revive", "icon_box", "icon_zen", "icon_rune", "icon_gold", "icon_dash"]
+	"icon_stone_red", "icon_stone_blue", "icon_potion_hp", "icon_potion_sp", "icon_scroll", "icon_revive", "icon_box", "icon_zen", "icon_rune", "icon_gold", "icon_dash", "icon_attack"]
 var skill_icons: Array = []
 
 func setup(p_world, p_game) -> void:
@@ -416,13 +416,18 @@ func _draw_controls(p: Player) -> void:
 	# 평타 버튼
 	var ac: Vector2 = L["atk_c"]; var ar: float = float(L["atk_r"])
 	circle_btn(ac, ar, Color(0.86, 0.28, 0.22), Color(1.0, 0.85, 0.4), 0.88 if atk_id == -1 else 0.98)
-	# 검 글리프
-	var sdir := Vector2(0.72, -0.7)
-	draw_line(ac + Vector2(-24, 22), ac + Vector2(26, -28), Color(0.96, 0.98, 1.0), 9.0)
-	draw_line(ac + Vector2(-24, 22), ac + Vector2(26, -28), Color(0.1, 0.08, 0.14), 2.5)
-	draw_line(ac + Vector2(-30, 10), ac + Vector2(-12, 28), Color(1.0, 0.82, 0.35), 7.0)
-	draw_line(ac + Vector2(-36, 34), ac + Vector2(-22, 20), Color(0.45, 0.28, 0.15), 6.0)
-	txt("평타", Vector2(ac.x, ac.y + 52), 14, Color(1, 0.96, 0.85), HORIZONTAL_ALIGNMENT_CENTER, 4)
+	# v0.3.0: 판타지 엠블럼 아이콘(교차 검) — 없으면 기존 벡터 글리프 폴백
+	var iatk: Texture2D = tex.get("icon_attack")
+	if iatk != null:
+		var ais: float = ar * 1.56
+		draw_texture_rect(iatk, Rect2(ac - Vector2(ais * 0.5, ais * 0.5 + 2.0), Vector2(ais, ais)), false, Color(1, 1, 1, 0.98 if atk_id != -1 else 0.92))
+		draw_arc(ac, ar, 0, TAU, 36, Color(1.0, 0.9, 0.55, 0.95), 3.5)
+	else:
+		draw_line(ac + Vector2(-24, 22), ac + Vector2(26, -28), Color(0.96, 0.98, 1.0), 9.0)
+		draw_line(ac + Vector2(-24, 22), ac + Vector2(26, -28), Color(0.1, 0.08, 0.14), 2.5)
+		draw_line(ac + Vector2(-30, 10), ac + Vector2(-12, 28), Color(1.0, 0.82, 0.35), 7.0)
+		draw_line(ac + Vector2(-36, 34), ac + Vector2(-22, 20), Color(0.45, 0.28, 0.15), 6.0)
+	txt("평타", Vector2(ac.x, ac.y + 55), 14, Color(1, 0.96, 0.85), HORIZONTAL_ALIGNMENT_CENTER, 4)
 	# 스킬 슬롯 4 (라벨은 버튼 바깥 부채꼴 방향 — 인접 라벨 겹침 없음)
 	var angs := [196.0, 222.0, 248.0, 274.0]
 	for i in 4:
@@ -437,7 +442,9 @@ func _draw_controls(p: Player) -> void:
 			var locked: bool = lv <= 0
 			var itex: Texture2D = tex.get(sdef.get("icon", ""))
 			if itex != null:
-				draw_texture_rect(itex, Rect2(sc - Vector2(sr - 7, sr - 7), Vector2((sr - 7) * 2.0, (sr - 7) * 2.0)), false, Color(1, 1, 1, 0.35 if locked else 1.0))
+				var ir: float = sr - 4.0
+				draw_texture_rect(itex, Rect2(sc - Vector2(ir, ir), Vector2(ir * 2.0, ir * 2.0)), false, Color(1, 1, 1, 0.32 if locked else 1.0))
+				draw_arc(sc, sr, 0, TAU, 32, Color(0.98, 0.86, 0.5, 0.9), 2.0)
 			if locked:
 				txt("Lv.%d" % int(sdef["unlock"]), Vector2(sc.x, sc.y + 5), 15, Color(1.0, 0.7, 0.5), HORIZONTAL_ALIGNMENT_CENTER, 4)
 			else:
@@ -466,9 +473,15 @@ func _draw_controls(p: Player) -> void:
 		draw_circle(dc, dr - 3.0, Color(0.02, 0.02, 0.06, 0.55))
 		txt("%.1f" % p.dash_cd, Vector2(dc.x, dc.y + 5), 15, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, 3)
 	else:
-		for k in 2:
-			var ox := -12.0 + k * 14.0
-			poly_pt([dc + Vector2(ox - 2, -14), dc + Vector2(ox + 12, 0), dc + Vector2(ox - 2, 14)], Color(0.85, 0.98, 1.0), Color(0.1, 0.2, 0.3), 2.0)
+		# v0.3.0: 날개 달린 장화 엠블럼 아이콘
+		var idash: Texture2D = tex.get("icon_dash")
+		if idash != null:
+			var dis: float = dr * 1.52
+			draw_texture_rect(idash, Rect2(dc - Vector2(dis * 0.5, dis * 0.5), Vector2(dis, dis)), false)
+		else:
+			for k in 2:
+				var ox := -12.0 + k * 14.0
+				poly_pt([dc + Vector2(ox - 2, -14), dc + Vector2(ox + 12, 0), dc + Vector2(ox - 2, 14)], Color(0.85, 0.98, 1.0), Color(0.1, 0.2, 0.3), 2.0)
 	txt("대시(무적)", Vector2(dc.x, dc.y + dr + 14), 11, Color(0.8, 0.95, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 4)
 	# AUTO
 	var auc: Vector2 = L["auto_c"]; var aur: float = float(L["auto_r"])

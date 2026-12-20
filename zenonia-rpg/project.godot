@@ -1,5 +1,5 @@
 ; Engine configuration file.
-; 크로노 블레이드: 시공의 각성 — 2D SD 액션 RPG v0.2.0 (오리지널 IP · 제노니아5 시스템 재현)
+; 크로노 블레이드: 시공의 각성 — 2D SD 액션 RPG v0.3.0 (오리지널 IP · 제노니아5 시스템 재현)
 
 config_version=5
 
@@ -7,7 +7,7 @@ config_version=5
 
 config/name="크로노 블레이드: 시공의 각성"
 config/description="클래식 2D 액션 RPG — AI SD 도트 그래픽 · 4직업 · 18 메인/8 서브 퀘스트 · 조합서 제작 · 아레나 PvP · 암상인 · 시공의 틈 무한층 · 헬 모드"
-config/version="0.2.0"
+config/version="0.3.0"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.png"

@@ -163,13 +163,20 @@ func take_damage(amount: float, crit: bool = false, from_pos: Vector2 = Vector2.
 	if super_buff_t > 0.0: pass
 	d = round(d)
 	hp -= d
-	hit_flash = 0.12
+	hit_flash = 0.14
 	last_hp_bar_t = 3.0
 	world.spawn_float_text(position + Vector2(randf_range(-18, 18), -size_px * size_scale * 0.55), str(int(d)) + ("!" if crit else ""), Color(1.0, 0.92, 0.3) if crit else Color(1, 1, 1), 1.25 if crit else 1.0)
 	if status_kind != "" and status_chance > 0.0 and randf() < status_chance and status_len > 0.0 and not is_boss or (status_kind != "" and is_boss and randf() < status_chance * 0.45 and status_len > 0.0):
 		apply_status(status_kind, status_len, amount * 0.25)
-	if from_pos != Vector2.ZERO and not is_boss:
-		knock += (position - from_pos).normalized() * 120.0
+	# v0.3.0: 넉백 강화(일반 220 / 보스 소폭 24) + 피격 충격 링·스파크
+	if from_pos != Vector2.ZERO:
+		if not is_boss:
+			knock += (position - from_pos).normalized() * (220.0 if not crit else 280.0)
+		else:
+			knock += (position - from_pos).normalized() * 24.0
+	if world != null and world.fx != null:
+		world.fx.spawn_ring(position + Vector2(0, -8.0 * size_scale), Color(1.0, 0.92, 0.7), 8.0, 34.0 if not crit else 48.0, 0.18, 3.0)
+		world.fx.spawn_particles(position + Vector2(0, -10.0 * size_scale), Color(1.0, 0.86, 0.55), 5 if not crit else 9, 230.0 if not crit else 320.0, 4.2 if not crit else 5.6)
 	if hp <= 0.0:
 		_die()
 	else:
@@ -206,7 +213,7 @@ func _process(delta: float) -> void:
 	anim_t += delta
 	if hit_flash > 0.0:
 		hit_flash -= delta
-		sprite.modulate = Color(1.6, 1.5, 1.5)
+		sprite.modulate = Color(2.4, 2.15, 2.05)
 	else:
 		sprite.modulate = Color(1, 1, 1)
 		if super_buff_t > 0.0: sprite.modulate = Color(1.4, 0.8, 0.8)
@@ -232,7 +239,7 @@ func _process(delta: float) -> void:
 	if hurt_t > 0.0: hurt_t -= delta
 	if knock.length() > 4.0:
 		position += knock * delta
-		knock = knock.lerp(Vector2.ZERO, minf(1.0, delta * 9.0))
+		knock = knock.lerp(Vector2.ZERO, minf(1.0, delta * 7.5))
 		_clamp()
 	if stun_t > 0.0:
 		stun_t -= delta
@@ -243,6 +250,11 @@ func _process(delta: float) -> void:
 		_boss_process(delta)
 	else:
 		_monster_process(delta)
+	# v0.3.0: 피격 순간 뒤로 젖혀지는 반동 스쿼시&스트레치
+	if hit_flash > 0.0:
+		var hk: float = clampf(hit_flash / 0.14, 0.0, 1.0)
+		sprite.scale = sprite.scale * Vector2(1.0 + 0.11 * hk, 1.0 - 0.09 * hk)
+		sprite.position += Vector2(-knock.x * 0.012 * hk, 0.0)
 
 func _clamp() -> void:
 	position.x = clampf(position.x, 100.0, GameData.WORLD_W - 100.0)

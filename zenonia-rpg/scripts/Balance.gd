@@ -13,6 +13,43 @@ const BOSS_HP_MULT := 6.0
 const BOSS_ATT_MULT := 5.0
 const TOWER_BOSS_HP_MULT := 2.4   # 시공의 수호자(무한층 경비 보스) = 일반 보스의 0.40배
 const TOWER_BOSS_ATT_MULT := 2.5
+## v0.3.0: 시공의 틈 31층+ (Lv.120 상한 이후) 완만한 층별 스케일 — 31층 ×1.00 → 50층 ×1.608
+const TOWER_LEVEL_CAP := 120
+const TOWER_31_HP_PER_FLOOR := 0.020
+const TOWER_31_ATT_PER_FLOOR := 0.012
+const TOWER_31_BOSS_HP_PER_FLOOR := 0.006
+
+static func tower_is_boss_floor(f: int) -> bool:
+	return (f in GameData.TOWER_BOSS_FLOORS) or f >= 31
+
+static func tower_mob_level(f: int) -> int:
+	if f >= 31: return TOWER_LEVEL_CAP
+	return f * 4
+
+static func tower_boss_level(f: int) -> int:
+	if f >= 31: return TOWER_LEVEL_CAP
+	return f * 4 + 2
+
+static func tower_mob_hp_scale(f: int) -> float:
+	return 1.0 + maxf(0.0, float(f - 31)) * TOWER_31_HP_PER_FLOOR
+
+static func tower_mob_att_scale(f: int) -> float:
+	return 1.0 + maxf(0.0, float(f - 31)) * TOWER_31_ATT_PER_FLOOR
+
+static func tower_boss_hp(f: int) -> float:
+	var lv: int = tower_boss_level(f)
+	var base: float = 9000.0 * (float(lv) / 20.0) * (1.0 + float(maxi(0, f - 3)) * 0.10) * TOWER_BOSS_HP_MULT
+	if f >= 31:
+		# Lv.120 상한 이후의 보스 추가 스케일(31층 기준 120lv 공식값에 완만한 가산)
+		base *= 1.0 + float(f - 31) * TOWER_31_BOSS_HP_PER_FLOOR
+	return base
+
+static func tower_boss_att(f: int) -> float:
+	var lv: int = tower_boss_level(f)
+	var base: float = 130.0 * (float(lv) / 20.0) * TOWER_BOSS_ATT_MULT
+	if f >= 31:
+		base *= tower_mob_att_scale(f)
+	return base
 
 ## 레벨대별 표준 장비 가정 (원작 진행 감각: 매직 → 레어 → 유니크 → 레전드)
 static func typical_gear(lv: int) -> Dictionary:
@@ -39,6 +76,8 @@ static func alloc_default(p: Player) -> void:
 			p.alloc["dex"] = free - int(free * 0.5)
 
 static func make_player(cls: String, lv: int, gear: Dictionary = {}) -> Player:
+	# v0.3.0: 장비 수식어 랜덤 롤을 (직업·레벨)별로 고정 → 밸런스 테스트 결과 재현성 확보
+	seed(90210 + clampi(lv, 1, 120) * 131 + (cls.hash() & 0xFFFF))
 	var p := Player.new()
 	p.setup(null, cls)
 	p.level = clampi(lv, 1, GameData.MAX_LEVEL)
@@ -52,6 +91,8 @@ static func make_player(cls: String, lv: int, gear: Dictionary = {}) -> Player:
 			var sid: String = set_id if set_id != "" else ""
 			var it: Dictionary = p.make_item(p.level, rarity, slot, sid, cls if slot == "weapon" else "", false)
 			it["refine"] = rf
+			# v0.3.0: 시뮬레이션 표준 장비는 랜덤 접두 수식어를 제거해 직업 간 공정·재현 가능 비교
+			it["affix"] = {}
 			p.equipment[slot] = it
 		p.recalc()
 	p.hp = p.max_hp
@@ -127,9 +168,14 @@ static func ehp(p: Player) -> float:
 		e *= 1.28   # 큐어 라이트(9초 쿨, 최대 HP 20~38%) 지속 회복 환산
 	return e
 
-static func hunt_sim(p: Player, mob_lv: int = -1, hell: bool = false) -> Dictionary:
+static func hunt_sim(p: Player, mob_lv: int = -1, hell: bool = false, mob_id: String = "") -> Dictionary:
 	var lv: int = p.level if mob_lv < 0 else mob_lv
-	var m: Dictionary = mob_stats(lv, 1.1, 1.15, hell)
+	var hp_mult := 1.1
+	var att_mult := 1.15
+	if mob_id != "":
+		var md: Dictionary = GameData.monster_def(mob_id)
+		hp_mult = float(md["hp"]); att_mult = float(md["att"])
+	var m: Dictionary = mob_stats(lv, hp_mult, att_mult, hell)
 	var dps_eff: float = rotation_dps(p) * float(m["mit_player_to_mob"])
 	var ttk: float = float(m["hp"]) / maxf(1.0, dps_eff)
 	var mob_dps_raw: float = float(m["att"]) / float(m["atk_interval"])
@@ -155,9 +201,9 @@ static func boss_sim(p: Player, boss_id: String) -> Dictionary:
 	return {"boss": boss_id, "lv": lv, "dps": dps_eff, "kill_time": kill_time, "survive_time": survive, "margin": survive / maxf(0.1, kill_time), "win": kill_time < survive, "ehp": ehp(p)}
 
 static func tower_sim(p: Player, floor_no: int) -> Dictionary:
-	var lv: int = floor_no * 4 + (2 if (floor_no in GameData.TOWER_BOSS_FLOORS or floor_no >= 31) else 0)
-	var is_boss_floor: bool = floor_no in GameData.TOWER_BOSS_FLOORS or floor_no >= 31
-	var m: Dictionary = mob_stats(lv, 1.1, 1.15)
+	var is_boss_floor: bool = tower_is_boss_floor(floor_no)
+	var lv: int = tower_boss_level(floor_no) if is_boss_floor else tower_mob_level(floor_no)
+	var m: Dictionary = mob_stats(lv, 1.1 * tower_mob_hp_scale(floor_no), 1.15 * tower_mob_att_scale(floor_no))
 	var dps_eff: float = rotation_dps(p) * float(m["mit_player_to_mob"])
 	var ttk: float = float(m["hp"]) / maxf(1.0, dps_eff)
 	var mobs: int = clampi(5 + int(floor_no / 3.0), 5, 11)
@@ -165,8 +211,7 @@ static func tower_sim(p: Player, floor_no: int) -> Dictionary:
 	var dodge: float = clampf(p.eva * 0.55, 0.0, 35.0) / 100.0
 	var boss_time := 0.0
 	if is_boss_floor:
-		var bhp: float = 9000.0 * (float(lv) / 20.0) * (1.0 + float(maxi(0, floor_no - 3)) * 0.10) * TOWER_BOSS_HP_MULT
-		var batt: float = 130.0 * (float(lv) / 20.0) * TOWER_BOSS_ATT_MULT
+		var bhp: float = tower_boss_hp(floor_no)
 		boss_time = bhp / maxf(1.0, rotation_dps(p) * (100.0 / (100.0 + lv * 3.6 * 0.42)))
 	var survive: float = ehp(p) * 1.4 / maxf(1.0, float(m["att"]) / 1.8 * (1.0 - dodge) * (100.0 / (100.0 + p.def * 0.42)))
 	return {"floor": floor_no, "lv": lv, "wave_time": wave_time, "boss_time": boss_time, "total_time": wave_time + boss_time, "survive_time": survive, "win": (wave_time + boss_time) < survive}

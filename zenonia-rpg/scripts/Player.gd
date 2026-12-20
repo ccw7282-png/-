@@ -561,6 +561,158 @@ func sell_price(it: Dictionary) -> int:
 	if bool(it.get("unidentified", false)): price = int(price * 0.6)
 	return price
 
+# ============================================================ v0.3.0 가방 일괄 정리 · 최고 장비 자동착용
+const ITEM_RARITY_RANK := {"normal": 0, "magic": 1, "rare": 2, "unique": 3, "legend": 4}
+
+func item_power(it) -> float:
+	## 장비 전투력 점수 — 등급 우선, 같은 등급이면 최종 스탯(제련·진화·수식어·소켓 반영) 종합
+	if it == null or typeof(it) != TYPE_DICTIONARY or it.is_empty(): return -1.0
+	var fs: Dictionary = item_final_stats(it)
+	var score := 0.0
+	score += float(fs.get("att", 0.0)) * 3.2
+	score += float(fs.get("def", 0.0)) * 2.0
+	score += float(fs.get("hp", 0.0)) * 0.35
+	score += float(fs.get("sp", 0.0)) * 0.08
+	score += float(fs.get("crit", 0.0)) * 26.0
+	score += float(fs.get("critdmg", 0.0)) * 8.0
+	score += float(fs.get("eva", 0.0)) * 10.0
+	score += float(fs.get("hit", 0.0)) * 3.0
+	score += float(fs.get("att_pct", 0.0)) * 45.0
+	score += float(fs.get("def_pct", 0.0)) * 28.0
+	score += float(fs.get("hp_pct", 0.0)) * 22.0
+	score += float(fs.get("sp_pct", 0.0)) * 8.0
+	var stat_sum: float = float(fs.get("str", 0.0)) + float(fs.get("dex", 0.0)) + float(fs.get("con", 0.0)) + float(fs.get("int", 0.0)) + float(fs.get("all_stat", 0.0))
+	score += stat_sum * 6.5
+	score += float(fs.get("hp_absorb", 0.0)) * 12.0 + float(fs.get("sp_absorb", 0.0)) * 8.0
+	score += float(fs.get("speed", 0.0)) * 5.0
+	score += float(fs.get("reflect", 0.0)) * 12.0 + float(fs.get("cdr", 0.0)) * 30.0
+	# 등급을 최우선으로: 등급 1단계 = +100,000점
+	score += float(ITEM_RARITY_RANK.get(str(it.get("rarity", "normal")), 0)) * 100000.0
+	return score
+
+func batch_sell_preview(rarities: Array) -> Dictionary:
+	## 선택 등급의 가방 아이템(장비+강화석, 장착 중 제외) 일괄 판매 예상치
+	var equip_n := 0; var stone_n := 0; var gold_sum := 0
+	for it in inventory:
+		if not (str(it.get("rarity", "normal")) in rarities): continue
+		if str(it.get("slot", "")) == "stone": stone_n += 1
+		else: equip_n += 1
+		gold_sum += sell_price(it)
+	return {"count": equip_n + stone_n, "equip": equip_n, "stone": stone_n, "gold": gold_sum}
+
+func batch_sell_by_rarity(rarities: Array) -> Dictionary:
+	## 가방(미착용)에서 선택 등급 장비·강화석 일괄 판매 → 골드 합산 (장착 중 장비는 제외)
+	var sold := 0; var sold_equip := 0; var sold_stone := 0; var total_gold := 0
+	if rarities.is_empty(): return {"sold": 0, "equip": 0, "stone": 0, "gold": 0}
+	for i in range(inventory.size() - 1, -1, -1):
+		var it: Dictionary = inventory[i]
+		if not (str(it.get("rarity", "normal")) in rarities): continue
+		var price: int = sell_price(it)
+		inventory.remove_at(i)
+		gold += price
+		total_gold += price
+		sold += 1
+		if str(it.get("slot", "")) == "stone": sold_stone += 1
+		else: sold_equip += 1
+	return {"sold": sold, "equip": sold_equip, "stone": sold_stone, "gold": total_gold}
+
+func _batch_synth_candidates(rarities: Array) -> Dictionary:
+	## 등급별 합성 후보(매직 이상·미확인 제외·강화석 제외)를 낮은 레벨/제련 순으로 정렬
+	var out := {}
+	for r in ["magic", "rare", "unique", "legend"]:
+		if not (r in rarities): continue
+		var cands: Array = []
+		for i in inventory.size():
+			var it: Dictionary = inventory[i]
+			if str(it.get("slot", "")) == "stone": continue
+			if str(it.get("rarity", "")) != r: continue
+			if bool(it.get("unidentified", false)): continue
+			cands.append({"idx": i, "lv": int(it.get("level", 1)), "refine": int(it.get("refine", 0))})
+		cands.sort_custom(func(a, b):
+			if int(a["lv"]) != int(b["lv"]): return int(a["lv"]) < int(b["lv"])
+			return int(a["refine"]) < int(b["refine"]))
+		out[r] = cands
+	return out
+
+func batch_synth_preview(rarities: Array) -> Dictionary:
+	## 선택 등급 중 같은 등급 장비 2개씩 짝지어 생길 강화석 수
+	var cands: Dictionary = _batch_synth_candidates(rarities)
+	var pairs_by := {}
+	var pairs := 0
+	for r in cands.keys():
+		var n: int = int((cands[r] as Array).size() / 2)
+		if n > 0:
+			pairs_by[r] = n
+			pairs += n
+	return {"pairs": pairs, "by_rarity": pairs_by}
+
+func batch_synth_by_rarity(rarities: Array) -> Dictionary:
+	## 매직 이상 같은 등급 미착용 장비 2개 → 같은 등급 강화석 일괄 합성 (낮은 레벨·제련 우선 소모)
+	var stones: Array = []
+	var by_rarity := {}
+	for r in ["magic", "rare", "unique", "legend"]:
+		if not (r in rarities): continue
+		# 등급마다 제거 직후 인덱스가 바뀌므로 매번 현재 가방을 다시 스캔
+		var list: Array = []
+		for i in inventory.size():
+			var it: Dictionary = inventory[i]
+			if str(it.get("slot", "")) == "stone": continue
+			if str(it.get("rarity", "")) != r: continue
+			if bool(it.get("unidentified", false)): continue
+			list.append({"idx": i, "lv": int(it.get("level", 1)), "refine": int(it.get("refine", 0))})
+		list.sort_custom(func(a, b):
+			if int(a["lv"]) != int(b["lv"]): return int(a["lv"]) < int(b["lv"])
+			return int(a["refine"]) < int(b["refine"]))
+		var n: int = int(list.size() / 2)
+		if n <= 0: continue
+		var pair_lvs: Array = []
+		var rm: Array = []
+		for k in n:
+			var a: Dictionary = list[k * 2]; var b: Dictionary = list[k * 2 + 1]
+			pair_lvs.append(int(round((float(a["lv"]) + float(b["lv"])) / 2.0)))
+			rm.append(int(a["idx"])); rm.append(int(b["idx"]))
+		rm.sort(); rm.reverse()
+		for ix in rm: inventory.remove_at(int(ix))
+		for k in n:
+			var st: Dictionary = make_stone(r, maxi(1, int(pair_lvs[k])))
+			stones.append(st)
+			by_rarity[r] = int(by_rarity.get(r, 0)) + 1
+		for k in n: quest_event("synth", "")
+	for st in stones:
+		inventory.append(st)
+	return {"stones": stones, "count": stones.size(), "by_rarity": by_rarity}
+
+func auto_equip_best() -> Dictionary:
+	## 가방 내 식별된 장비 중 부위별 최고 등급·최고 전투력 장비를 일괄 자동 장착
+	## (현재 착용 장비보다 점수가 높을 때만 교체, 미확인·다른 직업 무기·강화석 제외)
+	var equipped_n := 0
+	var changed_slots: Array = []
+	var skipped_unidentified := 0
+	for slot in GameData.SLOTS:
+		var cur = equipment.get(slot, null)
+		var best_score: float = item_power(cur) if cur != null else -1.0
+		var best_idx := -1
+		for i in inventory.size():
+			var it: Dictionary = inventory[i]
+			if str(it.get("slot", "")) != slot: continue
+			if slot == "weapon" and str(it.get("cls", cls)) != cls: continue
+			if bool(it.get("unidentified", false)):
+				skipped_unidentified += 1
+				continue
+			var sc: float = item_power(it)
+			if sc > best_score + 0.001:
+				best_score = sc; best_idx = i
+		if best_idx >= 0:
+			var new_it: Dictionary = inventory[best_idx]
+			var old = equipment.get(slot, null)
+			inventory.remove_at(best_idx)
+			equipment[slot] = new_it
+			if old != null: inventory.append(old)
+			equipped_n += 1
+			changed_slots.append(slot)
+	if equipped_n > 0: recalc()
+	return {"equipped": equipped_n, "slots": changed_slots, "skipped_unidentified": skipped_unidentified}
+
 # ---- 강화석 합성: 매직 이상 같은 등급 장비 2개 → 같은 등급 강화석
 func can_synth_stone(idx_a: int, idx_b: int) -> String:
 	if idx_a == idx_b or idx_a < 0 or idx_b < 0 or idx_a >= inventory.size() or idx_b >= inventory.size(): return "두 개의 다른 장비를 선택하세요"

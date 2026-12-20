@@ -98,8 +98,8 @@ func load_map(id: String, arrive_dir: String = "", floor_override: int = 0, keep
 	var hell_off: int = GameData.HELL_LEVEL_OFFSET if (player.hell and not id.begins_with("graveyard")) else 0
 	if id == "tower":
 		player.tower_floor = maxi(1, floor_override if floor_override > 0 else player.tower_floor)
-		lv_min = player.tower_floor * 4
-		lv_max = lv_min + 2
+		lv_min = Balance.tower_mob_level(player.tower_floor)
+		lv_max = lv_min + (0 if player.tower_floor >= 31 else 2)
 	else:
 		lv_min = int(mm["lv"][0]) + hell_off
 		lv_max = int(mm["lv"][1]) + hell_off
@@ -265,14 +265,15 @@ func _blend(dst: Image, src: Image, src_rect: Rect2i, dst_pos: Vector2i) -> void
 func _build_npcs() -> void:
 	npcs.clear()
 	if map_id == "village":
+		# v0.3.0: 시작 카메라(플레이어 832,595) 기준 HUD 패널·토스트·건물과 겹치지 않는 라벨 배치
 		npcs = [
-			{"id": "smith", "kind": "smith", "name": "대장장이 그렌", "pos": Vector2(430, 548), "color": Color(0.95, 0.55, 0.3), "mark": "제련·진화·조합"},
-			{"id": "shop", "kind": "shop", "name": "잡화상 리아", "pos": Vector2(1245, 565), "color": Color(0.4, 0.85, 0.55), "mark": "물약·식별주문서"},
+			{"id": "smith", "kind": "smith", "name": "대장장이 그렌", "pos": Vector2(455, 680), "color": Color(0.95, 0.55, 0.3), "mark": "제련·진화·조합"},
+			{"id": "shop", "kind": "shop", "name": "잡화상 리아", "pos": Vector2(1132, 585), "color": Color(0.4, 0.85, 0.55), "mark": "물약·식별주문서", "label_below": true},
 			{"id": "elder", "kind": "elder", "name": "촌장 로웬", "pos": Vector2(600, 700), "color": Color(0.85, 0.75, 1.0), "mark": "여행 안내"},
-			{"id": "tower", "kind": "tower", "name": "시공의 틈 수호자", "pos": Vector2(620, 465), "color": Color(0.45, 0.8, 1.0), "mark": "무한층 도전"},
-			{"id": "save", "kind": "save", "name": "기억의 수정", "pos": Vector2(1205, 645), "color": Color(0.55, 0.95, 1.0), "mark": "세이브"},
-			{"id": "hellguide", "kind": "hellguide", "name": "차원 안내인", "pos": Vector2(230, 760), "color": Color(0.9, 0.4, 0.6), "mark": "헬 모드"},
-			{"id": "black", "kind": "black", "name": "암상인 그림", "pos": Vector2(360, 680), "color": Color(0.65, 0.35, 0.75), "mark": "Lv.90+ 장비·세트"},
+			{"id": "tower", "kind": "tower", "name": "시공의 틈 수호자", "pos": Vector2(657, 545), "color": Color(0.45, 0.8, 1.0), "mark": "무한층 도전"},
+			{"id": "save", "kind": "save", "name": "기억의 수정", "pos": Vector2(1032, 545), "color": Color(0.55, 0.95, 1.0), "mark": "세이브"},
+			{"id": "hellguide", "kind": "hellguide", "name": "차원 안내인", "pos": Vector2(297, 595), "color": Color(0.9, 0.4, 0.6), "mark": "헬 모드", "label_below": true},
+			{"id": "black", "kind": "black", "name": "암상인 그림", "pos": Vector2(647, 840), "color": Color(0.65, 0.35, 0.75), "mark": "Lv.90+ 장비·세트", "label_below": true},
 		]
 	elif map_id == "deva_square" or map_id == "deva_b":
 		npcs = [{"id": "smith2", "kind": "smith", "name": "대장장이 발트", "pos": Vector2(520, 420), "color": Color(0.95, 0.55, 0.3), "mark": "제련·진화·강화석"},
@@ -385,23 +386,27 @@ func _spawn_boss(id: String, lv_override: int = 0) -> Monster:
 
 func _spawn_tower_wave() -> void:
 	var f: int = player.tower_floor
-	var boss_floor: bool = (f in GameData.TOWER_BOSS_FLOORS) or f >= 31
+	var boss_floor: bool = Balance.tower_is_boss_floor(f)
 	tower_wave += 1
 	if tower_wave == 1:
 		var n: int = clampi(5 + int(f / 3.0), 5, 11)
 		var ids: Array = map_def.get("monsters", ["imp"])
 		for i in n:
 			var m := Monster.new()
-			m.setup(self, str(ids[randi() % ids.size()]), lv_min + randi() % 2, _random_interior(220.0))
+			m.setup(self, str(ids[randi() % ids.size()]), lv_min + (0 if f >= 31 else randi() % 2), _random_interior(220.0))
+			# v0.3.0: 31층+ Lv.120 상한 이후에는 층별 HP/공격 배율로 완만하게 강화
+			if f >= 31:
+				m.max_hp = round(m.max_hp * Balance.tower_mob_hp_scale(f)); m.hp = m.max_hp
+				m.att = round(m.att * Balance.tower_mob_att_scale(f))
 			add_child(m); monsters.append(m)
 		toast("시공의 틈 %d층 — 1웨이브" % f)
 	elif tower_wave == 2 and boss_floor:
-		var lv: int = f * 4 + 2
+		var lv: int = Balance.tower_boss_level(f)
 		var b := _spawn_boss("tower_guardian", lv)
 		if f >= 31:
 			b.display_name = "심연의 수호자"
-		b.max_hp = round(9000.0 * (float(lv) / 20.0) * (1.0 + float(maxi(0, f - 3)) * 0.10) * Balance.TOWER_BOSS_HP_MULT)
-		b.att = round(130.0 * (float(lv) / 20.0) * Balance.TOWER_BOSS_ATT_MULT)
+		b.max_hp = round(Balance.tower_boss_hp(f))
+		b.att = round(Balance.tower_boss_att(f))
 		b.hp = b.max_hp
 	else:
 		# 클리어
@@ -722,6 +727,10 @@ func _tick_hazards(dt: float) -> void:
 func _tick_projectiles(dt: float) -> void:
 	for pr in projectiles:
 		pr["life"] -= dt
+		# v0.3.0: 잔상 트레일 기록(최근 9점)
+		if not pr.has("trail"): pr["trail"] = []
+		pr["trail"].append(pr["pos"])
+		if pr["trail"].size() > 9: pr["trail"].pop_front()
 		if pr.get("homing", false):
 			var tgt: Vector2 = pr["pos"] + pr["vel"]
 			if pr["team"] == "enemy":
@@ -785,14 +794,14 @@ func _on_projectile_hit(pr: Dictionary, m) -> void:
 		fx.spawn_particles(pr["pos"], col, 5, 160.0, 4.0)
 
 func spawn_player_projectile(pos: Vector2, dir: Vector2, dmg: float, speed: float, kind: String, color: Color, opts: Dictionary = {}) -> void:
-	var pr := {"pos": pos, "vel": dir.normalized() * speed, "dmg": dmg, "radius": float(opts.get("radius", 14.0)), "life": float(opts.get("life", 0.8)), "kind": kind, "team": "player", "color": color, "pierce": int(opts.get("pierce", 0)), "hit_list": [], "speed": speed}
+	var pr := {"pos": pos, "vel": dir.normalized() * speed, "dmg": dmg, "radius": float(opts.get("radius", 14.0)), "life": float(opts.get("life", 0.8)), "kind": kind, "team": "player", "color": color, "pierce": int(opts.get("pierce", 0)), "hit_list": [], "speed": speed, "trail": [], "seed": randf() * 20.0}
 	for k in ["explode", "status", "chance", "status_len", "knock", "homing", "arc_to"]:
 		if opts.has(k): pr[k] = opts[k]
 	projectiles.append(pr)
 	projectile_uid += 1
 
 func spawn_enemy_projectile(pos: Vector2, dir: Vector2, dmg: float, speed: float, kind: String, color: Color) -> void:
-	var pr := {"pos": pos + dir.normalized() * 36.0, "vel": dir.normalized() * speed, "dmg": dmg, "radius": 16.0, "life": 4.0, "kind": kind, "team": "enemy", "color": color, "pierce": 0, "hit_list": [], "speed": speed}
+	var pr := {"pos": pos + dir.normalized() * 36.0, "vel": dir.normalized() * speed, "dmg": dmg, "radius": 16.0, "life": 4.0, "kind": kind, "team": "enemy", "color": color, "pierce": 0, "hit_list": [], "speed": speed, "trail": [], "seed": randf() * 20.0}
 	if kind == "homing": pr["homing"] = true
 	projectiles.append(pr)
 
@@ -847,7 +856,7 @@ func _pickup_loot(l: Dictionary) -> void:
 				var rc: Color = GameData.RARITY_COLOR.get(it.get("rarity", "normal"), Color(1, 1, 1))
 				spawn_float_text(player.position + Vector2(0, -74), ("[미확인] " if bool(it.get("unidentified", false)) else "") + str(it["name"]), rc, 1.0)
 			else:
-				toast("인벤토리가 가득 찼습니다")
+				toast("인벤토리가 가득 찼습니다 — 가방 상단 [선택 등급 일괄 판매/합성]으로 정리하세요")
 				l["picked"] = false
 				l["t"] = 0.0
 	stats_changed_emit()
@@ -1020,9 +1029,15 @@ func on_player_attack_start(step: int, dir: Vector2) -> void:
 		Sfx.play("gun" if player.cls == "luka" else "psy")
 	else:
 		Sfx.play("swing")
-	# 평타 궤적 이펙트 (타격 시점에 슬래시)
+	# 평타 궤적 이펙트 (타격 시점에 슬래시) + 발사/휘두름 순간의 전조 링
 	var col: Color = player.data["color"]
-	fx.spawn_slash(player.position + Vector2(0, -8), dir, col, float(player.data["range"]) + 30.0, 150.0 if step < 3 else 190.0)
+	if str(player.data["attack"]) == "melee":
+		fx.spawn_ring(player.position + Vector2(0, -6), col, 12.0, 54.0 + step * 8.0, 0.2, 4.0)
+		fx.spawn_slash(player.position + Vector2(0, -8), dir, col, float(player.data["range"]) + 30.0, 150.0 if step < 3 else 190.0, "slash" if step < 3 else "heavy")
+	else:
+		# 원거리: 총구/기공 발사 섬광
+		fx.spawn_ring(player.position + Vector2(0, -10) + dir * 26.0, col, 6.0, 34.0 + step * 5.0, 0.16, 3.0)
+		fx.spawn_particles(player.position + Vector2(0, -10) + dir * 22.0, col.lerp(Color(1, 1, 1), 0.4), 4, 150.0, 3.5)
 
 func on_player_dash(dir: Vector2) -> void:
 	Sfx.play("dash")
@@ -1044,6 +1059,11 @@ func _player_deal_damage(m: Monster, amount: float, status_kind: String = "", st
 	var crit := _crit_roll()
 	var dealt: int = m.take_damage(amount, crit, from_pos if from_pos != Vector2.ZERO else player.position, status_kind, status_chance, status_len)
 	if dealt > 0:
+		# v0.3.0: 타격 충격점 스파크
+		var hit_pos: Vector2 = m.position + Vector2(0, -8.0 * m.size_scale)
+		fx.spawn_particles(hit_pos, Color(1.0, 0.9, 0.62) if not crit else Color(1.0, 0.82, 0.3), 4 if not crit else 7, 190.0 if not crit else 280.0, 3.6 if not crit else 5.0)
+		if crit:
+			fx.spawn_ring(hit_pos, Color(1.0, 0.85, 0.35), 6.0, 42.0, 0.2, 3.5)
 		if player.hp_absorb > 0.0: player.hp = minf(player.max_hp, player.hp + dealt * player.hp_absorb / 100.0)
 		if player.sp_absorb > 0.0: player.sp = minf(player.max_sp, player.sp + dealt * player.sp_absorb / 100.0)
 		if crit: Sfx.play("crit")
@@ -1071,10 +1091,12 @@ func player_basic_hit(dir: Vector2, mult: float, finisher: bool) -> void:
 	if atk_type == "melee":
 		var dmg: float = player.att * mult
 		var hits := _hit_cone(float(player.data["range"]) + 34.0, 150.0 if not finisher else 190.0, dmg, dir, "", 0.0, 0.0, 120.0 if finisher else 10.0)
-		fx.spawn_slash(player.position + Vector2(0, -8), dir, col, float(player.data["range"]) + 44.0, 150.0 if not finisher else 200.0)
+		fx.spawn_slash(player.position + Vector2(0, -8), dir, col, float(player.data["range"]) + 44.0, 150.0 if not finisher else 200.0, "slash" if not finisher else "heavy")
+		if finisher:
+			fx.spawn_ring(player.position + dir * 62.0 + Vector2(0, -8), col, 20.0, 96.0, 0.26, 7.0)
 		if hits > 0:
 			Sfx.play("hit_heavy" if finisher else "hit")
-			fx.spawn_particles(player.position + dir * 60.0, col, 6, 220.0, 5.0)
+			fx.spawn_particles(player.position + dir * 60.0, col, 8 if finisher else 6, 260.0 if finisher else 220.0, 5.5)
 			hitstop = maxf(hitstop, 0.05 if finisher else 0.03)
 	else:
 		var dmg2: float = player.att * mult
@@ -1099,6 +1121,8 @@ func on_player_cast(s: Dictionary, lv: int, dir: Vector2) -> void:
 	var fx_key: String = str(s.get("fx", ""))
 	var ppos: Vector2 = player.position
 	spawn_float_text(ppos + Vector2(0, -96), s["name"], col, 1.05)
+	# v0.3.0: 스킬 발동 오라 링(이중 회전 룬 링 + 상승 파티클)
+	fx.spawn_cast_aura(ppos, col)
 	match fx_key:
 		"cone":
 			var hits := _hit_cone(float(s.get("radius", 150.0)) + 20.0, float(s.get("arc", 150.0)), dmg, dir, status_kind, chance, status_len, 60.0)

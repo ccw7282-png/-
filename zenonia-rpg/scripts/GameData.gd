@@ -5,7 +5,7 @@ extends RefCounted
 
 const GAME_TITLE := "크로노 블레이드"
 const GAME_SUBTITLE := "시공의 각성"
-const VERSION := "0.2.0"
+const VERSION := "0.3.0"
 const SAVE_PATH := "user://zenonia_save.json"
 const TILE := 64
 const MAP_W := 26
@@ -415,8 +415,8 @@ const MONSTERS := {
 	"beholder": {"name": "비홀더", "hp": 1.6, "att": 1.7, "spd": 96, "range": 360, "ranged": true},
 	"ghost_head": {"name": "유령 머리", "hp": 1.3, "att": 1.6, "spd": 118, "range": 330, "ranged": true},
 	"hellfire": {"name": "지옥의 불꽃", "hp": 1.4, "att": 1.75, "spd": 104, "range": 300, "ranged": true},
-	"hellhound_hell": {"name": "헬하운드", "hp": 1.8, "att": 1.85, "spd": 130, "range": 66, "ranged": false},
-	"wraith": {"name": "망령", "hp": 1.6, "att": 1.8, "spd": 104, "range": 340, "ranged": true},
+	"hellhound_hell": {"name": "헬하운드", "hp": 1.35, "att": 1.15, "spd": 130, "range": 66, "ranged": false},
+	"wraith": {"name": "망령", "hp": 1.25, "att": 1.1, "spd": 104, "range": 340, "ranged": true},
 }
 
 # ---------------------------------------------------------------- 보스 (원작 레벨/패턴)

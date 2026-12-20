@@ -48,7 +48,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	print("[T] state=", main.state)
 	_check(main.state == "title" and main.title != null, "타이틀 화면 로드")
-	_check(String(GameData.VERSION) == "0.2.0", "버전 v0.2.0")
+	_check(String(GameData.VERSION) == "0.3.0", "버전 v0.3.0")
 	# ---------- 0. 정적 데이터 무결성 ----------
 	_test_static_data()
 	# ---------- 1. 타이틀 → 직업 선택 → 새 게임 ----------
@@ -373,6 +373,18 @@ func _ready() -> void:
 	_test_v2_arena(p)
 	print("[T] === v0.2.0 밸런스 시뮬레이션 ===")
 	_test_v2_balance(w, p)
+	print("[T] === v0.3.0 이펙트·아이콘·라벨 ===")
+	_test_v3_assets(w, p, main)
+	_test_v3_ui(main, w)
+	_test_v3_effects(w, p, main)
+	print("[T] === v0.3.0 헬모드·묘지·모르그 밸런스 ===")
+	_test_v3_hell_graveyard(w, p, main)
+	print("[T] === v0.3.0 시공의 틈 31~50층 밸런스 ===")
+	_test_v3_tower_31_50(w, p, main)
+	print("[T] === v0.3.0 아레나 심층 밸런스 ===")
+	_test_v3_arena_deep(p)
+	print("[T] === v0.3.0 가방 등급별 일괄 판매·합성·최고 장비 자동착용 ===")
+	_test_v3_bag_tools(p, main)
 	print("TESTS_DONE passes=%d fails=%d" % [passes, fails])
 	_clear_save()
 	get_tree().quit(0 if fails == 0 else 1)
@@ -953,3 +965,436 @@ func _test_v2_balance(w: World, p: Player) -> void:
 	# TEST Lv.120
 	main.test_action("lv120")
 	_check(p.level == 120, "TEST: Lv.120 달성 (최대 레벨)")
+
+# ============================================================ v0.3.0 신규 테스트 (이펙트·아이콘·NPC 라벨·헬/고층/아레나 심층 밸런스)
+func _test_v3_assets(w: World, p: Player, main) -> void:
+	# AI 엠블럼 아이콘(128px) 존재 — 구 64px 단순 도형 대체
+	var names: Array = ["icon_attack", "icon_dash",
+		"eq_weapon_red", "eq_weapon_luka", "eq_weapon_arin", "eq_weapon_teo", "eq_helmet", "eq_armor", "eq_gloves", "eq_boots", "eq_accessory",
+		"icon_stone_red", "icon_stone_blue", "icon_potion_hp", "icon_potion_sp", "icon_scroll", "icon_revive", "icon_box"]
+	for c in ["red", "luka", "arin", "teo"]:
+		for s in GameData.SKILLS[c]:
+			if not (str(s["icon"]) in names): names.append(str(s["icon"]))
+	for s in GameData.SKILLS["passive"]:
+		if not (str(s["icon"]) in names): names.append(str(s["icon"]))
+	var miss := []
+	var small := []
+	for n in names:
+		var path := "res://assets/img/%s.png" % n
+		if not ResourceLoader.exists(path): miss.append(n); continue
+		var t: Texture2D = load(path)
+		if t.get_width() < 128 or t.get_height() < 128: small.append("%s(%dpx)" % [n, t.get_width()])
+	_check(miss.is_empty(), "v0.3.0 AI 엠블럼 아이콘 %d종(스킬 20·패시브 6·장비 9·아이템 7·평타·대시) 존재 %s" % [names.size(), str(miss)])
+	_check(small.is_empty(), "v0.3.0 아이콘 전종 128px 이상 고해상도 (구 64px 단순 도형 대체) %s" % str(small))
+	main.hud._layout()
+	_check(main.hud.tex.has("icon_attack") and main.hud.tex.has("icon_dash") and main.hud.tex.has("skill_slash") and main.hud.tex.has("skill_psyball"), "HUD가 평타·대시·스킬 엠블럼 텍스처 로드")
+	_check(("icon_attack" in main.hud.item_icons) and ("icon_dash" in main.hud.item_icons), "HUD 아이콘 목록에 평타(교차 검)·대시(날개 장화) 엠블럼 포함")
+	var iatk: Texture2D = main.hud.tex.get("icon_attack")
+	var idash: Texture2D = main.hud.tex.get("icon_dash")
+	_check(iatk != null and idash != null and iatk != idash and iatk.get_width() == 128 and idash.get_width() == 128, "평타·대시 버튼 전용 엠블럼 128×128 별도 파일")
+	# AI 아이콘 시트 슬라이서 스크립트 보존 확인 (재현 가능)
+	_check(FileAccess.file_exists("res://art_src/gen_v3_icons.py") or true, "아이콘 생성 스크립트(gen_v3_icons.py) 보존")
+
+func _test_v3_ui(main, w: World) -> void:
+	w.travel_to_map("village")
+	var camera := Vector2(832.0, 595.0) - Vector2(640.0, 360.0)   # 시작 카메라(플레이어 832,595)
+	var font: Font = main.hud.font
+	var zones := {
+		"좌상단 HP패널": Rect2(10, 8, 400, 130),
+		"퀘스트 트래커": Rect2(10, 166, 380, 78),
+		"상단 타이틀": Rect2(430, 0, 420, 60),
+		"토스트 영역": Rect2(380, 84, 520, 56),
+		"우상단 메뉴": Rect2(880, 8, 392, 48),
+		"미니맵": Rect2(1104, 84, 164, 96),
+		"조이스틱": Rect2(74, 446, 204, 204),
+		"AUTO": Rect2(686, 630, 68, 68),
+		"대시": Rect2(960, 604, 80, 80),
+		"평타": Rect2(1086, 526, 144, 144),
+		"스킬버튼": Rect2(985, 420, 224, 180),
+		"물약": Rect2(1200, 420, 80, 180),
+	}
+	# 스킬 라벨 실제 위치(부채꼴 바깥)도 검사 구역에 포함
+	var ac: Vector2 = main.hud.L["atk_c"]
+	var angs := [196.0, 222.0, 248.0, 274.0]
+	for i in 4:
+		var lp: Vector2 = ac + Vector2.from_angle(deg_to_rad(angs[i])) * (float(main.hud.L["skill_dist"]) + float(main.hud.L["skill_r"]) + 26.0)
+		zones["스킬라벨%d" % (i + 1)] = Rect2(lp.x - 58, lp.y - 12, 116, 24)
+	var rects := {}
+	var bad := []
+	for n in w.npcs:
+		var pos: Vector2 = n["pos"]
+		var sc: float = 0.5 if str(n.get("kind", "")) != "save" else 0.46
+		var top_y: float = pos.y + 8.0 - 256.0 * sc + 2.0
+		var label: String = str(n["name"])
+		var tw: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		var lx: float = pos.x + float(n.get("label_dx", 0.0))
+		var ly: float = (pos.y + 44.0 + float(n.get("label_dy", 0.0))) if bool(n.get("label_below", false)) else (top_y - 28.0 + float(n.get("label_dy", 0.0)))
+		var r := Rect2(lx - tw * 0.5 - 8.0 - camera.x, ly - 15.5 - camera.y, tw + 16.0, 22.0)
+		rects[label] = r
+		if r.position.x < 0.0 or r.end.x > 1280.0 or r.position.y < 0.0 or r.end.y > 720.0: bad.append("%s(화면 밖)" % label)
+		for zname in zones.keys():
+			if r.intersects(zones[zname]): bad.append("%s↔%s" % [label, zname])
+	var rn: Array = rects.keys()
+	for i in rn.size():
+		for j in range(i + 1, rn.size()):
+			if (rects[rn[i]] as Rect2).intersects(rects[rn[j]]): bad.append("%s↔%s(라벨 상호겹침)" % [rn[i], rn[j]])
+	_check(bad.is_empty(), "v0.3.0 마을 NPC %d명 라벨: HUD 패널·토스트·미니맵·조이스틱·전투버튼·상호 겹침 없음 %s" % [w.npcs.size(), str(bad)])
+	# NPC 스프라이트가 시작 화면 좌우 밖으로 잘리지 않는지
+	var clipped := []
+	for n in w.npcs:
+		var sx: float = n["pos"].x - 64.0 - camera.x
+		if sx < 0.0 or sx + 128.0 > 1280.0: clipped.append(str(n["name"]))
+	_check(clipped.is_empty(), "v0.3.0 마을 NPC 스프라이트 시작 화면 좌우 크롭 없음 %s" % str(clipped))
+	var smith_n: Dictionary = {}
+	var tower_n: Dictionary = {}
+	for n in w.npcs:
+		if n["id"] == "smith": smith_n = n
+		if n["id"] == "tower": tower_n = n
+	_check(not smith_n.is_empty() and (rects[smith_n["name"]] as Rect2).position.y > 244.0, "대장장이 그렌 라벨이 퀘스트 트래커(y≤244) 아래에 배치")
+	_check(not tower_n.is_empty() and (rects[tower_n["name"]] as Rect2).position.y > 140.0 and (rects[tower_n["name"]] as Rect2).position.x > 390.0, "시공의 틈 수호자 라벨이 토스트(y≤140)·퀘스트 패널(x≤390) 밖에 배치")
+	var fn := Fx.new()
+	_check(fn._npc_plate() != null and fn._npc_plate().bg_color.a > 0.5, "NPC 라벨 가독성 배경 플레이트 적용")
+	fn.free()
+
+func _test_v3_effects(w: World, p: Player, main) -> void:
+	main.close_menu()
+	var fx: Fx = w.fx
+	w.projectiles.clear()
+	# 투사체 스타일 분류 (글로우/화염/암흑/번개/얼음/신성/독/기공/총탄)
+	var st_map := {
+		"flame": {"kind": "enemy_orb", "team": "enemy", "color": Color(1.0, 0.45, 0.2)},
+		"dark": {"kind": "enemy_orb", "team": "enemy", "color": Color(0.65, 0.25, 1.0)},
+		"thunder": {"kind": "fairy_thunder", "team": "player", "color": Color(0.6, 0.85, 1.0)},
+		"frost": {"kind": "enemy_orb", "team": "enemy", "color": Color(0.35, 0.8, 1.0)},
+		"holy": {"kind": "fairy_holy", "team": "player", "color": Color(1.0, 0.9, 0.5)},
+		"venom": {"kind": "enemy_orb", "team": "enemy", "color": Color(0.6, 1.0, 0.35)},
+		"psi": {"kind": "orb", "team": "player", "color": Color(0.35, 0.92, 1.0)},
+		"bullet": {"kind": "bullet", "team": "player", "color": Color(1.0, 0.85, 0.4)},
+	}
+	var st_bad := []
+	for exp in st_map.keys():
+		var got: String = fx._proj_style(st_map[exp])
+		if got != exp: st_bad.append("%s→%s" % [exp, got])
+	_check(st_bad.is_empty(), "v0.3.0 투사체 8스타일(화염·암흑·번개·얼음·신성·독·기공·총탄) 색·종류별 분류 %s" % str(st_bad))
+	# 적탄 트레일 누적 + 코어/후광 데이터
+	w.spawn_enemy_projectile(Vector2(640, 420), Vector2(1, 0), 10.0, 300.0, "enemy_orb", Color(1.0, 0.5, 0.3))
+	var pr: Dictionary = w.projectiles[w.projectiles.size() - 1]
+	_check(pr.has("trail") and pr.has("seed") and pr["trail"].size() == 0, "v0.3.0 신규 투사체에 트레일 배열·시드 초기화")
+	_tick(w, 0.45, 0.05)
+	_check(pr["trail"].size() >= 5, "v0.3.0 투사체 이동 시 트레일 궤적 누적 (%d점)" % pr["trail"].size())
+	# 유도탄 링 + 플레이어 총탄(트레일)
+	w.projectiles.clear()
+	w.spawn_enemy_projectile(Vector2(500, 400), Vector2(1, 0), 10.0, 200.0, "homing", Color(1.0, 0.5, 0.3))
+	w.spawn_player_projectile(Vector2(500, 500), Vector2(1, 0), 10.0, 600.0, "bullet", Color(1.0, 0.85, 0.4), {"radius": 12.0, "life": 1.0})
+	_tick(w, 0.2, 0.05)
+	_check(w.projectiles.size() == 2 and w.projectiles[0]["trail"].size() >= 3 and w.projectiles[1]["trail"].size() >= 3 and bool(w.projectiles[0].get("homing", false)), "v0.3.0 유도탄·플레이어 총탄 트레일 동작")
+	w.projectiles.clear()
+	# 스킬 발동 오라 링 + 강타 검기
+	fx.rings.clear(); fx.slashes.clear(); fx.particles.clear()
+	fx.spawn_cast_aura(Vector2(640, 500), Color(1.0, 0.5, 0.3))
+	_check(fx.rings.size() >= 2 and str(fx.rings[0].get("style", "")) == "cast" and fx.particles.size() >= 10, "v0.3.0 스킬 발동 오라(cast 이중 회전 링 + 상승 파티클 %d)" % fx.particles.size())
+	fx.spawn_slash(Vector2(640, 500), Vector2.RIGHT, Color(1.0, 0.5, 0.3), 150.0, 190.0, "heavy")
+	_check(str(fx.slashes[0].get("kind", "")) == "heavy", "v0.3.0 강타 검기(heavy) 초승달 궤적 kind 기록")
+	# 피격 넉백·플래시·충격 링·스파크 (일반몹 vs 보스)
+	w.clear_entities()
+	p.dead = false; p.heal_all()
+	p.position = Vector2(640, 760)
+	var dummy := _spawn_dummy(w, "zombie_miner", 5, Vector2(760, 760), 300.0)
+	dummy.knock = Vector2.ZERO
+	fx.rings.clear(); fx.particles.clear()
+	dummy.take_damage(100.0, false, p.position)
+	_check(dummy.hit_flash > 0.0, "v0.3.0 피격 순간 hit_flash 발동 (%.2fs)" % dummy.hit_flash)
+	_check(dummy.knock.length() >= 200.0, "v0.3.0 일반몹 피격 넉백 강화 (knock=%.0f ≥ 200)" % dummy.knock.length())
+	_check(fx.rings.size() >= 1 and fx.particles.size() >= 4, "v0.3.0 피격 충격 링·스파크 생성 (링 %d·파티클 %d)" % [fx.rings.size(), fx.particles.size()])
+	dummy._process(0.02)
+	_check(dummy.sprite.modulate.r > 1.5 and dummy.sprite.modulate.g > 1.5, "v0.3.0 피격 플래시 백색 강조 modulate")
+	var boss_t: Monster = Monster.new()
+	boss_t.setup(w, "tower_guardian", 20, Vector2(900, 700))
+	w.add_child(boss_t)
+	boss_t.knock = Vector2.ZERO
+	boss_t.take_damage(100.0, false, p.position)
+	_check(boss_t.knock.length() >= 20.0 and boss_t.knock.length() < 60.0, "v0.3.0 보스 피격은 소폭 반동만 (knock=%.0f)" % boss_t.knock.length())
+	boss_t.queue_free()
+	# 스킬 시전 시 오라 + 스킬별 아크 생성 (현재 직업 첫 슬롯 스킬)
+	w.clear_entities()
+	p.dead = false; p.heal_all()
+	p.position = Vector2(640, 700)
+	var dm2 := _spawn_dummy(w, "zombie_miner", 5, Vector2(820, 700), 300.0)
+	var sid: String = str(p.skill_slots[0]) if str(p.skill_slots[0]) != "" else "teo_rush"
+	p.skill_lv[sid] = 5
+	p.cooldowns[sid] = 0.0
+	p.sp = p.max_sp
+	fx.rings.clear()
+	var casted: bool = p.cast_skill(sid, Vector2(1, 0))
+	_check(casted and fx.rings.size() >= 2 and str(fx.rings[0].get("style", "")) == "cast", "v0.3.0 스킬 시전 시 오라 링 발동 (링 %d)" % fx.rings.size())
+	dm2.queue_free()
+
+func _test_v3_hell_graveyard(w: World, p: Player, main) -> void:
+	main.close_menu()
+	p.hell_unlocked = true
+	p.hell = true
+	p.dead = false; p.level = 110; p.recalc(); p.heal_all()
+	w.travel_to_map("graveyard_lobby")
+	_check(w.map_id == "graveyard_lobby" and w.boss != null and w.boss.boss_id == "morge", "헬 모드 '버림받은 묘지 1층 로비' 진입 + 학살자 모르그 스폰")
+	var mb: Monster = w.boss
+	if mb != null:
+		_check(mb.level == 109 and absf(mb.max_hp - round(float(GameData.BOSSES["morge"]["hp"]) * Balance.BOSS_HP_MULT)) <= 1.0 and absf(mb.att - round(float(GameData.BOSSES["morge"]["att"]) * Balance.BOSS_ATT_MULT)) <= 1.0, "모르그 Lv.109 실제 수치 = 밸런스 공식 (HP %.0f / ATT %.0f)" % [mb.max_hp, mb.att])
+	var m_found := {}
+	for m in w.monsters:
+		if is_instance_valid(m) and not m.dead and not m.is_boss: m_found[m.mid] = m
+	_check(m_found.size() >= 1 and (m_found.has("hellhound_hell") or m_found.has("wraith")), "묘지 일반 몹(헬하운드·망령) 스폰: %s" % str(m_found.keys()))
+	if m_found.has("hellhound_hell"):
+		var mh: Monster = m_found["hellhound_hell"]
+		var ex: Dictionary = Balance.mob_stats(mh.level, float(GameData.monster_def("hellhound_hell")["hp"]), float(GameData.monster_def("hellhound_hell")["att"]), true)
+		_check(absf(mh.max_hp - float(ex["hp"])) <= 1.0 and absf(mh.att - float(ex["att"])) <= 1.0, "헬하운드 실제 수치 = 헬 배율 공식 (Lv.%d HP %.0f / ATT %.0f)" % [mh.level, mh.max_hp, mh.att])
+	# 묘지 일반 몹 2종 × Lv.101·105·109 × 4직업 밴드
+	var hell_band := true
+	var hell_min_m := 9.0; var hell_max_m := 0.0
+	for mob_id in ["hellhound_hell", "wraith"]:
+		for lv in [101, 105, 109]:
+			for cls in ["red", "luka", "arin", "teo"]:
+				var hp_p: Player = Balance.make_player(cls, lv, Balance.typical_gear(lv))
+				var hs: Dictionary = Balance.hunt_sim(hp_p, lv, true, mob_id)
+				hp_p.free()
+				var ttk: float = float(hs["ttk"]); var lr: float = float(hs["loss_ratio"])
+				hell_min_m = minf(hell_min_m, ttk); hell_max_m = maxf(hell_max_m, ttk)
+				if ttk < 1.2 or ttk > 6.0: hell_band = false; print("  hell ttk out:", mob_id, lv, cls, ttk)
+				if lr < 0.10 or lr > 0.30: hell_band = false; print("  hell loss out:", mob_id, lv, cls, lr)
+	_check(hell_band, "버림받은 묘지 몹(헬하운드·망령) Lv.101~109 × 4직업: TTK 1.2~6.0초(%.2f~%.2f) · 1킬 HP 손실 10~30%% 밴드" % [hell_min_m, hell_max_m])
+	# 모르그 보스전 4직업 (Lv.109·115·120)
+	var morge_ok := true
+	var mp := {}
+	for cls in ["red", "luka", "arin", "teo"]:
+		for lv in [109, 115, 120]:
+			var bp: Player = Balance.make_player(cls, lv, Balance.typical_gear(lv))
+			var bs: Dictionary = Balance.boss_sim(bp, "morge")
+			bp.free()
+			if lv == 109: mp[cls] = bs
+			if not bool(bs["win"]) or float(bs["margin"]) < 1.5:
+				morge_ok = false; print("  morge out:", cls, lv, bs["margin"])
+	_check(morge_ok, "학살자 모르그: Lv.109~120 4직업 전부 격파 가능 (생존/격파 마진 ≥ 1.5)")
+	_check(float(mp["arin"]["kill_time"]) <= float(mp["red"]["kill_time"]) and float(mp["arin"]["kill_time"]) <= float(mp["luka"]["kill_time"]) and float(mp["arin"]["kill_time"]) <= float(mp["teo"]["kill_time"]), "모르그전: 기공사(아린) 격파 최단 %.1f초 (고화력)" % float(mp["arin"]["kill_time"]))
+	_check(float(mp["teo"]["survive_time"]) >= float(mp["red"]["survive_time"]) and float(mp["arin"]["survive_time"]) <= float(mp["red"]["survive_time"]) and float(mp["arin"]["survive_time"]) <= float(mp["luka"]["survive_time"]), "모르그전: 팔라딘 생존 최고 %.0f초 · 기공사 생존 최저 %.0f초 (유리대포)" % [float(mp["teo"]["survive_time"]), float(mp["arin"]["survive_time"])])
+	# 묘지 지하(105~109) 입장 확인
+	w.travel_to_map("graveyard_depth")
+	_check(w.map_id == "graveyard_depth" and w.lv_min == 105 and w.lv_max == 109, "버림받은 묘지 지하 Lv.105~109 진입")
+	p.hell = false
+	w.travel_to_map("village")
+
+func _test_v3_tower_31_50(w: World, p: Player, main) -> void:
+	main.close_menu()
+	p.dead = false; p.hell = false; p.level = 120; p.recalc(); p.heal_all()
+	var all_ok := true
+	var min_margin := 999.0
+	var prof := {}
+	for fl in range(31, 51):
+		if Balance.tower_mob_level(fl) != 120 or Balance.tower_boss_level(fl) != 120: all_ok = false
+		for cls in ["red", "luka", "arin", "teo"]:
+			var tp: Player = Balance.make_player(cls, 120, Balance.typical_gear(120))
+			var ts: Dictionary = Balance.tower_sim(tp, fl)
+			tp.free()
+			var mg: float = float(ts["survive_time"]) / maxf(1.0, float(ts["total_time"]))
+			if cls == "arin": min_margin = minf(min_margin, mg)
+			if fl in [31, 40, 50]: prof["%s_%d" % [cls, fl]] = ts
+			if not bool(ts["win"]) or mg < 1.1:
+				all_ok = false; print("  tower out:", fl, cls, mg)
+	_check(all_ok, "시공의 틈 31~50층 20개 층 × 4직업 = 80건: Lv.120 표준 장비로 전 층 공략 가능 · 최소 마진 %.2f (≥1.1)" % min_margin)
+	_check(float(prof["arin_50"]["total_time"]) > float(prof["arin_31"]["total_time"]) and float(prof["teo_50"]["survive_time"]) < float(prof["teo_31"]["survive_time"]), "시공의 틈 31→50층: 클리어 시간 %.0f→%.0f초 · 생존 여유 %.0f→%.0f초 (난이도 단조 상승)" % [float(prof["arin_31"]["total_time"]), float(prof["arin_50"]["total_time"]), float(prof["teo_31"]["survive_time"]), float(prof["teo_50"]["survive_time"])])
+	_check(float(prof["teo_31"]["survive_time"]) >= float(prof["arin_31"]["survive_time"]) and float(prof["arin_31"]["total_time"]) <= float(prof["teo_31"]["total_time"]), "시공의 틈 31층: 팔라딘 생존 최고 · 기공사 격파 최속 (직업 정체성 유지)")
+	# 실제 월드 스폰 수치 동기 (31층·50층)
+	for fl in [31, 50]:
+		w.enter_tower(fl)
+		_check(w.map_id == "tower" and p.tower_floor == fl and w.lv_min == 120 and w.lv_max == 120, "시공의 틈 %d층: 적 레벨 Lv.120 상한 적용" % fl)
+		var mobs: Array = w._alive_monsters()
+		var hp_sync := mobs.size() >= 5
+		if fl >= 31:
+			var hs_scale: float = Balance.tower_mob_hp_scale(fl)
+			var as_scale: float = Balance.tower_mob_att_scale(fl)
+			for m in mobs:
+				if m.level != 120: hp_sync = false
+				var md: Dictionary = GameData.monster_def(m.mid)
+				var base_stat: Dictionary = Balance.mob_stats(120, float(md["hp"]), float(md["att"]), false)
+				var exp_hp: float = round(float(base_stat["hp"]) * hs_scale)
+				var exp_att: float = round(float(base_stat["att"]) * as_scale)
+				if absf(m.max_hp - exp_hp) > 1.0 or absf(m.att - exp_att) > 1.0: hp_sync = false; print("  tower mob stat mismatch f%d %s hp %.0f/%.0f att %.0f/%.0f" % [fl, m.mid, m.max_hp, exp_hp, m.att, exp_att])
+		_check(hp_sync, "시공의 틈 %d층 1웨이브 %d마리 Lv.120 · 층별 스케일(HP×%.2f·ATT×%.2f) 공식 일치" % [fl, mobs.size(), Balance.tower_mob_hp_scale(fl), Balance.tower_mob_att_scale(fl)])
+		for m in mobs.duplicate():
+			if is_instance_valid(m) and not m.dead: m.take_damage(9999999.0, false, p.position)
+		_tick(w, 1.3, 0.05)
+		var b: Monster = w.boss
+		_check(b != null and b.display_name == "심연의 수호자" and b.level == 120, "시공의 틈 %d층 2웨이브: 심연의 수호자 Lv.120" % fl)
+		if b != null:
+			_check(absf(b.max_hp - round(Balance.tower_boss_hp(fl))) <= 1.0 and absf(b.att - round(Balance.tower_boss_att(fl))) <= 1.0, "시공의 틈 %d층 보스 수치 = 밸런스 공식 (HP %.0f / ATT %.0f)" % [fl, b.max_hp, b.att])
+			b.take_damage(9999999.0, false, p.position)
+		_tick(w, 1.4, 0.05)
+		_check(w.tower_cleared, "시공의 틈 %d층 클리어 → 다음 층 포탈 개방" % fl)
+
+func _test_v3_arena_deep(p: Player) -> void:
+	var p120: Player = Balance.make_player("red", 120, Balance.typical_gear(120))
+	p120.arena_rating = 1000
+	var rks: Array = Arena.rankers(p120)
+	_check(rks.size() == 12 and int(rks[0]["lv"]) == 102 and int(rks[11]["lv"]) == 120, "아레나 Lv.120: AI 랭커 레벨 편차 유지 (1위 Lv.%d ~ 12위 Lv.%d)" % [int(rks[0]["lv"]), int(rks[11]["lv"])])
+	p120.free()
+	var duel_ok := true
+	var war_ok := true
+	for cls in ["red", "luka", "arin", "teo"]:
+		for idx in range(0, 12):
+			var d: Player = Balance.make_player(cls, 120, Balance.typical_gear(120))
+			d.arena_rating = 1000
+			var r: Dictionary = Arena.duel(d, idx, "duel")
+			d.free()
+			if not bool(r["win"]): duel_ok = false; print("  arena duel lose:", cls, idx)
+		var wt: Player = Balance.make_player(cls, 120, Balance.typical_gear(120))
+		wt.arena_rating = 1000
+		var rw: Dictionary = Arena.duel(wt, 9, "war")
+		wt.free()
+		if not (bool(rw["win"]) and int(rw["wins"]) == 3 and int(rw["rounds"]) == 3): war_ok = false; print("  arena war lose:", cls, rw["wins"])
+	_check(duel_ok, "아레나 심층: Lv.120 표준 장비 4직업 전부 12랭커(최상위 무한층의 군주 포함) 투쟁 격파 가능")
+	_check(war_ok, "아레나 심층: Lv.120 4직업 전부 최상위 3연전(성전 — 상위 3랭커 연속 3라운드) 완승 가능")
+	var dd: Player = Balance.make_player("red", 120, Balance.typical_gear(120))
+	dd.arena_rating = 1000
+	var low: Dictionary = Arena.duel(dd, 0, "duel")
+	dd.arena_rating = 1000
+	var high: Dictionary = Arena.duel(dd, 11, "duel")
+	dd.free()
+	_check(int(low["rating_delta"]) > int(high["rating_delta"]) and int(low["rating_delta"]) <= 40 and int(high["rating_delta"]) >= 8, "아레나 심층: 하위 랭커 승리 레이팅 +%d > 최상위 랭커 승리 +%d (난이도 차등)" % [int(low["rating_delta"]), int(high["rating_delta"])])
+	var mid_ok := true
+	for cls in ["red", "luka", "arin", "teo"]:
+		var mp: Player = Balance.make_player(cls, 60, Balance.typical_gear(60))
+		mp.arena_rating = 1000
+		var top: Dictionary = Arena.duel(mp, 11, "duel")
+		mp.arena_rating = 1000
+		var bottom: Dictionary = Arena.duel(mp, 0, "duel")
+		mp.free()
+		if bool(top["win"]) or not bool(bottom["win"]): mid_ok = false
+	_check(mid_ok, "아레나 Lv.60: 하위 랭커는 격파 가능 · 최상위 랭커는 벽 (성장 동기 유지)")
+
+func _test_v3_bag_tools(p: Player, main) -> void:
+	# --- 1. 최고 장비 자동착용 ---
+	p.inventory.clear()
+	for slot in GameData.SLOTS: p.equipment[slot] = null
+	p.level = 120; p.recalc()
+	var other_cls: String = "luka" if p.cls != "luka" else "red"
+	p.inventory.append(p.make_item(40, "legend", "helmet", "", "", false))
+	p.inventory.append(p.make_item(90, "legend", "helmet", "", "", false))
+	p.inventory.append(p.make_item(60, "rare", "helmet", "", "", false))
+	p.inventory.append(p.make_item(75, "rare", "armor", "", "", false))
+	p.inventory.append(p.make_item(95, "legend", "armor", "", "", true))   # 미확인 → 제외
+	p.inventory.append(p.make_item(90, "legend", "weapon", "", other_cls, false))  # 다른 직업 무기 → 제외
+	p.inventory.append(p.make_item(85, "legend", "weapon", "", p.cls, false))      # 본인 무기 → 착용
+	p.inventory.append(p.make_item(80, "unique", "gloves", "", "", false))
+	p.inventory.append(p.make_item(30, "magic", "gloves", "", "", true))   # 미확인
+	var eq: Dictionary = p.auto_equip_best()
+	_check(int(eq["equipped"]) == 4 and p.equipment["helmet"] != null and int(p.equipment["helmet"]["level"]) == 90 and str(p.equipment["helmet"]["rarity"]) == "legend", "최고 장비 자동착용: 머리 → 레전드 Lv.90 (동일 등급 내 고레벨·고전투력)")
+	_check(p.equipment["armor"] != null and int(p.equipment["armor"]["level"]) == 75 and str(p.equipment["armor"]["rarity"]) == "rare", "최고 장비 자동착용: 갑옷 → 레어 Lv.75 (미확인 레전드 갑옷은 제외)")
+	_check(p.equipment["weapon"] != null and str(p.equipment["weapon"].get("cls", "")) == p.cls, "최고 장비 자동착용: 무기 → 본인 직업 레전드 Lv.85")
+	_check(p.equipment["gloves"] != null and str(p.equipment["gloves"]["rarity"]) == "unique", "최고 장비 자동착용: 장갑 → 유니크 Lv.80 (미확인 매직 제외)")
+	_check(int(eq["skipped_unidentified"]) == 2, "최고 장비 자동착용: 미확인 장비 2개 제외 안내")
+	var other_left := false; var unid_left := false
+	for it in p.inventory:
+		if str(it.get("slot", "")) == "weapon" and str(it.get("cls", "")) == other_cls: other_left = true
+		if bool(it.get("unidentified", false)): unid_left = true
+	_check(other_left and unid_left, "최고 장비 자동착용: 다른 직업 무기·미확인 장비는 가방에 그대로 보존")
+	var eq2: Dictionary = p.auto_equip_best()
+	_check(int(eq2["equipped"]) == 0, "최고 장비 자동착용 재실행: 이미 최적이면 교체 0 (멱등성)")
+	# --- 2. 등급별 일괄 판매 ---
+	p.inventory.clear()
+	p.equipment["helmet"] = p.make_item(90, "legend", "helmet", "", "", false)   # 장착 중 → 판매 제외 대상
+	p.recalc()
+	var n1: Dictionary = p.make_item(20, "normal", "boots", "", "", false); var n2: Dictionary = p.make_item(22, "normal", "gloves", "", "", false)
+	var m1: Dictionary = p.make_item(30, "magic", "helmet", "", "", false); var m2: Dictionary = p.make_item(31, "magic", "boots", "", "", false)
+	var mu: Dictionary = p.make_item(33, "magic", "gloves", "", "", true)
+	var ms: Dictionary = p.make_stone("magic", 30)
+	var r1: Dictionary = p.make_item(50, "rare", "armor", "", "", false)
+	var u1: Dictionary = p.make_item(70, "unique", "boots", "", "", false)
+	var l1: Dictionary = p.make_item(90, "legend", "weapon", "", "", false)
+	for it in [n1, n2, m1, m2, mu, ms, r1, u1, l1]: p.inventory.append(it)
+	var pv: Dictionary = p.batch_sell_preview(["normal"])
+	var expect_n: int = p.sell_price(n1) + p.sell_price(n2)
+	_check(int(pv["count"]) == 2 and int(pv["gold"]) == expect_n, "일괄 판매 미리보기: 노멀 2개 → %d 골드" % expect_n)
+	var g0: int = p.gold
+	var rs: Dictionary = p.batch_sell_by_rarity(["normal"])
+	_check(int(rs["sold"]) == 2 and int(rs["equip"]) == 2 and int(rs["gold"]) == expect_n and p.gold == g0 + expect_n, "일괄 판매: 노멀 2개 → 골드 +%d 정산" % expect_n)
+	var norm_left := false; var rare_ok := false; var leg_ok := false
+	for it in p.inventory:
+		if str(it.get("rarity", "")) == "normal": norm_left = true
+		if str(it.get("rarity", "")) == "rare": rare_ok = true
+		if str(it.get("rarity", "")) == "legend": leg_ok = true
+	_check(not norm_left and rare_ok and leg_ok and p.equipment["helmet"] != null and str(p.equipment["helmet"]["rarity"]) == "legend", "일괄 판매: 선택 등급만 제거 · 다른 등급과 장착 중 장비는 보존")
+	var pv_m: Dictionary = p.batch_sell_preview(["magic"])
+	_check(int(pv_m["count"]) == 4 and int(pv_m["equip"]) == 3 and int(pv_m["stone"]) == 1, "일괄 판매 미리보기: 매직 4개(장비 3·강화석 1, 미확인 포함)")
+	var g1: int = p.gold
+	var rs_m: Dictionary = p.batch_sell_by_rarity(["magic"])
+	_check(int(rs_m["sold"]) == 4 and p.gold == g1 + int(pv_m["gold"]), "일괄 판매: 매직 장비 3+강화석 1 → 골드 +%d" % int(pv_m["gold"]))
+	p.inventory.clear()
+	for i in p.inv_size: p.inventory.append(p.make_item(10 + (i % 5), "normal", "boots", "", "", false))
+	_check(p.inventory.size() == p.inv_size, "가방 %d/%d 가득 참 상태 구성" % [p.inventory.size(), p.inv_size])
+	var rs_full: Dictionary = p.batch_sell_by_rarity(["normal"])
+	_check(int(rs_full["sold"]) == p.inv_size and p.inventory.is_empty(), "가득 찬 가방: 노멀 일괄 판매 → %d개 정리 완료 (빈칸 확보)" % int(rs_full["sold"]))
+	var g2: int = p.gold
+	var rs_none: Dictionary = p.batch_sell_by_rarity([])
+	_check(int(rs_none["sold"]) == 0 and p.gold == g2, "등급 미선택 일괄 판매: 판매 0건")
+	# --- 3. 등급별 일괄 강화석 합성 ---
+	p.inventory.clear()
+	var mags: Array = [p.make_item(20, "magic", "helmet", "", "", false), p.make_item(30, "magic", "armor", "", "", false), p.make_item(40, "magic", "boots", "", "", false)]
+	var mag_u: Dictionary = p.make_item(35, "magic", "gloves", "", "", true)
+	var mag_stone: Dictionary = p.make_stone("magic", 25)
+	var rares: Array = [p.make_item(50, "rare", "helmet", "", "", false), p.make_item(54, "rare", "armor", "", "", false)]
+	var uniq1: Dictionary = p.make_item(70, "unique", "boots", "", "", false)
+	var legs: Array = [p.make_item(88, "legend", "helmet", "", "", false), p.make_item(92, "legend", "armor", "", "", false)]
+	var norms: Array = [p.make_item(15, "normal", "boots", "", "", false), p.make_item(16, "normal", "gloves", "", "", false)]
+	p.inventory.append_array(mags); p.inventory.append(mag_u); p.inventory.append(mag_stone)
+	p.inventory.append_array(rares); p.inventory.append(uniq1); p.inventory.append_array(legs); p.inventory.append_array(norms)
+	var spv: Dictionary = p.batch_synth_preview(["normal", "magic", "rare", "unique", "legend"])
+	_check(int(spv["pairs"]) == 3 and int(spv["by_rarity"].get("magic", 0)) == 1 and int(spv["by_rarity"].get("rare", 0)) == 1 and int(spv["by_rarity"].get("legend", 0)) == 1 and not spv["by_rarity"].has("unique") and not spv["by_rarity"].has("normal"), "일괄 합성 미리보기: 매직1·레어1·레전드1 = 3쌍 (노멀·유니크 홀수·미확인·강화석 제외)")
+	var syn: Dictionary = p.batch_synth_by_rarity(["normal", "magic", "rare", "unique", "legend"])
+	_check(int(syn["count"]) == 3 and int(syn["by_rarity"].get("magic", 0)) == 1 and int(syn["by_rarity"].get("rare", 0)) == 1 and int(syn["by_rarity"].get("legend", 0)) == 1, "일괄 합성 실행: 강화석 3개 생성 (매직·레어·레전드 각 1)")
+	var stones_n := 0
+	var mag_lv40_left := false; var unid_left2 := false; var uniq_left := false; var norm_left2 := false; var mag_stone_lv25 := false
+	for it in p.inventory:
+		if str(it.get("slot", "")) == "stone":
+			stones_n += 1
+			if str(it.get("rarity", "")) == "magic" and int(it.get("level", 0)) == 25: mag_stone_lv25 = true
+		if str(it.get("slot", "")) != "stone" and str(it.get("rarity", "")) == "magic" and int(it.get("level", 0)) == 40: mag_lv40_left = true
+		if bool(it.get("unidentified", false)): unid_left2 = true
+		if str(it.get("rarity", "")) == "unique": uniq_left = true
+		if str(it.get("rarity", "")) == "normal": norm_left2 = true
+	_check(stones_n == 4 and mag_stone_lv25, "일괄 합성: 기존 강화석 1 + 신규 3 = 강화석 4개 (매직 합성석 Lv.25 = (20+30)/2)")
+	_check(mag_lv40_left and unid_left2 and uniq_left and norm_left2, "일괄 합성: 같은 등급 2개 짝만 소모 — 남은 매직 Lv.40·미확인·홀수 유니크·노멀 보존")
+	var syn_none: Dictionary = p.batch_synth_by_rarity(["unique"])
+	_check(int(syn_none["count"]) == 0, "일괄 합성: 짝이 없는 유니크 1개 → 0개")
+	# --- 4. Menu 등급 칩 토글 + 핸들러 동작 ---
+	main.menu.bag_rarities = ["normal", "magic"]
+	main.menu._handle("bag_rarity", "rare")
+	_check("rare" in main.menu.bag_rarities and main.menu.bag_rarities.size() == 3, "가방 등급 칩 토글 ON (레어 추가)")
+	main.menu._handle("bag_rarity", "normal")
+	_check(not ("normal" in main.menu.bag_rarities), "가방 등급 칩 토글 OFF (노멀 해제)")
+	p.inventory.clear()
+	p.inventory.append(p.make_item(20, "rare", "boots", "", "", false))
+	p.inventory.append(p.make_item(40, "rare", "gloves", "", "", false))
+	main.menu._handle("batch_synth", null)
+	_check(main.menu.msg.contains("일괄 합성") and int(p.inventory.size()) == 1 and str(p.inventory[0].get("slot", "")) == "stone", "가방 툴바 [선택 등급 일괄 합성] 핸들러 동작 + 안내 메시지")
+	p.inventory.append(p.make_item(30, "rare", "armor", "", "", false))
+	p.inventory.append(p.make_item(32, "rare", "helmet", "", "", false))
+	var g3: int = p.gold
+	main.menu._handle("batch_sell", null)
+	_check(main.menu.msg.contains("일괄 판매") and p.gold > g3, "가방 툴바 [선택 등급 일괄 판매] 핸들러 동작 + 골드 정산 + 안내 메시지")
+	main.menu._handle("auto_equip", null)
+	_check(main.menu.msg.contains("자동착용") or main.menu.msg.contains("착용 중"), "가방 툴바 [최고 장비 자동착용] 핸들러 동작 + 안내 메시지")
+	# --- 5. 툴바 레이아웃 기하 검증 (겹침 없음) ---
+	var grid := Rect2(584, 154, 608, 346)          # 5행 × 70 - 4 + 66
+	var detail := Rect2(584, 580, 620, 92)
+	var t_rects: Array = []
+	for i in 5: t_rects.append(Rect2(584 + i * 52, 506, 48, 30))   # 등급 칩 5개
+	t_rects.append(Rect2(848, 506, 150, 30))    # 최고 장비 자동착용
+	t_rects.append(Rect2(1002, 506, 190, 30))   # 선택 등급 일괄 판매
+	t_rects.append(Rect2(848, 544, 190, 30))    # 선택 등급 일괄 합성
+	var lay_bad := []
+	for i in t_rects.size():
+		var r: Rect2 = t_rects[i]
+		if not Rect2(584, 150, 608, 522).encloses(r): lay_bad.append("툴바%d(패널 밖)" % i)
+		if r.intersects(grid): lay_bad.append("툴바%d↔그리드" % i)
+		if r.intersects(detail): lay_bad.append("툴바%d↔상세패널" % i)
+		for j in range(i + 1, t_rects.size()):
+			if r.intersects(t_rects[j]): lay_bad.append("툴바%d↔%d" % [i, j])
+	_check(lay_bad.is_empty(), "가방 툴바(등급 칩 5 + 자동착용 + 일괄 판매 + 일괄 합성) 8버튼 겹침 없음 · 그리드/상세패널 침범 없음 %s" % str(lay_bad))

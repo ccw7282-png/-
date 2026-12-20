@@ -23,6 +23,7 @@ var smith_mode := "refine"
 var shop_mode := "normal"
 var arena_mode := "duel"
 var arena_last: Dictionary = {}
+var bag_rarities: Array = ["normal", "magic"]   # v0.3.0: 가방 등급 칩 선택 상태
 
 const TABS := [["equip", "가방·장비"], ["skills", "스킬"], ["smith", "대장간"], ["fairy", "페어리"], ["titles", "칭호"], ["shop", "상점"], ["map", "월드맵"], ["quest", "퀘스트"], ["arena", "아레나"], ["test", "TEST"]]
 
@@ -107,6 +108,42 @@ func _handle(act: String, arg) -> void:
 				var got: int = p.sell_item(sel_inv)
 				Sfx.play("coin")
 				_set_msg("판매 완료: +%d 골드" % got, Color(1, 0.9, 0.5)); sel_inv = -1
+		"bag_rarity":
+			var rr: String = str(arg)
+			if rr in bag_rarities: bag_rarities.erase(rr)
+			else: bag_rarities.append(rr)
+		"batch_sell":
+			if bag_rarities.is_empty():
+				_set_msg("판매할 등급 칩을 먼저 선택하세요", Color(1, 0.6, 0.5))
+			else:
+				var res: Dictionary = p.batch_sell_by_rarity(bag_rarities.duplicate())
+				if int(res["sold"]) > 0:
+					Sfx.play("coin")
+					sel_inv = -1
+					_set_msg("일괄 판매: %d개(장비 %d·강화석 %d) → +%s 골드" % [int(res["sold"]), int(res["equip"]), int(res["stone"]), _comma(int(res["gold"]))], Color(1, 0.9, 0.5))
+				else:
+					_set_msg("선택 등급에 해당하는 가방 아이템이 없습니다", Color(0.9, 0.82, 0.6))
+		"batch_synth":
+			if bag_rarities.is_empty():
+				_set_msg("합성할 등급 칩을 먼저 선택하세요", Color(1, 0.6, 0.5))
+			else:
+				var res2: Dictionary = p.batch_synth_by_rarity(bag_rarities.duplicate())
+				if int(res2["count"]) > 0:
+					Sfx.play("stone")
+					sel_inv = -1
+					_set_msg("일괄 합성: 같은 등급 장비 2개 → 강화석 %d개 (가방에 추가)" % int(res2["count"]), Color(0.6, 0.95, 1.0))
+				else:
+					_set_msg("합성할 매직 이상 같은 등급 장비(미확인 제외) 2개가 없습니다", Color(0.9, 0.82, 0.6))
+		"auto_equip":
+			var res3: Dictionary = p.auto_equip_best()
+			sel_inv = -1
+			if int(res3["equipped"]) > 0:
+				Sfx.play("buff")
+				var extra: String = "" if int(res3["skipped_unidentified"]) == 0 else " · 미확인 %d개 제외" % int(res3["skipped_unidentified"])
+				_set_msg("최고 장비 자동착용: %d부위 교체%s" % [int(res3["equipped"]), extra], Color(0.6, 1.0, 0.75))
+			else:
+				var extra2: String = "" if int(res3["skipped_unidentified"]) == 0 else " (미확인 %d개는 식별 후 가능)" % int(res3["skipped_unidentified"])
+				_set_msg("이미 최고 등급·전투력 장비를 착용 중입니다%s" % extra2, Color(0.85, 0.9, 1.0))
 		"socket_use":
 			if sel_inv >= 0 and sel_inv < p.inventory.size():
 				game.socket_stone = p.inventory[sel_inv].duplicate(true)
@@ -412,13 +449,19 @@ func _draw_equip(p: Player) -> void:
 		txt(kn[ks[i]], Vector2(sx + 12, y + 18), 14, Color(1, 0.94, 0.8))
 		txt(str(p.stat_total(ks[i])), Vector2(sx + 168, y + 18), 16, Color(1, 0.98, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
 		btn(Rect2(sx + 196, y + 1, 46, 26), "+", "stat", p.stat_points > 0, Color(0.2, 0.5, 0.3), 16, ks[i])
-	# 가방 그리드
-	txt("가방  %d / %d" % [p.inventory.size(), p.inv_size], Vector2(584, 144), 17, Color(1.0, 0.9, 0.6))
+	# 가방 그리드 (v0.3.0: 상단 정리 툴바 + 5×8 그리드)
+	var full: bool = p.inventory.size() >= p.inv_size
+	txt("가방  %d / %d%s" % [p.inventory.size(), p.inv_size, "  — 가득 참!" if full else ""], Vector2(584, 144), 17, Color(1.0, 0.45, 0.4) if full else Color(1.0, 0.9, 0.6))
+	# 페이지 컨트롤(타이틀 줄)
+	btn(Rect2(792, 125, 30, 23), "<", "inv_page", inv_page > 0, Color(0.2, 0.25, 0.4), 13, -1)
+	btn(Rect2(892, 125, 30, 23), ">", "inv_page", inv_page < _max_inv_page(p), Color(0.2, 0.25, 0.4), 13, 1)
+	txt("%d / %d" % [inv_page + 1, _max_inv_page(p) + 1], Vector2(857, 142), 13, Color(0.8, 0.85, 1), HORIZONTAL_ALIGNMENT_CENTER)
+	txt("가방 확장: ZEN 상점 (최대 %d칸)" % GameData.MAX_INV_SIZE, Vector2(1192, 142), 12, Color(0.6, 0.65, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
 	var per_page := 40
 	var start: int = inv_page * per_page
 	for i in per_page:
 		var idx: int = start + i
-		var r2 := Rect2(584 + (i % 8) * 76, 154 + int(i / 8) * 76, 72, 72)
+		var r2 := Rect2(584 + (i % 8) * 76, 154 + int(i / 8) * 70, 68, 66)
 		var empty: bool = idx >= p.inventory.size() or idx >= p.inv_size
 		var selected: bool = idx == sel_inv
 		var bcol := Color(0.12, 0.14, 0.26, 0.9) if empty else Color(0.16, 0.19, 0.32, 0.98)
@@ -430,43 +473,65 @@ func _draw_equip(p: Player) -> void:
 		draw_style_box(_sb(bcol, border, 3 if selected else 2, 7), r2)
 		if not empty:
 			var it2: Dictionary = p.inventory[idx]
-			icon(p.item_icon(it2), Rect2(r2.position.x + 6, r2.position.y + 4, 60, 60))
+			icon(p.item_icon(it2), Rect2(r2.position.x + 4, r2.position.y + 3, 60, 60))
 			if bool(it2.get("unidentified", false)):
-				txt("?", Vector2(r2.position.x + 54, r2.position.y + 28), 22, Color(1, 0.95, 0.6))
+				txt("?", Vector2(r2.position.x + 52, r2.position.y + 26), 22, Color(1, 0.95, 0.6))
 			elif int(it2.get("refine", 0)) > 0:
-				txt("+%d" % int(it2["refine"]), Vector2(r2.position.x + 66, r2.position.y + 66), 12, Color(1, 0.92, 0.5), HORIZONTAL_ALIGNMENT_RIGHT)
+				txt("+%d" % int(it2["refine"]), Vector2(r2.position.x + 64, r2.position.y + 62), 12, Color(1, 0.92, 0.5), HORIZONTAL_ALIGNMENT_RIGHT)
 			hotspots.append({"kind": "rect", "rect": r2, "act": "socket_target" if (game.socket_stone.size() > 0 and it2["slot"] != "stone") else "sel_item", "arg": idx})
-	# 페이지
-	btn(Rect2(584, 534, 34, 24), "<", "inv_page", inv_page > 0, Color(0.2, 0.25, 0.4), 14, -1)
-	btn(Rect2(786, 534, 34, 24), ">", "inv_page", inv_page < _max_inv_page(p), Color(0.2, 0.25, 0.4), 14, 1)
-	txt("%d / %d" % [inv_page + 1, _max_inv_page(p) + 1], Vector2(702, 551), 13, Color(0.8, 0.85, 1), HORIZONTAL_ALIGNMENT_CENTER)
-	txt("가방 확장: ZEN 상점 (최대 %d칸)" % GameData.MAX_INV_SIZE, Vector2(840, 551), 12, Color(0.6, 0.65, 0.8))
+	# ---- v0.3.0 가방 정리 툴바: 등급 선택 칩 + 최고 장비 자동착용 + 선택 등급 일괄 판매/합성 ----
+	var rkeys := ["normal", "magic", "rare", "unique", "legend"]
+	for i in rkeys.size():
+		var rk: String = rkeys[i]
+		var on: bool = rk in bag_rarities
+		var rc: Color = GameData.RARITY_COLOR.get(rk, Color(1, 1, 1))
+		var chip_bg: Color = Color(rc.r * 0.55, rc.g * 0.55, rc.b * 0.55, 0.95) if on else Color(0.13, 0.15, 0.26, 0.9)
+		var chip_bd: Color = rc if on else Color(0.42, 0.46, 0.6, 0.8)
+		btn(Rect2(584 + i * 52, 506, 48, 30), str(GameData.RARITY_NAME.get(rk, rk)), "bag_rarity", true, chip_bg, 12, rk, chip_bd)
+	btn(Rect2(848, 506, 150, 30), "최고 장비 자동착용", "auto_equip", true, Color(0.2, 0.46, 0.32), 12)
+	var sell_pv: Dictionary = p.batch_sell_preview(bag_rarities)
+	var sell_n: int = int(sell_pv["count"])
+	btn(Rect2(1002, 506, 190, 30), "선택 등급 일괄 판매 (%d)" % sell_n, "batch_sell", sell_n > 0, Color(0.52, 0.36, 0.18) if sell_n > 0 else Color(0.22, 0.24, 0.3), 12, null, Color(1.0, 0.72, 0.3) if full else Color(0.95, 0.82, 0.45))
+	var sel_names: Array = []
+	for rk2 in rkeys:
+		if rk2 in bag_rarities: sel_names.append(str(GameData.RARITY_NAME.get(rk2, rk2)))
+	var sel_txt: String = "전체" if sel_names.size() == rkeys.size() else ("·".join(sel_names) if sel_names.size() > 0 else "없음")
+	var line1: String = "선택 %s · 판매 %d개 (+%s G)" % [sel_txt, sell_n, _comma(int(sell_pv["gold"]))]
+	var fs1: int = 11
+	while font.get_string_size(line1, HORIZONTAL_ALIGNMENT_LEFT, -1, fs1).x > 252.0 and fs1 > 8: fs1 -= 1
+	txt(line1, Vector2(586, 556), fs1, Color(0.85, 0.9, 1.0))
+	var syn_pv: Dictionary = p.batch_synth_preview(bag_rarities)
+	var syn_n: int = int(syn_pv["pairs"])
+	txt("합성 가능 %d쌍 → 강화석 %d개" % [syn_n, syn_n], Vector2(586, 572), 11, Color(1.0, 0.88, 0.6) if syn_n > 0 else Color(0.62, 0.66, 0.78))
+	btn(Rect2(848, 544, 190, 30), "선택 등급 일괄 합성 (%d쌍)" % syn_n, "batch_synth", syn_n > 0, Color(0.2, 0.36, 0.52) if syn_n > 0 else Color(0.22, 0.24, 0.3), 12)
+	if full:
+		txt("가득 참 — 등급 칩 선택 후 일괄 판매/합성", Vector2(1044, 563), 11, Color(1.0, 0.62, 0.5))
 	# 선택 아이템 상세
-	draw_style_box(_sb(Color(0.08, 0.09, 0.18, 0.96), Color(0.4, 0.45, 0.65), 1.5, 8), Rect2(584, 566, 620, 92))
+	draw_style_box(_sb(Color(0.08, 0.09, 0.18, 0.96), Color(0.4, 0.45, 0.65), 1.5, 8), Rect2(584, 580, 620, 92))
 	if sel_inv >= 0 and sel_inv < p.inventory.size():
 		var it3: Dictionary = p.inventory[sel_inv]
 		var rc3: Color = GameData.RARITY_COLOR.get(it3["rarity"], Color(1, 1, 1))
-		icon(p.item_icon(it3), Rect2(592, 574, 64, 64))
-		txt(("?" if bool(it3.get("unidentified", false)) else "") + str(it3.get("name", "")), Vector2(664, 590), 16, rc3)
+		icon(p.item_icon(it3), Rect2(592, 588, 64, 64))
+		txt(("?" if bool(it3.get("unidentified", false)) else "") + str(it3.get("name", "")), Vector2(664, 604), 16, rc3)
 		var sub: String = "%s · Lv.%d · %s" % [GameData.SLOT_NAME.get(it3["slot"], "강화석"), int(it3["level"]), GameData.RARITY_NAME.get(it3["rarity"], "")]
 		if it3["slot"] != "stone":
 			sub += " · 제련 +%d/%d · 진화 %d/15 (+%.1f%%)" % [int(it3.get("refine", 0)), int(GameData.RARITY_MAX_REFINE.get(it3["rarity"], 0)), int(it3.get("evo_stage", 0)), float(it3.get("evo", 0.0)) * 100.0]
-		txt(sub, Vector2(664, 610), 12, Color(0.8, 0.85, 1.0))
+		txt(sub, Vector2(664, 624), 12, Color(0.8, 0.85, 1.0))
 		var lns: Array = item_lines(it3, 2) if it3["slot"] != "stone" else [str(it3.get("desc", ""))]
-		txt(" , ".join(lns), Vector2(664, 630), 12, Color(1.0, 0.95, 0.75))
+		txt(" , ".join(lns), Vector2(664, 644), 12, Color(1.0, 0.95, 0.75))
 		var sx2 := 1044.0
 		if it3["slot"] == "stone":
-			btn(Rect2(sx2, 574, 152, 34), "장비에 소켓", "socket_use", true, Color(0.2, 0.45, 0.52), 13)
+			btn(Rect2(sx2, 588, 152, 34), "장비에 소켓", "socket_use", true, Color(0.2, 0.45, 0.52), 13)
 			var sp: int = p.sell_price_stone(it3)
-			txt("판매 %d G" % sp, Vector2(sx2 + 76, 648), 12, Color(0.8, 0.85, 1), HORIZONTAL_ALIGNMENT_CENTER)
+			txt("판매 %d G" % sp, Vector2(sx2 + 76, 662), 12, Color(0.8, 0.85, 1), HORIZONTAL_ALIGNMENT_CENTER)
 		else:
 			if bool(it3.get("unidentified", false)):
-				btn(Rect2(sx2, 572, 152, 34), "식별 (%d장)" % GameData.identify_cost(int(it3["level"])), "identify", int(p.consumables.get("scroll_identify", 0)) >= GameData.identify_cost(int(it3["level"])), Color(0.2, 0.42, 0.52), 13)
+				btn(Rect2(sx2, 586, 152, 34), "식별 (%d장)" % GameData.identify_cost(int(it3["level"])), "identify", int(p.consumables.get("scroll_identify", 0)) >= GameData.identify_cost(int(it3["level"])), Color(0.2, 0.42, 0.52), 13)
 			else:
-				btn(Rect2(sx2, 572, 152, 34), "장착", "equip", true, Color(0.22, 0.5, 0.3), 14)
-				txt("판매 %d G" % p.sell_price(it3), Vector2(sx2 + 76, 648), 12, Color(0.8, 0.85, 1), HORIZONTAL_ALIGNMENT_CENTER)
+				btn(Rect2(sx2, 586, 152, 34), "장착", "equip", true, Color(0.22, 0.5, 0.3), 14)
+				txt("판매 %d G" % p.sell_price(it3), Vector2(sx2 + 76, 662), 12, Color(0.8, 0.85, 1), HORIZONTAL_ALIGNMENT_CENTER)
 	else:
-		txt("아이템을 선택하면 상세 정보와 식별/장착/판매 버튼이 나타납니다.", Vector2(604, 620), 14, Color(0.65, 0.7, 0.85))
+		txt("아이템을 선택하면 상세 정보와 식별/장착/판매 버튼이 나타납니다", Vector2(604, 632), 14, Color(0.65, 0.7, 0.85))
 
 # ---------------------------------------------------------------- 스킬
 func _draw_skills(p: Player) -> void:
