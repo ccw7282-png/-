@@ -983,7 +983,7 @@ func _ready() -> void:
 	p2.dead = false
 
 	# ---------------- 26. GameData v0.3.0 정적 검증 ----------------
-	_check(GameData.VERSION == "0.8.0" and GameData.SAVE_VER == 8, "GameData VERSION 0.8.0 / SAVE_VER 8")
+	_check(GameData.VERSION == "0.9.0" and GameData.SAVE_VER == 9, "GameData VERSION 0.9.0 / SAVE_VER 9")
 	_check(GameData.RARITY_NAMES.size() == 6 and GameData.RARITY_NAMES[4] == "전설" and GameData.RARITY_NAMES[5] == "신화", "rarity tiers: 전설 + v0.8 신화 (6 tiers)")
 	var t26_ids: Array = GameData.blueprint_all_ids()
 	_check(t26_ids.size() == 27, "27 blueprints exist (희귀·영웅·전설 x 9부위) [%d]" % t26_ids.size())
@@ -1466,7 +1466,7 @@ func _ready() -> void:
 	w2.save_game()
 	var t34_raw: String = FileAccess.get_file_as_string("user://save.json")
 	var t34_d: Dictionary = JSON.parse_string(t34_raw)
-	_check(int(t34_d.get("ver", 0)) == 8 and int(t34_d.get("saved_at", 0)) > 0, "save v8 stores saved_at timestamp")
+	_check(int(t34_d.get("ver", 0)) == 9 and int(t34_d.get("saved_at", 0)) > 0, "save v9 stores saved_at timestamp")
 	_check(int(t34_d.get("gold_coin", -1)) == 77 and int(t34_d.get("tower_best", 0)) == 3 and t34_d.has("blueprints") and t34_d.has("market_listings") and t34_d.has("dungeon_best"), "save v3 stores 금전/도안/탑기록/거래소/비경기록")
 	# 저장 시각을 2시간 전으로 조작 후 재시작 시뮬레이션
 	t34_d["saved_at"] = int(Time.get_unix_time_from_system()) - 7200
@@ -2109,7 +2109,7 @@ func _ready() -> void:
 	w2.pending_offline = {}
 	w2.save_game()
 	var t41_d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t41_d.get("ver", 0)) == 8 and int(t41_d.get("gi_stones", -1)) == 42 and int(t41_d.get("sect_tokens", -1)) == 7 and int(t41_d.get("skill_awaken_lv", -1)) == 3, "save v6 stores 기운석·증표·도술 각성")
+	_check(int(t41_d.get("ver", 0)) == 9 and int(t41_d.get("gi_stones", -1)) == 42 and int(t41_d.get("sect_tokens", -1)) == 7 and int(t41_d.get("skill_awaken_lv", -1)) == 3, "save v6 stores 기운석·증표·도술 각성")
 	_check(t41_d.has("skill_bt") and t41_d.has("gi_nodes") and t41_d.has("inner_path") and t41_d.has("arena_best") and t41_d.has("arena_clears"), "save v4 stores 도술 돌파·기운 노드·내면의 길·전장 기록")
 	main.show_title()
 	await get_tree().process_frame
@@ -2254,7 +2254,7 @@ func _ready() -> void:
 
 	# ================= v0.5.0: 대확장 (8구역 · NPC 8명 · 스팟 몰이사냥 · +100 강화 · 성장 로드맵) =================
 	# --- 50. 설정/버전/토스트 미니 로그 ---
-	_check(GameData.ZONE_ORDER.size() == 8, "v0.5: 8 zones defined (한옥 마을 ~ 귀문관 고갯마루)")
+	_check(GameData.ZONE_ORDER.size() == 10, "v0.5: 10 zones defined (한옥 마을 ~ 태고의 심연, v0.9.0 확장)")
 	_check(GameData.zone_rect("village").size.x >= 26.0 * 2.5 and GameData.zone_rect("village").size.y >= 14.4 * 2.5, "v0.5: 마을 반경 2.5배 이상 확장 (%.1f×%.1f)" % [GameData.zone_rect("village").size.x, GameData.zone_rect("village").size.y])
 	var t50_hunt_ok := true
 	for zid_h in ["bamboo", "fog", "altar", "waste", "cave", "ruins", "pass"]:
@@ -2262,7 +2262,7 @@ func _ready() -> void:
 		if zr_h.size.x < 26.0 * 2.0 or zr_h.size.y < 14.4 * 2.0:
 			t50_hunt_ok = false
 	_check(t50_hunt_ok, "v0.5: 모든 사냥터 반경 2배 이상 확장 (60×33)")
-	_check(GameData.codex_max_total() == 66 and GameData.CODEX_ORDER.size() == 22, "v0.5: 화첩 22종 · 총 66조각")
+	_check(GameData.codex_max_total() == 90 and GameData.CODEX_ORDER.size() == 30, "v0.5: 화첩 30종 · 총 90조각 (v0.9.0 확장)")
 	_check(GameData.ENH_MAX == 100 and GameData.ENH_OPEN_REQ == 50, "v0.5: 강화 상한 +100 확장 (개방 기준 +50)")
 	var t50_log: Rect2 = main.hud._toast_log_rect()
 	var t50_center := Vector2(main.hud.size.x * 0.5, main.hud.size.y * 0.5)
@@ -2450,7 +2450,7 @@ func _ready() -> void:
 	var t53_chest_total := 0
 	for zid5 in GameData.ZONE_ORDER:
 		t53_chest_total += (GameData.CHEST_REWARDS[zid5] as Array).size()
-	_check(t53_chest_total == 24 and GameData.ZONE_CLEAR_BONUS.size() == 8, "v0.5: 숨은 보물상자 보상 24개 · 구역 올클리어 보상 8구역")
+	_check(t53_chest_total == 30 and GameData.ZONE_CLEAR_BONUS.size() == 10, "v0.5: 숨은 보물상자 보상 30개 · 구역 올클리어 보상 10구역 (v0.9.0 확장)")
 	var t53_new_kinds := ["waste_imp", "dune_serpent", "ruin_golem", "boss_waste", "shroom", "cave_bat", "venom_warden", "boss_cave", "ruin_knight", "wail_moth", "wraith_lord", "boss_ruins", "gate_guard", "ghostfire", "pass_king", "boss_pass"]
 	var t53_mon_ok := true
 	for nk in t53_new_kinds:
@@ -2573,11 +2573,11 @@ func _ready() -> void:
 	p2.exp = 0
 	p2.recalc()
 	w2.run_test_action("levelmax")
-	_check(p2.level == 99, "v0.5: TEST levelmax — Lv.99 즉시 달성")
+	_check(p2.level == 150, "v0.5: TEST levelmax — Lv.150 즉시 달성 (v0.9.0 확장)")
 	var t55_exp0: int = p2.exp
 	p2.gain_exp(99999999.0)
-	_check(p2.level == 99 and p2.exp == t55_exp0, "v0.5: Lv.99 상한 — 추가 경험치로 레벨이 넘지 않음")
-	_check(GameData.recommended_zone(1, 250.0) == "bamboo" and GameData.recommended_zone(92, 120000.0) == "pass", "v0.5: 추천 구역 로직 (Lv.1·250→대숲 · Lv.92·12만→귀문관)")
+	_check(p2.level == 150 and p2.exp == t55_exp0, "v0.5: Lv.150 상한 — 추가 경험치로 레벨이 넘지 않음 (v0.9.0 확장)")
+	_check(GameData.recommended_zone(1, 250.0) == "bamboo" and GameData.recommended_zone(92, 115000.0) == "pass", "v0.5: 추천 구역 로직 (Lv.1·250→대숲 · Lv.92·11.5만→귀문관)")
 	# --- 56. 월드맵 모달(8구역 · 추천 뱃지 · 1클릭 축지술) ---
 	p2.level = 46
 	p2.recalc()
@@ -2612,7 +2612,7 @@ func _ready() -> void:
 	main.open_menu(11)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(menu4.visible and menu4.tab == 11 and menu4.roadmap_rows.size() == 8 and menu4.roadmap_go_rects.size() == 8, "v0.5: 메뉴 [성장] 탭 — 8개 구역 권장 레벨·전투력 · 이동 버튼")
+	_check(menu4.visible and menu4.tab == 11 and menu4.roadmap_rows.size() == 10 and menu4.roadmap_go_rects.size() == 10, "v0.5: 메뉴 [성장] 탭 — 10개 구역 권장 레벨·전투력 · 이동 버튼 (v0.9.0 확장)")
 	var t57_rec_ok := false
 	for rw in menu4.roadmap_rows:
 		if bool(rw["recommended"]) and str(rw["zone"]) == GameData.recommended_zone(p2.level, p2.power()):
@@ -2647,7 +2647,7 @@ func _ready() -> void:
 	t58_w.save_game()
 	await get_tree().process_frame
 	var t58_d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t58_d.get("ver", 0)) == 8 and t58_d["chests"].has("pass") and (t58_d["chests"]["cave"] as Array).size() == 3, "v0.6: 저장 v6 — 8개 구역 상자 상태 포함 · 이어하기 호환")
+	_check(int(t58_d.get("ver", 0)) == 9 and t58_d["chests"].has("pass") and (t58_d["chests"]["cave"] as Array).size() == 3, "v0.6: 저장 v6 — 8개 구역 상자 상태 포함 · 이어하기 호환")
 	var menu5: Menu = main.menu
 	main.open_menu(0)
 	await get_tree().process_frame
@@ -2675,7 +2675,7 @@ func _ready() -> void:
 	var w6: World = main.world
 	var p6: Player = w6.player
 	var menu6: Menu = main.menu
-	_check(GameData.VERSION == "0.8.0" and GameData.SAVE_VER == 8 and GameData.ARENA_ORDER.size() == 4 and GameData.ARENA_ORDER[2] == "arena_trial" and GameData.ARENA_ORDER[3] == "arena_garden", "v0.8: 버전 0.8.0 · 저장 v8 · 전장 4종(미혹의 정원)")
+	_check(GameData.VERSION == "0.9.0" and GameData.SAVE_VER == 9 and GameData.ARENA_ORDER.size() == 4 and GameData.ARENA_ORDER[2] == "arena_trial" and GameData.ARENA_ORDER[3] == "arena_garden", "v0.8: 버전 0.9.0 · 저장 v9 · 전장 4종(미혹의 정원)")
 	# --- 보상 감소 공식 ---
 	_check(GameData.reward_state(1000.0, 1400.0) == "high_risk" and absf(GameData.reward_factor(1000.0, 1400.0) - 0.2) < 0.0001, "v0.6: 권장 전투력이 내 전투력보다 30%% 초과 → 보상 20%% (고위험)")
 	_check(GameData.reward_state(1000.0, 1000.0) == "normal" and absf(GameData.reward_factor(1000.0, 1000.0) - 1.0) < 0.0001, "v0.6: 권장 전투력 근접 → 보상 100%%")
@@ -2975,7 +2975,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	w6.save_game()
 	var t59_sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t59_sd.get("ver", 0)) == 8 and int(t59_sd.get("gokok", -1)) == 7 and int(t59_sd.get("mirror_best", -1)) == 5 and str(t59_sd.get("guardian_eq", "")) == "lotus", "v0.6: 저장 v6 — 곡옥·이면·가호 장착 저장")
+	_check(int(t59_sd.get("ver", 0)) == 9 and int(t59_sd.get("gokok", -1)) == 7 and int(t59_sd.get("mirror_best", -1)) == 5 and str(t59_sd.get("guardian_eq", "")) == "lotus", "v0.6: 저장 v6 — 곡옥·이면·가호 장착 저장")
 	_check(t59_sd.has("guardians") and t59_sd.has("daily_prog") and t59_sd.has("weekly_prog") and int(t59_sd["daily_key"]) != 0, "v0.6: 저장 v6 — 가호·숙제 진행/키 저장")
 	main.show_title()
 	await get_tree().process_frame
@@ -3177,7 +3177,7 @@ func _ready() -> void:
 	p7.combo_total = 9
 	w7.save_game()
 	var t7_sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t7_sd.get("ver", 0)) == 8 and str(t7_sd.get("hat", "")) == "gat" and str(t7_sd.get("weapon_skin", "")) == "dawn_sword" and str(t7_sd.get("dye", "")) == "midnight" and str(t7_sd.get("aura", "")) == "dawn", "v0.7: 저장 v7 — 갓·무기 외형·염색·오라 저장")
+	_check(int(t7_sd.get("ver", 0)) == 9 and str(t7_sd.get("hat", "")) == "gat" and str(t7_sd.get("weapon_skin", "")) == "dawn_sword" and str(t7_sd.get("dye", "")) == "midnight" and str(t7_sd.get("aura", "")) == "dawn", "v0.7: 저장 v7 — 갓·무기 외형·염색·오라 저장")
 	_check((t7_sd.get("guild_buffs", []) as Array).size() == 3 and int((t7_sd["guild_buffs"] as Array)[0]) == 2 and int((t7_sd.get("guild_warehouse", {}) as Dictionary).get("stones", 0)) == 3 and int(t7_sd.get("world_boss_kills", 0)) == 2 and int(t7_sd.get("combo_total", 0)) == 9, "v0.7: 저장 v7 — 문파 창고/버프·월드 보스·연계 콤보 기록")
 	main.show_title()
 	await get_tree().process_frame
@@ -3604,7 +3604,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	w8.save_game()
 	var t8_sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	_check(int(t8_sd.get("ver", 0)) == 8 and int(t8_sd.get("myth_stones", -1)) == 6 and bool(t8_sd.get("garden_auto", false)), "v0.8: 저장 v8 — 신화 승급석 · AUTO 기운 선택 저장")
+	_check(int(t8_sd.get("ver", 0)) == 9 and int(t8_sd.get("myth_stones", -1)) == 6 and bool(t8_sd.get("garden_auto", false)), "v0.8: 저장 v8 — 신화 승급석 · AUTO 기운 선택 저장")
 	_check(int((t8_sd.get("equipped", {}) as Dictionary).get("weapon", {}).get("rarity", 0)) == 5 and int((t8_sd.get("arena_best", {}) as Dictionary).get("arena_garden", 0)) == 5, "v0.8: 저장 v8 — 신화 장비 장착 · 정원 최고 기록 저장")
 	main.show_title()
 	await get_tree().process_frame
@@ -3640,6 +3640,500 @@ func _ready() -> void:
 	_check(t8_am_ok and str(main.hud.am_btn_rects[3]["id"]) == "arena_garden", "v0.8: HUD 전장 모달 4카드(미혹의 정원) 겹침 없음")
 	main.hud._arena_modal_press(Vector2(4, 4))
 	await get_tree().process_frame
+
+	# ---------------- 62. v0.9.0 — Lv.150 · 초월 사냥터 2구역 · 칭호 12종 · 도감 세트 · 영단 일괄 · 연속 강화 · 프리셋/타겟 ----------------
+	# --- 62a. GameData 정적 검증 ---
+	_check(GameData.VERSION == "0.9.0" and GameData.SAVE_VER == 9 and GameData.MAX_LEVEL == 150, "v0.9: 버전 0.9.0 · 저장 v9 · 레벨 상한 Lv.150")
+	_check(GameData.ZONE_ORDER.size() == 10 and str(GameData.ZONE_ORDER[8]) == "bloodmoon" and str(GameData.ZONE_ORDER[9]) == "abyss", "v0.9: 월드맵 10구역 완결 (9 혈월 마궁 · 10 태고의 심연)")
+	var t9_zm: Dictionary = GameData.ZONES["bloodmoon"]
+	var t9_za: Dictionary = GameData.ZONES["abyss"]
+	_check(int(t9_zm["lv_min"]) == 105 and int(t9_zm["lv_max"]) == 125 and int(t9_zm["rec_power"]) == 120000 and int(t9_za["lv_min"]) == 130 and int(t9_za["lv_max"]) == 150 and int(t9_za["rec_power"]) == 350000, "v0.9: 혈월 마궁 Lv.105~125/12만+ · 태고의 심연 Lv.130~150+/35만+")
+	var t9_new_kinds := ["moon_archer", "moon_reaper", "moon_priest", "boss_moon", "abyss_serpent", "abyss_wraith", "abyss_guardian", "boss_abyss"]
+	var t9_mon_ok := true
+	for nk in t9_new_kinds:
+		if not GameData.MONSTERS.has(nk) or not GameData.CODEX_ORDER.has(nk) or not GameData.CODEX_DESC.has(nk):
+			t9_mon_ok = false
+		elif not ResourceLoader.exists("res://assets/img/" + str(GameData.MONSTERS[nk]["sprite"])):
+			t9_mon_ok = false
+	_check(t9_mon_ok and bool(GameData.MONSTERS["boss_moon"]["boss"]) and bool(GameData.MONSTERS["boss_abyss"]["boss"]) and GameData.CODEX_ORDER.size() == 30, "v0.9: 신규 요괴 6종 + 필드 보스 2종(혈월 마궁주·태고의 주인) · 화첩 30종 등록")
+	_check((GameData.ZONES["bloodmoon"]["spots"] as Array).size() == 5 and (GameData.ZONES["abyss"]["spots"] as Array).size() == 5 and (GameData.ZONES["bloodmoon"]["chests"] as Array).size() == 3 and (GameData.ZONES["abyss"]["chests"] as Array).size() == 3, "v0.9: 신규 구역당 사냥 스팟 5 · 숨은 보물상자 3개")
+	_check(str(GameData.ZONES["pass"]["portal_to"]) == "bloodmoon" and str(t9_zm["portal_to"]) == "abyss" and str(t9_za["portal_to"]) == "village" and str(t9_zm["boss_kind"]) == "boss_moon" and str(t9_za["boss_kind"]) == "boss_abyss", "v0.9: 포탈 연결 귀문관→혈월→심연→마을 · 필드 보스 지정")
+	_check(GameData.CHEST_REWARDS.has("bloodmoon") and (GameData.CHEST_REWARDS["bloodmoon"] as Array).size() == 3 and GameData.CHEST_REWARDS.has("abyss") and (GameData.CHEST_REWARDS["abyss"] as Array).size() == 3 and GameData.ZONE_CLEAR_BONUS.has("bloodmoon") and GameData.ZONE_CLEAR_BONUS.has("abyss"), "v0.9: 신규 2구역 보물상자 보상 3개씩 · 구역 올클리어 영구 보상")
+	var t9_bg_ok := true
+	for zid9 in ["bloodmoon", "abyss"]:
+		if not ResourceLoader.exists("res://assets/img/" + str(GameData.ZONES[zid9]["gnd"])) or not ResourceLoader.exists("res://assets/img/" + str(GameData.ZONES[zid9]["backdrop"])):
+			t9_bg_ok = false
+	_check(t9_bg_ok and GameData.OFFLINE_KPM.has("bloodmoon") and GameData.OFFLINE_KPM.has("abyss") and GameData.ELITE_NAMES.has("moon_archer") and GameData.ELITE_NAMES.has("abyss_guardian"), "v0.9: 신규 구역 바닥·배경 텍스처 · 절전 KPM · 정예 이름표 정의")
+	_check(GameData.TITLE_ORDER.size() == 12 and GameData.TITLES.size() == 12, "v0.9: 칭호 12종 정의")
+	var t9_tnames: Array = []
+	for tid in GameData.TITLE_ORDER:
+		t9_tnames.append(str(GameData.TITLES[tid]["name"]))
+	var t9_need_names := ["초입 수련자", "요괴 토벌자", "콤보 달인", "결계 수호자", "미혹의 정복자", "신화 계승자", "상자 사냥꾼", "태고의 도사"]
+	var t9_names_ok := true
+	for nn in t9_need_names:
+		if not t9_tnames.has(nn):
+			t9_names_ok = false
+	_check(t9_names_ok, "v0.9: 칭호 예시 8종 포함 (%s)" % ", ".join(t9_tnames))
+	var t9_set_kinds := {}
+	for zset in GameData.CODEX_ZONE_SETS.keys():
+		for kk in GameData.CODEX_ZONE_SETS[zset]:
+			t9_set_kinds[kk] = true
+	var t9_sets_ok: bool = GameData.CODEX_ZONE_SETS.size() == 10 and GameData.CODEX_SET_BONUS.size() == 10
+	for ck2 in GameData.CODEX_ORDER:
+		if not t9_set_kinds.has(ck2):
+			t9_sets_ok = false
+	_check(t9_sets_ok, "v0.9: 화첩 구역 세트 10구역 — 모든 화첩 30종이 세트에 포함")
+	_check(GameData.GEAR_CODEX_TIERS.size() == 6 and str(GameData.GEAR_CODEX_TIERS[0]["name"]) == "일반" and str(GameData.GEAR_CODEX_TIERS[5]["name"]) == "신화", "v0.9: 장비 도감 등급 세트 6종 (일반~신화)")
+	_check(GameData.recommended_zone(110, 125000.0) == "bloodmoon" and GameData.recommended_zone(135, 360000.0) == "abyss", "v0.9: 추천 구역 — Lv.110·12.5만→혈월 마궁 · Lv.135·36만→태고의 심연")
+	var t9_rm_ok := false
+	for ms9 in GameData.ROADMAP:
+		if int(ms9["lv"]) == 150 and str(ms9["zone"]) == "abyss" and int(ms9["lv"]) >= 105:
+			t9_rm_ok = true
+	_check(t9_rm_ok and GameData.ROADMAP.size() >= 12, "v0.9: 성장 로드맵 Lv.105/130/150 마일스톤 추가 (%d개)" % GameData.ROADMAP.size())
+
+	# --- 62b. Lv.150 상한 · 초월 사냥터 9·10구역 로드 · 신규 보스 ---
+	main.show_title()
+	await get_tree().process_frame
+	main.start_new()
+	await get_tree().process_frame
+	var w9: World = main.world
+	var p9: Player = w9.player
+	w9.auto_hunt = false
+	p9.level = 5
+	p9.exp = 0
+	p9.recalc()
+	w9.run_test_action("levelmax")
+	_check(p9.level == 150, "v0.9: TEST levelmax — Lv.150 즉시 달성 (%d)" % p9.level)
+	_check(int(p9.titles_owned.get("abyss_sage", 0)) == 1 and p9.title_eq == "abyss_sage" and p9.title_label != null and p9.title_label.visible and p9.title_label.text == "[태고의 도사]", "v0.9: Lv.150 달성 → 칭호 [태고의 도사] 자동 획득·장착 · 이름 위 라벨 표시")
+	var t9_exp9: int = p9.exp
+	p9.gain_exp(999999999.0)
+	_check(p9.level == 150 and p9.exp == t9_exp9, "v0.9: Lv.150 상한 — 추가 경험치로 넘지 않음")
+	p9.invuln = 999.0
+	w9.travel_to_zone("bloodmoon")
+	await get_tree().process_frame
+	var t9_bm_ok: bool = w9.zone_id == "bloodmoon" and w9.chests.size() == 3 and w9.stage != null and w9.stage.get_child_count() >= 12 and w9.zone_decor_count >= 10 and not w9.atmosphere_nodes.is_empty()
+	var t9_bm_mon_ok := true
+	for c in w9.chests:
+		if not GameData.zone_rect("bloodmoon").has_point(c["pos"]):
+			t9_bm_ok = false
+	for m in w9.monsters:
+		if is_instance_valid(m) and m.alive and m.spot_index >= 0 and m.level != 125:
+			t9_bm_mon_ok = false
+	_check(t9_bm_ok and t9_bm_mon_ok, "v0.9: 혈월 마궁 로드 — 3D 스테이지·장식 %d+·분위기 파티클·보물상자 3·몬스터 Lv.125" % w9.zone_decor_count)
+	_step(w9, 50)
+	_check(w9.boss != null and w9.boss.kind == "boss_moon" and w9.boss.mname == "혈월 마궁주" and w9.boss.max_hp > 1000000.0, "v0.9: 혈월 마궁 필드 보스 [혈월 마궁주] 강림 (HP %.0f)" % (w9.boss.max_hp if w9.boss != null else 0.0))
+	if w9.boss != null and is_instance_valid(w9.boss) and w9.boss.alive:
+		w9.boss.take_damage(999999999.0, false, p9.pos, 0.0, 0.0)
+	_step(w9, 3)
+	w9.travel_to_zone("abyss")
+	await get_tree().process_frame
+	var t9_ab_ok: bool = w9.zone_id == "abyss" and w9.chests.size() == 3 and w9.stage.get_child_count() >= 12 and w9.zone_decor_count >= 10 and not w9.atmosphere_nodes.is_empty()
+	var t9_ab_mon_ok := true
+	for m in w9.monsters:
+		if is_instance_valid(m) and m.alive and m.spot_index >= 0 and m.level != 150:
+			t9_ab_mon_ok = false
+	_check(t9_ab_ok and t9_ab_mon_ok, "v0.9: 태고의 심연 로드 — 3D 스테이지·장식 %d+·분위기 파티클·보물상자 3·몬스터 Lv.150" % w9.zone_decor_count)
+	_step(w9, 50)
+	_check(w9.boss != null and w9.boss.kind == "boss_abyss" and w9.boss.mname == "태고의 주인 · 원시 마룡" and w9.boss.max_hp > 1000000.0, "v0.9: 태고의 심연 필드 보스 [태고의 주인 · 원시 마룡] 강림 (HP %.0f)" % (w9.boss.max_hp if w9.boss != null else 0.0))
+	if w9.boss != null and is_instance_valid(w9.boss) and w9.boss.alive:
+		w9.boss.take_damage(999999999.0, false, p9.pos, 0.0, 0.0)
+	_step(w9, 3)
+	for l9 in w9.loots.duplicate():
+		if is_instance_valid(l9):
+			w9.pickup_loot(l9)
+	w9.travel_to_zone("village")
+	await get_tree().process_frame
+
+	# --- 62c. 칭호 시스템 (12종 · 보유 영구 보너스 · 장착 [칭호] 표시) ---
+	for sl9 in GameData.GEAR_SLOTS:
+		p9.equipped[sl9] = null
+	p9.gear_inv.clear()
+	p9.talismans.clear()
+	p9.tal_eq = [null, null, null, null, null]
+	p9.gear_codex = {}
+	p9.titles_owned = {}
+	p9.title_eq = ""
+	p9.best_combo = 0
+	p9.kills = 0
+	p9.boss_kills = 0
+	p9.unlocked = GameData.STARTER_SKILLS.duplicate()
+	for z in GameData.ZONE_ORDER:
+		p9.zone_clear[z] = 0
+		w9.chests_state[z] = [0, 0, 0]
+	for k in GameData.CODEX_ORDER:
+		p9.codex[k] = 0
+	for k in ["arena_defense", "arena_relic", "arena_trial", "arena_garden"]:
+		p9.arena_clears[k] = 0
+		p9.arena_best[k] = 0
+	p9.refresh_title_label()
+	p9.recalc()
+	_check(not p9.title_label.visible and p9.name_label.text == "시우주" and p9.title_label.position.y > p9.name_label.position.y, "v0.9: 캐릭터 이름 라벨 '시우주' · 칭호 미장착 시 [칭호] 숨김 (이름 위 좌표)")
+	var t9_atk0: float = p9.atk
+	p9.titles_owned["slayer"] = 1
+	p9.recalc()
+	_check(absf(p9.atk / t9_atk0 - 1.03) < 0.004, "v0.9: 칭호 [요괴 토벌자] 보유만으로 공격력 +3%% 적용 (%.1f→%.1f)" % [t9_atk0, p9.atk])
+	w9.equip_title("slayer")
+	_check(p9.title_eq == "slayer" and p9.title_label.visible and p9.title_label.text == "[요괴 토벌자]", "v0.9: 칭호 장착 → 캐릭터 이름 위 빛나는 [요괴 토벌자] 표시")
+	p9.time_alive = 0.0
+	p9._update_visual(0.05)
+	var t9_m0: Color = p9.title_label.modulate
+	p9.time_alive = 0.375
+	p9._update_visual(0.05)
+	var t9_m1: Color = p9.title_label.modulate
+	_check(t9_m1.g > t9_m0.g + 0.01 or t9_m1.r != t9_m0.r, "v0.9: 장착 [칭호] 라벨 빛남(발광 펄스) 애니메이션")
+	var t9_pow_owned: float = p9.power()
+	w9.equip_title("slayer")
+	_check(p9.title_eq == "" and not p9.title_label.visible and absf(p9.power() - t9_pow_owned) < 0.01, "v0.9: 칭호 해제 — 표시만 꺼지고 보유 영구 보너스는 유지")
+	p9.titles_owned = {}
+	p9.title_eq = ""
+	p9.level = 10
+	p9.kills = 300
+	p9.recalc()
+	var t9_newly: Array = w9.check_titles()
+	_check(t9_newly.has("novice") and t9_newly.has("slayer") and int(p9.titles_owned.get("novice", 0)) == 1 and p9.title_eq == str(t9_newly[t9_newly.size() - 1]) and main.hud.banner_title.contains("칭호"), "v0.9: 조건 달성 시 칭호 자동 획득 — [초입 수련자]·[요괴 토벌자] · 첫 칭호 자동 장착 · 배너 알림")
+	var t9_dum := Monster.new()
+	t9_dum.setup(w9, "toad", 1, p9.pos + Vector2(2.0, 0.0), 1.0)
+	t9_dum.max_hp = 1.0e9
+	t9_dum.hp = 1.0e9
+	w9.add_child(t9_dum)
+	w9.monsters.append(t9_dum)
+	w9.hit_combo_n = 0
+	w9.hit_combo_t = 0.0
+	for k9 in 55:
+		w9.player_damage(t9_dum, 0.0001, 0.0, p9.pos, {})
+	_check(p9.best_combo >= 50 and int(p9.titles_owned.get("combo_master", 0)) == 1, "v0.9: 최대 연타 콤보 50 달성 → 칭호 [콤보 달인] (best=%d)" % p9.best_combo)
+	w9.monsters.erase(t9_dum)
+	t9_dum.queue_free()
+	for z in GameData.ZONE_ORDER:
+		w9.chests_state[z] = [1, 1, 1]
+	p9.boss_kills = 10
+	p9.arena_clears["arena_defense"] = 1
+	p9.arena_best["arena_garden"] = 5
+	p9.unlocked = GameData.SKILLS.keys().duplicate()
+	p9.zone_clear["bloodmoon"] = 1
+	p9.zone_clear["abyss"] = 1
+	p9.level = 150
+	var t9_myth_g: Dictionary = GameData.make_gear("weapon", 5, 20, "sword", 1.0, true)
+	w9.give_gear(t9_myth_g, true)
+	w9.check_titles()
+	var t9_all_owned := true
+	for tid in GameData.TITLE_ORDER:
+		if int(p9.titles_owned.get(tid, 0)) != 1:
+			t9_all_owned = false
+			print("  [v0.9 missing title] ", tid, " progress=", w9.title_progress(tid))
+	_check(t9_all_owned and w9.owned_title_count() == 12, "v0.9: 12종 칭호 조건별 획득 — 결계 수호자·미혹의 정복자·신화 계승자·상자 사냥꾼·대왕 사냥꾼·혈월/심연·도술 달인·태고의 도사")
+	p9.recalc()
+	var t9_pow_all: float = p9.power()
+	var t9_atk_all: float = p9.atk
+	var t9_owned_keep: Dictionary = p9.titles_owned.duplicate()
+	p9.titles_owned = {}
+	p9.recalc()
+	var t9_pow_none: float = p9.power()
+	var t9_atk_none: float = p9.atk
+	p9.titles_owned = t9_owned_keep
+	p9.recalc()
+	_check(t9_atk_all / t9_atk_none > 1.12 and t9_pow_all > t9_pow_none * 1.12, "v0.9: 보유 칭호 12종 영구 보너스 합산 적용 (공격력 %.0f → %.0f · 전투력 %.0f → %.0f)" % [t9_atk_none, t9_atk_all, t9_pow_none, t9_pow_all])
+
+	# --- 62d. 도감/화첩 세트 완성 보너스 · 장비 도감 등급 세트 ---
+	p9.titles_owned = {}
+	p9.title_eq = ""
+	p9.refresh_title_label()
+	p9.level = 5
+	p9.kills = 0
+	p9.boss_kills = 0
+	p9.best_combo = 0
+	p9.unlocked = GameData.STARTER_SKILLS.duplicate()
+	for z in GameData.ZONE_ORDER:
+		p9.zone_clear[z] = 0
+		w9.chests_state[z] = [0, 0, 0]
+	for k in GameData.CODEX_ORDER:
+		p9.codex[k] = 0
+	for k in ["arena_defense", "arena_relic", "arena_trial", "arena_garden"]:
+		p9.arena_clears[k] = 0
+		p9.arena_best[k] = 0
+	p9.gear_codex = {}
+	for sl9 in GameData.GEAR_SLOTS:
+		p9.equipped[sl9] = null
+	p9.gear_inv.clear()
+	p9.recalc()
+	var t9_hp0: float = p9.max_hp
+	p9.codex["kid"] = 3
+	p9.recalc()
+	_check(GameData.codex_zone_set_complete("village", p9.codex) and absf(p9.max_hp / t9_hp0 - 1.08) < 0.004, "v0.9: 화첩 [마을] 세트 완성 → 조각 3(체력 +6%%) + 세트 보너스(+2%%) = 최대 체력 +8%% (%.0f→%.0f)" % [t9_hp0, p9.max_hp])
+	var t9_atk_c0: float = p9.atk
+	for k9b in GameData.CODEX_ZONE_SETS["abyss"]:
+		p9.codex[k9b] = 3
+	p9.recalc()
+	var t9_exp_ratio: float = (1.0 + 15.0 * 0.02 + 0.08 + 0.015) / (1.0 + 3.0 * 0.02 + 0.015)
+	_check(GameData.codex_zone_set_complete("abyss", p9.codex) and absf(p9.atk / t9_atk_c0 - t9_exp_ratio) < 0.01 and absf(p9.skill_mult - 1.06) < 0.006, "v0.9: 화첩 [심연] 세트 완성 → 추가 공격력 +8%% · 스킬 피해 +6%% (공격력 배율 ×%.3f · 스킬 %.2f)" % [p9.atk / t9_atk_c0, p9.skill_mult])
+	var t9_atk_g0: float = p9.atk
+	for sl9 in GameData.GEAR_SLOTS:
+		w9.give_gear(GameData.make_gear(sl9, 2, 10, "sword" if sl9 == "weapon" else "", 1.0, true), true)
+	p9.recalc()
+	var t9_gear_ratio: float = p9.atk / t9_atk_g0
+	_check(GameData.gear_codex_rarity_complete(2, p9.gear_codex) and GameData.gear_codex_rarity_count(2, p9.gear_codex) == 6 and t9_gear_ratio > 1.02 and t9_gear_ratio < 1.03, "v0.9: 장비 도감 [희귀] 6부위 세트 완성 → 공격력 +3%% 반영 (×%.4f · 도감 %d칸)" % [t9_gear_ratio, GameData.gear_codex_total(p9.gear_codex)])
+
+	# --- 62e. 영단 10개/전체 일괄 개봉 · 결과 요약 팝업 ---
+	p9.yeongdan = {"low": 0, "mid": 25, "high": 0}
+	w9.give_yeongdan("low", 12)
+	w9.give_yeongdan("high", 2)
+	var t9_g0: int = p9.gold
+	var t9_yd_lines: Array = w9.open_yeongdan_tier("high", 10)
+	_check(int(p9.yeongdan["high"]) == 0 and int(p9.yeongdan["low"]) == 12 and t9_yd_lines.size() > 0 and p9.gold > t9_g0, "v0.9: 영단 10개 일괄 개봉 — 보유 2개까지만 개봉 · 요약 결과 반환")
+	var t9_yd_all: Array = w9.open_yeongdan_all("mid")
+	_check(int(p9.yeongdan["mid"]) == 0 and t9_yd_all.size() > 0, "v0.9: 영단 전체 일괄 개봉 — 보유 25개 전량 개봉 (%d줄 요약)" % t9_yd_all.size())
+	main.hud._open_yeongdan_modal()
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.yd_btn_rects.size() == 6 and main.hud.yd_all_rects.size() == 3, "v0.9: 영단 모달 — 등급별 1개/10개 + 전체 개봉 버튼 3개")
+	var t9_b10 := Rect2()
+	for b in main.hud.yd_btn_rects:
+		if str(b["tier"]) == "low" and int(b["count"]) == 10:
+			t9_b10 = b["rect"]
+	main.hud._yeongdan_press(t9_b10.position + t9_b10.size * 0.5)
+	_check(main.hud.modal_kind == "yd_summary" and main.hud.yd_results.size() > 0 and int(p9.yeongdan["low"]) == 2 and main.hud.yd_last_count == 10, "v0.9: 10개 개봉 → 한 번에 획득 결과 요약 팝업 (보유 12→2)")
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(main.hud.yd_sum_confirm_rect.size.x > 100.0 and main.hud.yd_sum_panel_rect.encloses(main.hud.yd_sum_confirm_rect), "v0.9: 영단 일괄 개봉 요약 팝업 렌더 — 확인 버튼")
+	main.hud._yd_summary_press(main.hud.yd_sum_confirm_rect.position + main.hud.yd_sum_confirm_rect.size * 0.5)
+	_check(not main.hud.modal_open, "v0.9: 요약 팝업 확인 → 닫힘")
+	main.hud._open_yeongdan_modal()
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t9_ball: Rect2 = main.hud.yd_all_rects[0]["rect"]
+	main.hud._yeongdan_press(t9_ball.position + t9_ball.size * 0.5)
+	_check(main.hud.modal_kind == "yd_summary" and int(p9.yeongdan["low"]) == 0 and main.hud.yd_last_count == 2, "v0.9: 전체 개봉 → 남은 2개 전량 개봉 · 요약 팝업")
+	main.hud.modal_open = false
+	main.hud.modal_kind = "test"
+
+	# --- 62f. +10회 연속 강화 · 자동 목표 강화 ---
+	p9.gold = 5000000
+	p9.stones = 50000
+	p9.break_stones = 100
+	p9.gear_inv.clear()
+	var t9_w: Dictionary = GameData.make_gear("weapon", 1, 5, "sword", 1.0)
+	p9.gear_inv.append(t9_w)
+	var t9_b1: Dictionary = w9.enhance_gear_batch(t9_w, 10)
+	_check(int(t9_b1["count"]) == 10 and int(t9_w["enh"]) == 10 and int(t9_b1["from"]) == 0 and int(t9_b1["to"]) == 10, "v0.9: 장비 +10회 연속 강화 — +0→+10 (10회·실패 없음)")
+	var t9_b2: Dictionary = w9.enhance_gear_batch(t9_w, 10)
+	_check(int(t9_b2["count"]) == 10 and int(t9_w["enh"]) == 20, "v0.9: 연속 강화 재실행 — +10→+20")
+	var t9_au: Dictionary = w9.auto_enhance_gear(t9_w)
+	_check(int(t9_w["enh"]) == 50 and int(t9_au["count"]) == 30 and str(t9_au["reason"]) == "gate", "v0.9: 자동 목표 강화 — +20→+50 도달 후 개방 게이트에서 중단 (reason=%s)" % str(t9_au["reason"]))
+	w9.open_gear(t9_w)
+	var t9_au2: Dictionary = w9.auto_enhance_gear(t9_w)
+	_check(int(t9_w["enh"]) == 59 and str(t9_au2["reason"]) == "gate", "v0.9: 개방 후 자동 목표 강화 — +50→+59 · 돌파 1단계 게이트 중단")
+	_check(int(t9_w["inv_gold"]) > 0 and int(t9_w["inv_stone"]) > 0 and GameData.gear_power(t9_w) > 0.0, "v0.9: 연속/자동 강화 투자 내역·전투력 반영 (강화 %d)" % int(t9_w["enh"]))
+	main.open_menu(1)
+	await get_tree().process_frame
+	main.menu.sel_kind = "inv_gear"
+	main.menu.sel_idx = 0
+	main.menu.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t9_m9: Menu = main.menu
+	var t9_ui_ok: bool = t9_m9.gear_act_rects.has("enhance10") and t9_m9.gear_act_rects.has("enhance_auto") and t9_m9.gear_act_rects.has("enhance")
+	var t9_rects: Array = []
+	for k in t9_m9.gear_act_rects.keys():
+		var rr9: Rect2 = t9_m9.gear_act_rects[k]
+		if not Menu.PANEL.encloses(rr9):
+			t9_ui_ok = false
+		for prev in t9_rects:
+			if (prev as Rect2).intersects(rr9):
+				t9_ui_ok = false
+		t9_rects.append(rr9)
+	_check(t9_ui_ok, "v0.9: [장비·부적] 탭 — +10 연속·자동 목표 강화 버튼 포함 8버튼 렌더 · 겹침 없음")
+	var t9_e0: int = int(t9_w["enh"])
+	t9_m9._execute({"kind": "gear_act", "id": "enhance10"})
+	_check(int(t9_w["enh"]) >= t9_e0, "v0.9: [장비·부적] 연속 강화 버튼 동작 (현재 +%d)" % int(t9_w["enh"]))
+	main.close_menu()
+	await get_tree().process_frame
+
+	# --- 62g. 프리셋 A/B 이름·스킬 편집 · 자동 사냥 타겟 우선순위 ---
+	p9.unlocked = GameData.SKILLS.keys().duplicate()
+	if p9.active_preset != "A":
+		w9.switch_preset("A")
+	w9.rename_preset("A", "대숲 사냥")
+	_check(str(p9.preset_names["A"]) == "대숲 사냥", "v0.9: 프리셋 A 이름 변경 [대숲 사냥]")
+	w9.rename_preset("B", "보스 폭딜 12자이름테스트")
+	_check(str(p9.preset_names["B"]).length() <= 12 and str(p9.preset_names["B"]).begins_with("보스 폭딜"), "v0.9: 프리셋 이름 최대 12자 제한 (%s)" % str(p9.preset_names["B"]))
+	w9.rename_preset("A", "   ")
+	_check(str(p9.preset_names["A"]) == "사냥 광역", "v0.9: 빈 프리셋 이름은 기본값 복원")
+	main.open_menu(0)
+	await get_tree().process_frame
+	main.menu.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t9_mdeck: Menu = main.menu
+	_check(t9_mdeck.deck_preset_rects.size() == 2 and t9_mdeck.preset_name_rects.size() == 1 and t9_mdeck.auto_target_rects.size() == 3, "v0.9: [스킬 덱] 탭 — 프리셋 A/B · 이름 편집 · 자동 타겟 3칩 렌더")
+	t9_mdeck._execute({"kind": "preset_rename_open", "id": str(p9.active_preset)})
+	_check(t9_mdeck.preset_name_edit != null and t9_mdeck.preset_name_edit.visible, "v0.9: 프리셋 이름 편집 입력창 열림")
+	var t9_pk: String = str(p9.active_preset)
+	t9_mdeck._on_preset_name_submitted("심연 광역")
+	_check(str(p9.preset_names[t9_pk]) == "심연 광역" and not t9_mdeck.preset_name_edit.visible, "v0.9: 프리셋 %s 이름 편집 → [심연 광역]" % t9_pk)
+	w9.switch_preset("B")
+	var t9_a_deck: Array = (p9.presets["A"] as Array).duplicate()
+	var t9_b_before: Array = (p9.presets["B"] as Array).duplicate()
+	var t9_new_skill: String = "meteor" if str(p9.presets["B"][0]) != "meteor" else "whirl"
+	t9_mdeck.deck_sel = 0
+	t9_mdeck._execute({"kind": "skill", "id": t9_new_skill})
+	p9.sync_preset()
+	_check(p9.active_preset == "B" and str(p9.presets["B"][0]) == t9_new_skill and (p9.presets["A"] as Array) == t9_a_deck, "v0.9: 프리셋 B 스킬 편집 — B[1번] %s→%s · 프리셋 A 독립 유지" % [str(t9_b_before[0]), t9_new_skill])
+	w9.switch_preset("A")
+	main.close_menu()
+	await get_tree().process_frame
+	w9.set_auto_target_mode("elite")
+	_check(p9.auto_target_mode == "elite", "v0.9: 자동 사냥 타겟 우선순위 = 정예 우선")
+	w9.travel_to_zone("bamboo")
+	await get_tree().process_frame
+	for m in w9.monsters.duplicate():
+		if is_instance_valid(m) and m.alive:
+			w9.monsters.erase(m)
+			m.queue_free()
+	p9.pos = Vector2(0.0, 0.0)
+	var t9_norm := Monster.new()
+	t9_norm.setup(w9, "bamboo", 3, Vector2(1.2, 0.0))
+	w9.add_child(t9_norm)
+	w9.monsters.append(t9_norm)
+	var t9_el := Monster.new()
+	t9_el.setup(w9, "toad", 3, Vector2(5.0, 0.0))
+	t9_el.is_named_elite = true
+	w9.add_child(t9_el)
+	w9.monsters.append(t9_el)
+	var t9_boss := Monster.new()
+	t9_boss.setup(w9, "boss", 5, Vector2(8.0, 0.0))
+	w9.add_child(t9_boss)
+	w9.monsters.append(t9_boss)
+	w9.boss = t9_boss
+	w9.boss_alive = true
+	w9.set_auto_target_mode("nearest")
+	var t9_pick_near: Monster = w9._pick_auto_target()
+	w9.set_auto_target_mode("elite")
+	var t9_pick_elite: Monster = w9._pick_auto_target()
+	w9.set_auto_target_mode("boss")
+	var t9_pick_boss: Monster = w9._pick_auto_target()
+	_check(t9_pick_near == t9_norm and t9_pick_elite == t9_el and t9_pick_boss == t9_boss, "v0.9: 자동 타겟 우선순위 동작 — 가까운 적→일반 · 정예 우선→네임드 · 보스 우선→보스")
+	w9.boss = null
+	w9.boss_alive = false
+	for m in [t9_norm, t9_el, t9_boss]:
+		if is_instance_valid(m):
+			w9.monsters.erase(m)
+			m.queue_free()
+	w9.set_auto_target_mode("nearest")
+
+	# --- 62h. 월드맵 10구역 모달 · HUD 문구 ---
+	p9.level = 150
+	p9.recalc()
+	w9.travel_to_zone("village")
+	await get_tree().process_frame
+	main.hud._open_worldmap_modal()
+	main.hud.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t9_wm_ids := {}
+	var t9_wm_ok: bool = main.hud.wm_btn_rects.size() >= 10
+	for b9 in main.hud.wm_btn_rects:
+		t9_wm_ids[str(b9["id"])] = true
+		var br9: Rect2 = b9["rect"]
+		if not main.hud.wm_panel_rect.encloses(br9):
+			t9_wm_ok = false
+		if br9.intersects(main.hud.wm_close_rect) or br9.intersects(main.hud.wm_mirror_rect):
+			t9_wm_ok = false
+	for zid9b in GameData.ZONE_ORDER:
+		if not t9_wm_ids.has(zid9b):
+			t9_wm_ok = false
+	_check(t9_wm_ok, "v0.9: 월드맵 모달 — 10구역 전부 표시 · 카드/버튼 패널 내 겹침 없음")
+	main.hud.modal_open = false
+	main.hud.modal_kind = "test"
+	var t9_hud_src: String = FileAccess.get_file_as_string("res://scripts/HUD.gd")
+	_check(t9_hud_src.contains("Lv.150 즉시 달성") and t9_hud_src.contains("전체 개봉"), "v0.9: HUD 문구 — TEST 패널 Lv.150 즉시 달성 · 영단 전체 개봉 버튼")
+
+	# --- 62i. 저장 v9 왕복 · v8 세이브 호환 ---
+	p9.level = 150
+	p9.titles_owned = {"novice": 1, "slayer": 1, "abyss_sage": 1}
+	p9.title_eq = "slayer"
+	p9.refresh_title_label()
+	p9.preset_names = {"A": "대숲 사냥", "B": "보스 폭딜"}
+	p9.auto_target_mode = "elite"
+	p9.gear_codex = {"5:weapon": 1}
+	p9.best_combo = 77
+	p9.recalc()
+	w9.save_game()
+	var t9_sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
+	var t9_sd_ok: bool = int(t9_sd.get("ver", 0)) == 9 and int((t9_sd.get("titles_owned", {}) as Dictionary).get("slayer", 0)) == 1 and str(t9_sd.get("title_eq", "")) == "slayer"
+	t9_sd_ok = t9_sd_ok and str((t9_sd.get("preset_names", {}) as Dictionary).get("A", "")) == "대숲 사냥" and str(t9_sd.get("auto_target_mode", "")) == "elite" and int((t9_sd.get("gear_codex", {}) as Dictionary).get("5:weapon", 0)) == 1 and int(t9_sd.get("best_combo", 0)) == 77
+	_check(t9_sd_ok, "v0.9: 저장 v9 — 칭호·장착 칭호·프리셋 이름·자동 타겟·장비 도감·최고 콤보 기록")
+	main.show_title()
+	await get_tree().process_frame
+	main.continue_game()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t9_pc: Player = main.world.player
+	_check(int(t9_pc.titles_owned.get("slayer", 0)) == 1 and t9_pc.title_eq == "slayer" and t9_pc.title_label.visible and t9_pc.title_label.text == "[요괴 토벌자]" and str(t9_pc.preset_names.get("A", "")) == "대숲 사냥" and t9_pc.auto_target_mode == "elite" and t9_pc.best_combo == 77, "v0.9: 이어하기 — 칭호/장착 [칭호]/프리셋 이름/자동 타겟/콤보 복원")
+	_check(GameData.gear_codex_total(t9_pc.gear_codex) >= 1, "v0.9: 이어하기 — 장비 도감 등록 복원 (%d칸)" % GameData.gear_codex_total(t9_pc.gear_codex))
+	var t9_old: Dictionary = GameData.new_save()
+	t9_old["ver"] = 8
+	t9_old.erase("titles_owned")
+	t9_old.erase("title_eq")
+	t9_old.erase("preset_names")
+	t9_old.erase("auto_target_mode")
+	t9_old.erase("gear_codex")
+	t9_old.erase("best_combo")
+	(t9_old["chests"] as Dictionary).erase("bloodmoon")
+	(t9_old["chests"] as Dictionary).erase("abyss")
+	(t9_old["zone_clear"] as Dictionary).erase("bloodmoon")
+	(t9_old["zone_clear"] as Dictionary).erase("abyss")
+	(t9_old["codex"] as Dictionary).erase("moon_archer")
+	(t9_old["codex_kills"] as Dictionary).erase("moon_archer")
+	var t9_myth_eq: Dictionary = GameData.make_gear("armor", 5, 30, "", 1.0, true)
+	t9_old["equipped"]["armor"] = t9_myth_eq
+	main._start_game(t9_old)
+	await get_tree().process_frame
+	var t9_w8: World = main.world
+	var t9_p8: Player = t9_w8.player
+	_check(t9_p8.titles_owned.is_empty() and t9_p8.title_eq == "" and not t9_p8.title_label.visible and str(t9_p8.preset_names.get("A", "")) == "사냥 광역" and t9_p8.auto_target_mode == "nearest" and t9_p8.best_combo == 0, "v0.9: v8 세이브 호환 — 칭호·프리셋 이름·타겟·콤보 기본값 보충")
+	_check(t9_w8.chests_state.has("bloodmoon") and (t9_w8.chests_state["bloodmoon"] as Array).size() == 3 and int(t9_p8.zone_clear.get("abyss", -1)) == 0 and int(t9_p8.codex.get("moon_archer", -1)) == 0, "v0.9: v8 세이브 호환 — 신규 2구역 보물상자/올클리어/화첩 기본값 보충")
+	_check(int(t9_p8.gear_codex.get("5:armor", 0)) == 1 and t9_w8.mythic_gear_owned_count() >= 1, "v0.9: v8 세이브 호환 — 보유 신화 장비가 장비 도감에 자동 등록")
+	t9_w8.check_titles()
+	_check(int(t9_p8.titles_owned.get("myth_inheritor", 0)) == 1, "v0.9: 보유 신화 장비 → [신화 계승자] 칭호 자동 획득")
+
+	# --- 62j. [도감] 서브탭 렌더 — 화첩/장비 도감/칭호 ---
+	main.open_menu(2)
+	await get_tree().process_frame
+	main.menu.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t9_mc: Menu = main.menu
+	var t9_ui9: bool = t9_mc.codex_chip_rects.size() == 3 and t9_mc.codex_prev_rect.size.x > 10.0 and t9_mc.codex_next_rect.size.x > 10.0 and Menu.PANEL.encloses(t9_mc.codex_prev_rect) and Menu.PANEL.encloses(t9_mc.codex_next_rect)
+	_check(t9_ui9, "v0.9: [도감] 화첩 서브탭 — 서브탭 칩 3개 · 페이지 이전/다음 버튼 렌더")
+	t9_mc._execute({"kind": "codex_page", "dir": 1})
+	t9_mc.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(t9_mc.codex_page == 1, "v0.9: 화첩 페이지 넘김 (2/4)")
+	t9_mc._execute({"kind": "codex_chip", "idx": 1})
+	t9_mc.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(t9_mc.codex_sub == 1, "v0.9: [도감] 장비 도감 서브탭 렌더")
+	t9_mc._execute({"kind": "codex_chip", "idx": 2})
+	t9_mc.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t9_tb_ok: bool = t9_mc.codex_sub == 2 and t9_mc.title_btn_rects.size() >= 1
+	for tb9 in t9_mc.title_btn_rects:
+		if not Menu.PANEL.encloses(tb9["rect"] as Rect2):
+			t9_tb_ok = false
+	_check(t9_tb_ok, "v0.9: [도감] 칭호 서브탭 — 보유 칭호 장착 버튼 렌더 (%d개)" % t9_mc.title_btn_rects.size())
+	var t9_eq_before: String = t9_p8.title_eq
+	if t9_mc.title_btn_rects.size() > 0:
+		t9_mc._execute({"kind": "title_eq", "id": str(t9_mc.title_btn_rects[0]["id"])})
+		_check(t9_p8.title_eq != t9_eq_before and t9_p8.title_label != null, "v0.9: 칭호 서브탭 장착 버튼 → 칭호 장착/해제 (%s→%s)" % [t9_eq_before, t9_p8.title_eq])
+	main.close_menu()
+	await get_tree().process_frame
+
 
 	# ---------------- 마무리 ----------------
 	_clear_save()

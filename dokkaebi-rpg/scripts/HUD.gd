@@ -44,6 +44,10 @@ var yd_anim_t := 0.0
 var yd_last_tier := ""
 var yd_last_count := 0
 var yd_open_flash := 0.0
+# v0.9.0 — 영단 전체 일괄 개봉 + 결과 요약 팝업
+var yd_all_rects: Array = []
+var yd_sum_confirm_rect := Rect2()
+var yd_sum_panel_rect := Rect2()
 var dm_btn_rects: Array = []
 var dm_close_rect := Rect2()
 var dm_panel_rect := Rect2()
@@ -578,6 +582,8 @@ func _draw() -> void:
 	if modal_open:
 		if modal_kind == "yeongdan":
 			_draw_yeongdan_modal()
+		elif modal_kind == "yd_summary":
+			_draw_yd_summary_modal()
 		elif modal_kind == "dungeon":
 			_draw_dungeon_modal()
 		elif modal_kind == "offline":
@@ -862,7 +868,7 @@ func _draw_target_bar() -> void:
 func _draw_preset_buttons(p: Player) -> void:
 	var prs: Array = _preset_rects()
 	var labels: Array = ["A", "B"]
-	var roles: Array = ["사냥 광역", "보스 단일"]
+	var roles: Array = [str(p.preset_names.get("A", "사냥 광역")), str(p.preset_names.get("B", "보스 단일"))]
 	for i in 2:
 		var r: Rect2 = prs[i]
 		var key: String = labels[i]
@@ -923,7 +929,7 @@ func _draw_top_buttons(p: Player) -> void:
 	Ui.panel(self, wmr, Color(0.13, 0.11, 0.07, 0.94), Color(0.82, 0.68, 0.36), 9, 2, 2)
 	draw_circle(Vector2(wmr.position.x + 20.0, wmr.position.y + 21.0), 6.0, Color(0.55, 0.85, 1.0))
 	Ui.ltext(self, Vector2(wmr.position.x + 34.0, wmr.position.y + 3.0), "월드맵", 15, Color(0.85, 0.93, 1.0), Ui.serif(), 2)
-	Ui.ltext(self, Vector2(wmr.position.x + 34.0, wmr.position.y + 21.0), "◆ %s  ·  상자 %d/3  ·  8개 구역" % [str(zd_now["name"]), opened_now], 11, Color(0.95, 0.85, 0.62), Ui.sans(), 1)
+	Ui.ltext(self, Vector2(wmr.position.x + 34.0, wmr.position.y + 21.0), "◆ %s  ·  상자 %d/3  ·  %d개 구역" % [str(zd_now["name"]), opened_now, GameData.ZONE_ORDER.size()], 11, Color(0.95, 0.85, 0.62), Ui.sans(), 1)
 	Ui.rtext(self, Vector2(wmr.end.x - 10.0, wmr.position.y + 10.0), "구역 선택 ▶", 12, Ui.GOLD, Ui.sans(), 1)
 	# 시점 회전
 	var rl := _rot_left_rect()
@@ -1249,6 +1255,7 @@ func _draw_context_button() -> void:
 func _modal_press(pos: Vector2) -> void:
 	match modal_kind:
 		"yeongdan": _yeongdan_press(pos)
+		"yd_summary": _yd_summary_press(pos)
 		"dungeon": _dungeon_modal_press(pos)
 		"offline": _offline_modal_press(pos)
 		"arena": _arena_modal_press(pos)
@@ -1297,17 +1304,17 @@ func _draw_worldmap_modal() -> void:
 	var y := r.position.y
 	Ui.panel(self, r, Color(0.06, 0.055, 0.065, 0.985), Ui.GOLD, 16, 2, 8)
 	Ui.ltext(self, Vector2(x + 24, y + 12), "월드맵 — 구역 선택 (축지술)", 28, Ui.GOLD, Ui.serif(), 3)
-	Ui.ltext(self, Vector2(x + 24, y + 48), "권장 레벨·전투력을 확인하고 1클릭으로 이동하세요  ·  현재 Lv.%d · 전투력 %s  ·  보물상자 %d/24" % [p.level, Ui.fmt(int(p.power())), _wm_chest_total()], 13, Ui.TEXT_DIM)
+	Ui.ltext(self, Vector2(x + 24, y + 48), "권장 레벨·전투력을 확인하고 1클릭으로 이동하세요  ·  현재 Lv.%d · 전투력 %s  ·  보물상자 %d/%d" % [p.level, Ui.fmt(int(p.power())), _wm_chest_total(), GameData.ZONE_ORDER.size() * 3], 13, Ui.TEXT_DIM)
 	var rec_z: String = GameData.recommended_zone(p.level, p.power())
 	var cw := (w - 40.0 - 14.0) * 0.5
-	var ch := 114.0
+	var ch := 92.0
 	wm_btn_rects.clear()
 	for i in GameData.ZONE_ORDER.size():
 		var zid2: String = str(GameData.ZONE_ORDER[i])
 		var zd: Dictionary = GameData.ZONES[zid2]
 		var col_i: int = i % 2
 		var row: int = int(i / 2.0)
-		var cr := Rect2(x + 20.0 + col_i * (cw + 14.0), y + 84.0 + row * (ch + 8.0), cw, ch)
+		var cr := Rect2(x + 20.0 + col_i * (cw + 14.0), y + 80.0 + row * (ch + 6.0), cw, ch)
 		var cur: bool = zid2 == world.zone_id
 		var is_rec: bool = zid2 == rec_z
 		var safe: bool = bool(zd.get("safe", false))
@@ -1318,38 +1325,38 @@ func _draw_worldmap_modal() -> void:
 		var bd: Color = Ui.GOLD if cur else (Color(0.5, 0.95, 0.62) if is_rec else Color(acc.r, acc.g, acc.b, 0.55))
 		Ui.panel(self, cr, bg, bd, 12, 3 if cur else 2, 0)
 		# 순서 배지
-		draw_circle(Vector2(cr.position.x + 32.0, cr.position.y + 34.0), 19.0, Color(acc.r * 0.3, acc.g * 0.3, acc.b * 0.3, 0.95))
-		draw_arc(Vector2(cr.position.x + 32.0, cr.position.y + 34.0), 19.0, 0.0, TAU, 24, acc, 2.5, true)
-		Ui.ctext(self, Rect2(cr.position.x + 12.0, cr.position.y + 20.0, 40.0, 28.0), str(i + 1), 20, acc.lightened(0.25), Ui.serif(), 0)
-		Ui.ltext(self, Vector2(cr.position.x + 62.0, cr.position.y + 8.0), str(zd["name"]), 22, acc.lightened(0.2), Ui.serif(), 2)
-		Ui.ltext(self, Vector2(cr.position.x + 62.0, cr.position.y + 38.0), str(zd["sub"]), 12, Ui.TEXT)
+		draw_circle(Vector2(cr.position.x + 30.0, cr.position.y + 30.0), 17.0, Color(acc.r * 0.3, acc.g * 0.3, acc.b * 0.3, 0.95))
+		draw_arc(Vector2(cr.position.x + 30.0, cr.position.y + 30.0), 17.0, 0.0, TAU, 24, acc, 2.5, true)
+		Ui.ctext(self, Rect2(cr.position.x + 12.0, cr.position.y + 17.0, 36.0, 26.0), str(i + 1), 18, acc.lightened(0.25), Ui.serif(), 0)
+		Ui.ltext(self, Vector2(cr.position.x + 56.0, cr.position.y + 4.0), str(zd["name"]), 19, acc.lightened(0.2), Ui.serif(), 2)
+		Ui.ltext(self, Vector2(cr.position.x + 56.0, cr.position.y + 29.0), str(zd["sub"]), 11, Ui.TEXT)
 		var lv_min: int = int(zd.get("lv_min", 1))
-		var lv_max: int = int(zd.get("lv_max", 99))
+		var lv_max: int = int(zd.get("lv_max", GameData.MAX_LEVEL))
 		var lv_txt: String = "Lv.%d~%d" % [lv_min, lv_max] if not safe else "안전지대"
 		var power_txt: String = "권장 전투력 %s" % Ui.fmt(int(rec)) if not safe else "NPC 8명 · 상점·대장간·문파"
 		var warn_txt: String = ""
 		if not safe:
 			warn_txt = GameData.reward_pct_text(p.power(), rec)
-		Ui.ltext(self, Vector2(cr.position.x + 62.0, cr.position.y + 58.0), "%s  ·  %s %s" % [lv_txt, power_txt, warn_txt], 13, Ui.GOLD if can_go or safe else Color(0.9, 0.6, 0.5), Ui.sans(), 1)
+		Ui.ltext(self, Vector2(cr.position.x + 56.0, cr.position.y + 46.0), "%s  ·  %s %s" % [lv_txt, power_txt, warn_txt], 12, Ui.GOLD if can_go or safe else Color(0.9, 0.6, 0.5), Ui.sans(), 1)
 		var opened_n := 0
 		for v in world.chests_state.get(zid2, [0, 0, 0]):
 			if int(v) == 1:
 				opened_n += 1
 		var cleared: bool = int(p.zone_clear.get(zid2, 0)) == 1
-		Ui.ltext(self, Vector2(cr.position.x + 62.0, cr.position.y + 80.0), "숨은 보물상자 %d/3%s" % [opened_n, "  ·  올클리어 완료" if cleared else ""], 12, Color(0.66, 0.95, 0.72) if cleared else Ui.TEXT_DIM, Ui.sans(), 1)
+		Ui.ltext(self, Vector2(cr.position.x + 56.0, cr.position.y + 64.0), "숨은 보물상자 %d/3%s" % [opened_n, "  ·  올클리어 완료" if cleared else ""], 11, Color(0.66, 0.95, 0.72) if cleared else Ui.TEXT_DIM, Ui.sans(), 1)
 		# 뱃지
 		if is_rec:
-			var br := Rect2(cr.end.x - 196.0, cr.position.y + 8.0, 86.0, 22.0)
+			var br := Rect2(cr.end.x - 232.0, cr.position.y + 6.0, 66.0, 20.0)
 			Ui.panel(self, br, Color(0.16, 0.4, 0.2, 0.95), Color(0.55, 1.0, 0.65), 7, 2, 0)
-			Ui.ctext(self, br, "추천", 13, Color(0.82, 1.0, 0.86), Ui.serif(), 1)
+			Ui.ctext(self, br, "추천", 12, Color(0.82, 1.0, 0.86), Ui.serif(), 1)
 		elif cur:
-			var brc := Rect2(cr.end.x - 196.0, cr.position.y + 8.0, 86.0, 22.0)
+			var brc := Rect2(cr.end.x - 232.0, cr.position.y + 6.0, 66.0, 20.0)
 			Ui.panel(self, brc, Color(0.34, 0.24, 0.08, 0.95), Ui.GOLD, 7, 2, 0)
-			Ui.ctext(self, brc, "현재 위치", 12, Ui.GOLD, Ui.sans(), 1)
+			Ui.ctext(self, brc, "현재 위치", 11, Ui.GOLD, Ui.sans(), 1)
 		# 이동 버튼
-		var btn := Rect2(cr.end.x - 120.0, cr.end.y - 42.0, 108.0, 34.0)
+		var btn := Rect2(cr.end.x - 120.0, cr.end.y - 38.0, 108.0, 30.0)
 		var disabled: bool = world.in_dungeon() or cur
-		Ui.button(self, btn, "현재 위치" if cur else "축지술 이동", {"size": 13, "primary": not disabled, "disabled": disabled})
+		Ui.button(self, btn, "현재 위치" if cur else "축지술 이동", {"size": 12, "primary": not disabled, "disabled": disabled})
 		wm_btn_rects.append({"rect": btn, "id": zid2})
 		if cur:
 			# 카드 전체 클릭으로 닫기 가능하도록 현재 구역도 버튼화
@@ -1698,20 +1705,84 @@ func _yeongdan_press(pos: Vector2) -> void:
 			yd_reveal_n = 1
 			Sfx.play("levelup", -3.0, 1.25)
 		return
+	for b in yd_all_rects:
+		if (b["rect"] as Rect2).has_point(pos):
+			var tier_a: String = str(b["tier"])
+			var have_a: int = int(world.player.yeongdan.get(tier_a, 0))
+			var lines_a: Array = world.open_yeongdan_all(tier_a)
+			if not lines_a.is_empty():
+				yd_results = lines_a
+				yd_reveal_n = lines_a.size()
+				yd_anim_t = 0.0
+				yd_last_tier = tier_a
+				yd_last_count = have_a
+				yd_open_flash = 0.35
+				modal_kind = "yd_summary"
+				Sfx.play("chest", -2.0, 1.0 + 0.1 * float(GameData.YEONGDAN_ORDER.find(tier_a)))
+				Sfx.play("levelup", -5.0, 1.25 + 0.08 * float(GameData.YEONGDAN_ORDER.find(tier_a)))
+			return
 	for b in yd_btn_rects:
 		if (b["rect"] as Rect2).has_point(pos):
 			var tier: String = str(b["tier"])
 			var cnt: int = int(b["count"])
+			var have_before: int = int(world.player.yeongdan.get(tier, 0))
 			var lines: Array = world.open_yeongdan_tier(tier, cnt)
 			if not lines.is_empty():
 				yd_results = lines
 				yd_reveal_n = 0
 				yd_anim_t = 0.0
 				yd_last_tier = tier
-				yd_last_count = cnt
+				yd_last_count = mini(cnt, have_before)
 				yd_open_flash = 0.35
-				Sfx.play("chest", -2.0, 1.05 + 0.1 * float(GameData.YEONGDAN_ORDER.find(tier)))
+				if cnt >= 10:
+					# v0.9.0 — 10개 일괄 개봉은 한 번에 획득 결과 요약 팝업으로
+					yd_reveal_n = lines.size()
+					modal_kind = "yd_summary"
+					Sfx.play("chest", -2.0, 1.1 + 0.1 * float(GameData.YEONGDAN_ORDER.find(tier)))
+					Sfx.play("levelup", -6.0, 1.2)
+				else:
+					Sfx.play("chest", -2.0, 1.05 + 0.1 * float(GameData.YEONGDAN_ORDER.find(tier)))
 			return
+
+func _yd_summary_press(pos: Vector2) -> void:
+	if yd_sum_confirm_rect.has_point(pos) or not yd_sum_panel_rect.has_point(pos):
+		modal_open = false
+		modal_kind = "test"
+		Sfx.play("click", -4.0)
+
+func _draw_yd_summary_modal() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.015, 0.03, 0.78))
+	var w := 820.0
+	var h := 580.0
+	var r := Rect2(size.x * 0.5 - w * 0.5, size.y * 0.5 - h * 0.5, w, h)
+	yd_sum_panel_rect = r
+	var x := r.position.x
+	var y := r.position.y
+	var tier_c: Color = GameData.YEONGDAN_COLORS.get(yd_last_tier, Color(0.78, 0.52, 1.0))
+	var pulse: float = 0.5 + 0.5 * sin(time * 4.0)
+	var border: Color = tier_c.lerp(Color(1.0, 0.92, 0.66), 0.35 + 0.25 * pulse)
+	Ui.panel(self, r, Color(0.07, 0.06, 0.085, 0.985), border, 16, 3, 10)
+	Ui.ltext(self, Vector2(x + 28.0, y + 14.0), "영단 일괄 개봉 결과!", 30, Color(1.0, 0.9, 0.62), Ui.serif(), 3)
+	Ui.ltext(self, Vector2(x + 28.0, y + 54.0), "%s × %d  —  한 번에 쏟아진 전리품!" % [GameData.YEONGDAN_NAMES.get(yd_last_tier, ""), yd_last_count], 15, tier_c.lightened(0.25), Ui.sans(), 2)
+	draw_line(Vector2(x + 24.0, y + 82.0), Vector2(x + w - 24.0, y + 82.0), Color(0.75, 0.6, 0.32, 0.45), 1.5)
+	# 결과 카드 (2열)
+	var res_r := Rect2(x + 24.0, y + 94.0, w - 48.0, 372.0)
+	Ui.panel(self, res_r, Color(0.045, 0.04, 0.055, 0.92), Color(0.45, 0.38, 0.55), 12, 1, 0)
+	var shown: int = mini(yd_results.size(), 14)
+	var cw := (res_r.size.x - 30.0) * 0.5
+	for i in shown:
+		var res: Dictionary = yd_results[i]
+		var col: int = i % 2
+		var row: int = int(i / 2.0)
+		var cr := Rect2(res_r.position.x + 12.0 + col * (cw + 8.0), res_r.position.y + 12.0 + row * 50.0, cw - 4.0, 44.0)
+		var cc: Color = res.get("color", Ui.TEXT)
+		Ui.panel(self, cr, Color(cc.r * 0.2, cc.g * 0.2, cc.b * 0.2, 0.92), Color(cc.r, cc.g, cc.b, 0.6), 8, 1, 0)
+		_clip(Vector2(cr.position.x + 12.0, cr.position.y + 9.0), str(res.get("text", "")), cr.size.x - 24.0, 16, cc.lightened(0.22))
+	if yd_results.size() > 14:
+		Ui.ctext(self, Rect2(res_r.position.x, res_r.end.y - 26.0, res_r.size.x, 22.0), "…외 %d종 획득 (모두 가방·재화에 반영됨)" % (yd_results.size() - 14), 13, Ui.TEXT_DIM)
+	Ui.ctext(self, Rect2(x, y + h - 96.0, w, 24.0), "획득 재화·장비는 즉시 반영 · 새 장비는 메뉴 [장비·부적]에서 확인하세요", 13, Ui.TEXT_DIM)
+	yd_sum_confirm_rect = Rect2(x + w * 0.5 - 130.0, y + h - 64.0, 260.0, 48.0)
+	Ui.button(self, yd_sum_confirm_rect, "확인", {"size": 22, "primary": true})
 
 func _draw_yeongdan_modal() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.015, 0.03, 0.72))
@@ -1731,6 +1802,7 @@ func _draw_yeongdan_modal() -> void:
 	# 상단 구분선
 	draw_line(Vector2(x + 20, y + 70), Vector2(x + w - 20, y + 70), Color(0.7, 0.58, 0.36, 0.4), 1.5)
 	yd_btn_rects.clear()
+	yd_all_rects.clear()
 	for i in GameData.YEONGDAN_ORDER.size():
 		var tier: String = str(GameData.YEONGDAN_ORDER[i])
 		var have: int = int(world.player.yeongdan.get(tier, 0))
@@ -1744,13 +1816,16 @@ func _draw_yeongdan_modal() -> void:
 		Ui.ltext(self, Vector2(rr.position.x + 86.0, rr.position.y + 8.0), str(GameData.YEONGDAN_NAMES[tier]), 22, tc.lightened(0.25), Ui.serif(), 2)
 		Ui.ltext(self, Vector2(rr.position.x + 86.0, rr.position.y + 38.0), "보유 %d개" % have, 16, Ui.GOLD if have > 0 else Ui.TEXT_DIM, Ui.sans(), 2)
 		var sub_desc: Array = ["엽전 35~80 · 강화석 · 가끔 도술 조각 / 일반 장비", "엽전 140~280 · 강화석 2~4 · 돌파석 확률 · 고급 장비", "엽전 400~750 · 강화석 5~9 · 돌파석 · 희귀~영웅 장비 · 부적"]
-		_clip(Vector2(rr.position.x + 86.0, rr.position.y + 60.0), sub_desc[i], rr.size.x - 86.0 - 246.0, 12, Ui.TEXT_DIM)
-		var b1 := Rect2(rr.end.x - 240.0, rr.position.y + 22.0, 106.0, 42.0)
-		var b10 := Rect2(rr.end.x - 126.0, rr.position.y + 22.0, 106.0, 42.0)
-		Ui.button(self, b1, "1개 개봉", {"size": 14, "primary": have >= 1, "disabled": have < 1})
-		Ui.button(self, b10, "10개 개봉", {"size": 14, "primary": have >= 10, "disabled": have < 10})
+		_clip(Vector2(rr.position.x + 86.0, rr.position.y + 60.0), sub_desc[i], rr.size.x - 86.0 - 292.0, 12, Ui.TEXT_DIM)
+		var b1 := Rect2(rr.end.x - 282.0, rr.position.y + 22.0, 72.0, 42.0)
+		var b10 := Rect2(rr.end.x - 204.0, rr.position.y + 22.0, 84.0, 42.0)
+		var ball := Rect2(rr.end.x - 114.0, rr.position.y + 22.0, 102.0, 42.0)
+		Ui.button(self, b1, "1개 개봉", {"size": 12, "primary": have >= 1, "disabled": have < 1})
+		Ui.button(self, b10, "10개 개봉", {"size": 12, "primary": have >= 10, "disabled": have < 10})
+		Ui.button(self, ball, "전체 개봉", {"size": 13, "primary": have >= 1, "disabled": have < 1})
 		yd_btn_rects.append({"rect": b1, "tier": tier, "count": 1})
 		yd_btn_rects.append({"rect": b10, "tier": tier, "count": 10})
+		yd_all_rects.append({"rect": ball, "tier": tier})
 	# 결과 영역
 	var res_r := Rect2(x + 22.0, y + 366.0, w - 44.0, 148.0)
 	Ui.panel(self, res_r, Color(0.05, 0.042, 0.06, 0.9), Color(0.45, 0.38, 0.55), 12, 1, 0)
@@ -1806,7 +1881,7 @@ func _draw_test_modal() -> void:
 		["gold", "엽전 +10,000 지급"],
 		["coin", "금전 +100 지급"],
 		["level", "즉시 레벨업 (+5 Lv)"],
-		["levelmax", "Lv.99 즉시 달성"],
+		["levelmax", "Lv.150 즉시 달성"],
 		["skills", "전체 도술 20종 해금"],
 		["cosmetics", "전체 외형·탈것 해금"],
 		["talismans", "고등급 부적 5장 지급"],

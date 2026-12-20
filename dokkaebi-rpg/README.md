@@ -1,11 +1,43 @@
 # 👹 도깨비전 : 여명록 (Dokkaebi Chronicle: Dawn Record)
 
-**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.8.0 (미혹의 정원 로그라이트 · 신화 등급/승급 · 필드 정예 요괴 · 타격감 2차)**
+**2.5D 하이브리드 K-판타지 도깨비 액션 RPG — v0.9.0 (초월 사냥터 2구역 · Lv.150 · 칭호 12종 · 도감 세트 보너스 · 영단 일괄 개봉 · 연속/자동 강화 · 프리셋 편집)**
 
 Godot **4.8** (GL Compatibility / GDScript)로 만든 안드로이드·웹용 2.5D(K-판타지) 액션 RPG입니다.
 3D 한옥 마을·대나무숲·안개 고개·혈월 제단 위에 **2D 빌보드 스프라이트**(`Sprite3D`)로 캐릭터·요괴·보스·상자를 올린
 **2.5D 하이브리드 비주얼**과, 무직업 4계열 도술 덱·각성비기(궁극기)·안개보 회피·후판정 보스전을 구현했습니다.
 세계관·명칭·스토리·아트·사운드는 **100% 오리지널 제작물**이며 특정 상용 게임의 고유 명사·이미지를 사용하지 않습니다.
+
+### 👑 v0.9.0 — 초월 사냥터 2구역(혈월 마궁·태고의 심연) · Lv.150 · 칭호 12종 · 도감 세트 · 영단 일괄 · 연속/자동 강화
+
+| 타이틀 (v0.9.0) | 월드맵 10구역 완결 (9 혈월 마궁 · 10 태고의 심연) | Lv.150 달성 — 이름 위 빛나는 `[태고의 도사]` 칭호 |
+|---|---|---|
+| ![t090](docs/screenshots_v0.9.0/01_title_v090.png) | ![wm090](docs/screenshots_v0.9.0/04_worldmap_10_v090.png) | ![lv150](docs/screenshots_v0.9.0/03_level150_title_v090.png) |
+
+| 9구역 혈월 마궁 (Lv.105~125 · 전투력 12만+) | 혈월 마궁 필드 보스 [혈월 마궁주] | 10구역 태고의 심연 (Lv.130~150+ · 전투력 35만+) |
+|---|---|---|
+| ![bm090](docs/screenshots_v0.9.0/05_bloodmoon_field_v090.png) | ![bmboss](docs/screenshots_v0.9.0/06_bloodmoon_boss_v090.png) | ![ab090](docs/screenshots_v0.9.0/50_abyss_field_v090.png) |
+
+| 태고의 심연 필드 보스 [태고의 주인 · 원시 마룡] | 심연 AUTO 전투 (가속 · 천화폭렬 각성비기) | 혈월 마궁 AUTO 전투 — 보스 우선 타겟 |
+|---|---|---|
+| ![abboss](docs/screenshots_v0.9.0/51_abyss_boss_v090.png) | ![abauto](docs/screenshots_v0.9.0/52_abyss_auto_v090.png) | ![bmauto](docs/screenshots_v0.9.0/61_bloodmoon_auto_v090.png) |
+
+| [도감] 화첩 서브탭 — 30종 · 구역 세트 완성 보너스 10구역 | [도감] 장비 도감 — 등급×6부위 세트 보너스 | [도감] 칭호 12종 — 보유 영구 보너스 · 장착 |
+|---|---|---|
+| ![cs090](docs/screenshots_v0.9.0/11_codex_sheet_v090.png) | ![cg090](docs/screenshots_v0.9.0/13_codex_gear_v090.png) | ![ct090](docs/screenshots_v0.9.0/14_codex_titles_v090.png) |
+
+| 칭호 획득 배너 — [신화 계승자] | 장착 [칭호] 이름 위 표시 — [초입 수련자] | 영단 전체 일괄 개봉 — 1개/10개/전체 버튼 |
+|---|---|---|
+| ![tb090](docs/screenshots_v0.9.0/10_title_unlock_banner_v090.png) | ![nl090](docs/screenshots_v0.9.0/16_field_title_label_v090.png) | ![yd090](docs/screenshots_v0.9.0/20_yeongdan_modal_v090.png) |
+
+| 영단 일괄 개봉 결과 요약 팝업 | 장비 8버튼 — +10 연속 · 자동 목표 강화 | 자동 목표 강화 — +0 → +50 (개방 게이트 중단) |
+|---|---|---|
+| ![ys090](docs/screenshots_v0.9.0/21_yeongdan_summary_low_v090.png) | ![gb090](docs/screenshots_v0.9.0/30_gear_buttons8_v090.png) | ![ga090](docs/screenshots_v0.9.0/32_gear_auto_enhance_v090.png) |
+
+| [스킬 덱] 프리셋 A/B 이름·자동 타겟 3칩 | 프리셋 이름 편집 입력창 | 이름 편집 완료 — A · Abyss |
+|---|---|---|
+| ![dk090](docs/screenshots_v0.9.0/33_deck_preset_target_v090.png) | ![rn090](docs/screenshots_v0.9.0/34_preset_rename_edit_v090.png) | ![rn2090](docs/screenshots_v0.9.0/36_preset_renamed_v090.png) |
+
+> v0.9.0 상세: `docs/RELEASE_NOTES_v0.9.0.md` · 자동 테스트 **917 통과 / 0 실패 (2회 연속)** · 웹 검수 33장 `docs/screenshots_v0.9.0/` · APK `dokkaebi-rpg-v0.9.0.apk` (`versionName=0.9.0`, `versionCode=10`, 저장 `v9`).
 
 ### 🌿 v0.8.0 — 미혹의 정원 로그라이트 · 신화 등급/승급 · 필드 정예 요괴 · 타격감 2차
 

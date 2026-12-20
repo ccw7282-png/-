@@ -3,9 +3,10 @@ extends RefCounted
 ## 도깨비전: 여명록 — 게임 데이터 / 밸런스 / 정의 (100% 오리지널 한국 설화 세계관)
 
 const GAME_TITLE := "도깨비전: 여명록"
-const VERSION := "0.8.0"
+const VERSION := "0.9.0"
 const IMG := "res://assets/img/"
-const SAVE_VER := 8
+const SAVE_VER := 9
+const MAX_LEVEL := 150
 
 # 재화 3각 순환: 엽전(필드 사냥 → 강화) · 금전(보스·문파·비경·거래소) · 돌파석(비경·분해 → 개방·돌파)
 const CUR_FIELD := "엽전"
@@ -333,6 +334,24 @@ const MONSTERS := {
 		"exp": 2100.0, "gold": [500, 900], "aggro": 20.0, "atk_range": 4.0, "atk_cd": 1.7, "radius": 2.5, "shadow": 2.8, "ranged": false, "boss": true, "world_boss": true},
 	"wboss_iron": {"name": "철갑 도깨비 장군", "sprite": "mon_boss_waste.png", "h": 7.6, "hp": 6800.0, "atk": 190.0, "def": 46.0, "spd": 2.5,
 		"exp": 4200.0, "gold": [900, 1600], "aggro": 20.0, "atk_range": 4.0, "atk_cd": 1.8, "radius": 2.6, "shadow": 2.9, "ranged": false, "boss": true, "world_boss": true},
+	# ---- v0.9.0 혈월 마궁 (Lv.105~125) — 초월 사냥터 9구역 ----
+	"moon_archer": {"name": "혈월 궁수", "sprite": "mon_hunter.png", "h": 3.1, "hp": 1180.0, "atk": 152.0, "def": 38.0, "spd": 3.5,
+		"exp": 370.0, "gold": [180, 320], "aggro": 8.5, "atk_range": 8.5, "atk_cd": 1.85, "radius": 0.72, "shadow": 0.68, "ranged": true},
+	"moon_reaper": {"name": "혈월 사신", "sprite": "mon_gate_guard.png", "h": 3.5, "hp": 1320.0, "atk": 162.0, "def": 42.0, "spd": 3.4,
+		"exp": 380.0, "gold": [190, 340], "aggro": 8.0, "atk_range": 2.0, "atk_cd": 1.15, "radius": 0.85, "shadow": 0.8, "ranged": false},
+	"moon_priest": {"name": "혈월 대사제", "sprite": "mon_pass_king.png", "h": 3.8, "hp": 2350.0, "atk": 196.0, "def": 52.0, "spd": 3.1,
+		"exp": 640.0, "gold": [340, 600], "aggro": 9.5, "atk_range": 8.5, "atk_cd": 1.85, "radius": 0.95, "shadow": 0.9, "ranged": true, "elite": true},
+	"boss_moon": {"name": "혈월 마궁주", "sprite": "mon_boss_pass.png", "h": 6.2, "hp": 10500.0, "atk": 275.0, "def": 66.0, "spd": 2.9,
+		"exp": 4200.0, "gold": [1800, 3200], "aggro": 16.0, "atk_range": 3.6, "atk_cd": 1.8, "radius": 2.2, "shadow": 2.4, "ranged": false, "boss": true},
+	# ---- v0.9.0 태고의 심연 (Lv.130~150+) — 초월 사냥터 10구역 ----
+	"abyss_serpent": {"name": "태고 이무기", "sprite": "mon_dune_serpent.png", "h": 2.9, "hp": 1750.0, "atk": 196.0, "def": 50.0, "spd": 3.0,
+		"exp": 620.0, "gold": [320, 560], "aggro": 8.5, "atk_range": 2.2, "atk_cd": 1.3, "radius": 0.9, "shadow": 0.85, "ranged": false},
+	"abyss_wraith": {"name": "태고 망혼", "sprite": "mon_wail_moth.png", "h": 2.8, "hp": 1600.0, "atk": 206.0, "def": 46.0, "spd": 3.2,
+		"exp": 630.0, "gold": [330, 580], "aggro": 9.0, "atk_range": 8.8, "atk_cd": 1.9, "radius": 0.75, "shadow": 0.7, "ranged": true},
+	"abyss_guardian": {"name": "태고의 수호신", "sprite": "mon_ruin_golem.png", "h": 3.6, "hp": 3200.0, "atk": 236.0, "def": 60.0, "spd": 2.6,
+		"exp": 1020.0, "gold": [580, 1020], "aggro": 9.5, "atk_range": 2.4, "atk_cd": 1.5, "radius": 1.05, "shadow": 1.0, "ranged": false, "elite": true},
+	"boss_abyss": {"name": "태고의 주인 · 원시 마룡", "sprite": "mon_boss_cave.png", "h": 6.4, "hp": 14500.0, "atk": 345.0, "def": 78.0, "spd": 2.9,
+		"exp": 6800.0, "gold": [2600, 4600], "aggro": 16.0, "atk_range": 3.8, "atk_cd": 1.8, "radius": 2.3, "shadow": 2.5, "ranged": false, "boss": true},
 }
 
 ## v0.7.0 — 필드 월드 보스 (특정 구역 제단에 일정 주기로 출현 · 기여도 등급 보상)
@@ -396,7 +415,7 @@ static func monster_def_mult(level: int) -> float:
 	return 1.0 + 0.08 * s + 0.006 * s * s
 
 # ---------------- 요괴 도감 (화첩) ----------------
-const CODEX_ORDER := ["kid", "bamboo", "toad", "wraith", "hunter", "boss", "waste_imp", "dune_serpent", "ruin_golem", "boss_waste", "shroom", "cave_bat", "venom_warden", "boss_cave", "ruin_knight", "wail_moth", "wraith_lord", "boss_ruins", "gate_guard", "ghostfire", "pass_king", "boss_pass"]
+const CODEX_ORDER := ["kid", "bamboo", "toad", "wraith", "hunter", "boss", "waste_imp", "dune_serpent", "ruin_golem", "boss_waste", "shroom", "cave_bat", "venom_warden", "boss_cave", "ruin_knight", "wail_moth", "wraith_lord", "boss_ruins", "gate_guard", "ghostfire", "pass_king", "boss_pass", "moon_archer", "moon_reaper", "moon_priest", "boss_moon", "abyss_serpent", "abyss_wraith", "abyss_guardian", "boss_abyss"]
 const CODEX_MAX := 3
 const CODEX_BONUS_PER := {"atk_pct": 0.02, "hp_pct": 0.02, "crit": 0.01}
 const CODEX_DESC := {
@@ -422,6 +441,14 @@ const CODEX_DESC := {
 	"ghostfire": "푸르고 붉은 귀화로 타오르는 도깨비. 여우 가면 뒤로 불꽃 꼬리가 흔들린다.",
 	"pass_king": "고갯마루의 귀왕. 뿔투구와 귀화 창으로 산길을 지배한다.",
 	"boss_pass": "귀문관의 끝을 지키는 귀문 대왕. 뿔과 푸른 화염 검으로 여명을 가로막는다.",
+	"moon_archer": "혈월의 빛이 스며든 마궁의 궁수. 붉은 화살로 그림자까지 꿰뚫는다.",
+	"moon_reaper": "혈월 아래 떠도는 사신. 낫처럼 휘는 검으로 생기를 거둔다.",
+	"moon_priest": "혈월 마궁의 제사를 집전하는 대사제. 붉은 기도를 읊어 재앙을 부른다.",
+	"boss_moon": "혈월 마궁의 옥좌를 지키는 주인. 붉은 월광으로 궁궐을 가둔다.",
+	"abyss_serpent": "태고의 심연에 잠들어 있던 이무기. 비늘마다 원시의 기운이 번뜩인다.",
+	"abyss_wraith": "심연에 삼켜진 망혼. 태고의 비명을 날개에 실어 보낸다.",
+	"abyss_guardian": "심연의 문을 지키는 거신. 태고의 돌갑옷으로 모든 침입을 막는다.",
+	"boss_abyss": "태고의 심연 가장 깊은 곳을 다스리는 원시 마룡. 여명 이전의 힘을 품었다.",
 }
 
 static func codex_max_total() -> int:
@@ -433,11 +460,130 @@ static func codex_total_shards(codex: Dictionary) -> int:
 		n += int(codex.get(k, 0))
 	return n
 
+# =====================================================================
+#  v0.9.0 — 칭호(업적) 12종 · 도감 세트 완성 보너스 · 장비 도감
+# =====================================================================
+const TITLE_ORDER := ["novice", "slayer", "combo_master", "warden", "garden_conqueror", "myth_inheritor", "chest_hunter", "boss_hunter", "bloodmoon_hero", "abyss_pioneer", "skill_master", "abyss_sage"]
+const TITLES := {
+	"novice": {"name": "초입 수련자", "desc": "Lv.10 달성", "cond": "level", "need": 10, "bonus": {"hp_pct": 0.03}, "color": Color(0.82, 0.9, 0.78)},
+	"slayer": {"name": "요괴 토벌자", "desc": "요괴 누적 300마리 처치", "cond": "kills", "need": 300, "bonus": {"atk_pct": 0.03}, "color": Color(0.95, 0.78, 0.48)},
+	"combo_master": {"name": "콤보 달인", "desc": "최대 연타 콤보 50 달성", "cond": "combo", "need": 50, "bonus": {"crit": 0.03}, "color": Color(1.0, 0.66, 0.35)},
+	"warden": {"name": "결계 수호자", "desc": "결계지 수호전 1회 수호 성공", "cond": "arena_clear", "target": "arena_defense", "need": 1, "bonus": {"def_pct": 0.06, "hp_pct": 0.03}, "color": Color(0.55, 0.85, 1.0)},
+	"garden_conqueror": {"name": "미혹의 정복자", "desc": "미혹의 정원 5스테이지 완주", "cond": "arena_best", "target": "arena_garden", "need": 5, "bonus": {"skill_pct": 0.06}, "color": Color(0.82, 0.6, 1.0)},
+	"myth_inheritor": {"name": "신화 계승자", "desc": "신화 등급 장비 1개 이상 보유", "cond": "mythic", "need": 1, "bonus": {"atk_pct": 0.05}, "color": Color(0.96, 0.52, 0.96)},
+	"chest_hunter": {"name": "상자 사냥꾼", "desc": "숨은 보물상자 15개 개봉", "cond": "chests", "need": 15, "bonus": {"hp_pct": 0.04, "crit": 0.02}, "color": Color(1.0, 0.86, 0.4)},
+	"boss_hunter": {"name": "대왕 사냥꾼", "desc": "필드 보스 10회 처치", "cond": "boss_kills", "need": 10, "bonus": {"boss_dmg": 0.10}, "color": Color(1.0, 0.5, 0.42)},
+	"bloodmoon_hero": {"name": "혈월 정복자", "desc": "혈월 마궁 올클리어 (보물상자 3/3)", "cond": "zone_clear", "target": "bloodmoon", "need": 1, "bonus": {"atk_pct": 0.06, "crit_mult": 0.10}, "color": Color(1.0, 0.4, 0.48)},
+	"abyss_pioneer": {"name": "심연 개척자", "desc": "태고의 심연 올클리어 (보물상자 3/3)", "cond": "zone_clear", "target": "abyss", "need": 1, "bonus": {"ult_pct": 0.12, "hp_pct": 0.06}, "color": Color(0.48, 0.76, 1.0)},
+	"skill_master": {"name": "도술 달인", "desc": "도술 20종 해금", "cond": "skills", "need": 20, "bonus": {"skill_pct": 0.05, "ult_pct": 0.08}, "color": Color(0.72, 0.6, 1.0)},
+	"abyss_sage": {"name": "태고의 도사", "desc": "Lv.150 달성", "cond": "level", "need": 150, "bonus": {"atk_pct": 0.08, "hp_pct": 0.08}, "color": Color(1.0, 0.82, 0.38)},
+}
+
+static func title_def(tid: String) -> Dictionary:
+	return TITLES.get(tid, {})
+
+## 능력치 보너스 딕셔너리 → 한글 요약 문자열 (칭호·도감 세트·장비 도감 공용)
+static func bonus_lines(b: Dictionary) -> String:
+	var parts: Array = []
+	for k in ["atk_pct", "hp_pct", "def_pct", "crit", "crit_mult", "skill_pct", "ult_pct", "ult_gain", "boss_dmg", "pve", "all_dmg", "dmg_reduce", "lifesteal", "cdr", "move"]:
+		if not b.has(k) or absf(float(b[k])) < 0.0001:
+			continue
+		var v: int = int(round(float(b[k]) * 100.0))
+		match str(k):
+			"atk_pct": parts.append("공격력 +%d%%" % v)
+			"hp_pct": parts.append("최대 체력 +%d%%" % v)
+			"def_pct": parts.append("방어력 +%d%%" % v)
+			"crit": parts.append("치명타 확률 +%d%%" % v)
+			"crit_mult": parts.append("치명타 피해 +%d%%" % v)
+			"skill_pct": parts.append("스킬 피해 +%d%%" % v)
+			"ult_pct": parts.append("궁극 피해 +%d%%" % v)
+			"ult_gain": parts.append("궁극 게이지 +%d%%" % v)
+			"boss_dmg": parts.append("보스 피해 +%d%%" % v)
+			"pve": parts.append("사냥 피해 +%d%%" % v)
+			"all_dmg": parts.append("모든 피해 +%d%%" % v)
+			"dmg_reduce": parts.append("받는 피해 -%d%%" % v)
+			"lifesteal": parts.append("흡혈 +%d%%" % v)
+			"cdr": parts.append("도술 쿨타임 -%d%%" % v)
+			"move": parts.append("이동속도 +%d%%" % v)
+	return " · ".join(parts)
+
+## v0.9.0 — 화첩 구역 세트 (구역별 요괴 도감 3/3 완성 시 추가 영구 보너스)
+const CODEX_ZONE_SETS := {
+	"village": ["kid"],
+	"bamboo": ["bamboo", "toad"],
+	"fog": ["wraith", "hunter"],
+	"altar": ["boss"],
+	"waste": ["waste_imp", "dune_serpent", "ruin_golem", "boss_waste"],
+	"cave": ["shroom", "cave_bat", "venom_warden", "boss_cave"],
+	"ruins": ["ruin_knight", "wail_moth", "wraith_lord", "boss_ruins"],
+	"pass": ["gate_guard", "ghostfire", "pass_king", "boss_pass"],
+	"bloodmoon": ["moon_archer", "moon_reaper", "moon_priest", "boss_moon"],
+	"abyss": ["abyss_serpent", "abyss_wraith", "abyss_guardian", "boss_abyss"],
+}
+const CODEX_SET_BONUS := {
+	"village": {"name": "마을 화첩 세트", "bonus": {"hp_pct": 0.02}},
+	"bamboo": {"name": "대숲 화첩 세트", "bonus": {"atk_pct": 0.02}},
+	"fog": {"name": "안개 화첩 세트", "bonus": {"crit": 0.02}},
+	"altar": {"name": "제단 화첩 세트", "bonus": {"ult_pct": 0.05}},
+	"waste": {"name": "황무지 화첩 세트", "bonus": {"atk_pct": 0.04}},
+	"cave": {"name": "동굴 화첩 세트", "bonus": {"skill_pct": 0.04}},
+	"ruins": {"name": "폐허 화첩 세트", "bonus": {"crit_mult": 0.08}},
+	"pass": {"name": "귀문관 화첩 세트", "bonus": {"atk_pct": 0.06, "hp_pct": 0.04}},
+	"bloodmoon": {"name": "혈월 화첩 세트", "bonus": {"atk_pct": 0.06, "crit": 0.03}},
+	"abyss": {"name": "심연 화첩 세트", "bonus": {"atk_pct": 0.08, "hp_pct": 0.06, "skill_pct": 0.06}},
+}
+
+static func codex_zone_set_progress(zid: String, codex: Dictionary) -> Dictionary:
+	if not CODEX_ZONE_SETS.has(zid):
+		return {"done": 0, "total": 0, "complete": false}
+	var need_kinds: Array = CODEX_ZONE_SETS[zid]
+	var done: int = 0
+	for k in need_kinds:
+		done += clampi(int(codex.get(k, 0)), 0, CODEX_MAX)
+	return {"done": done, "total": need_kinds.size() * CODEX_MAX, "complete": done >= need_kinds.size() * CODEX_MAX}
+
+static func codex_zone_set_complete(zid: String, codex: Dictionary) -> bool:
+	if not CODEX_ZONE_SETS.has(zid):
+		return false
+	for k in CODEX_ZONE_SETS[zid]:
+		if int(codex.get(k, 0)) < CODEX_MAX:
+			return false
+	return true
+
+## v0.9.0 — 장비 도감: 등급(일반~신화) × 6부위 수집. 등급 6부위 완성 시 추가 영구 보너스
+const GEAR_CODEX_TIERS := [
+	{"rarity": 0, "name": "일반", "bonus": {"hp_pct": 0.02}},
+	{"rarity": 1, "name": "고급", "bonus": {"def_pct": 0.03}},
+	{"rarity": 2, "name": "희귀", "bonus": {"atk_pct": 0.03}},
+	{"rarity": 3, "name": "영웅", "bonus": {"crit": 0.02}},
+	{"rarity": 4, "name": "전설", "bonus": {"skill_pct": 0.05}},
+	{"rarity": 5, "name": "신화", "bonus": {"atk_pct": 0.05, "ult_pct": 0.08, "hp_pct": 0.04}},
+]
+
+static func gear_codex_key(rarity: int, slot: String) -> String:
+	return "%d:%s" % [rarity, slot]
+
+static func gear_codex_rarity_count(rarity: int, gcodex: Dictionary) -> int:
+	var n := 0
+	for sl in GEAR_SLOTS:
+		if int(gcodex.get(gear_codex_key(rarity, str(sl)), 0)) == 1:
+			n += 1
+	return n
+
+static func gear_codex_rarity_complete(rarity: int, gcodex: Dictionary) -> bool:
+	return gear_codex_rarity_count(rarity, gcodex) >= GEAR_SLOTS.size()
+
+static func gear_codex_total(gcodex: Dictionary) -> int:
+	var n := 0
+	for row in GEAR_CODEX_TIERS:
+		n += gear_codex_rarity_count(int(row["rarity"]), gcodex)
+	return n
+
 # ---------------- 구역 (3D 월드) — v0.5.0 8개 구역 대확장 ----------------
 # 맵 반경: 마을 68×38 (기존 26×14.4의 2.6배) · 사냥터 60×33 (기존의 2.3배)
 const VILLAGE_RECT := Rect2(-34.0, -19.0, 68.0, 38.0)
 const HUNT_RECT := Rect2(-30.0, -16.5, 60.0, 33.0)
-const ZONE_ORDER := ["village", "bamboo", "fog", "altar", "waste", "cave", "ruins", "pass"]
+const ZONE_ORDER := ["village", "bamboo", "fog", "altar", "waste", "cave", "ruins", "pass", "bloodmoon", "abyss"]
 const ZONES := {
 	"village": {
 		"name": "한옥 마을", "short": "마을", "sub": "여명 수련장 · NPC 8명", "gnd": "gnd_village.jpg", "backdrop": "backdrop_village.jpg",
@@ -541,10 +687,10 @@ const ZONES := {
 		"portal": Vector2(0.0, 16.4), "portal_to": "pass", "spawn_point": Vector2(0.0, 13.4), "boss_pos": Vector2(0.0, -12.6), "boss_kind": "boss_ruins",
 	},
 	"pass": {
-		"name": "귀문관 고갯마루", "short": "귀문관", "sub": "제7 사냥터 · Lv.88~99+", "gnd": "gnd_pass.jpg", "backdrop": "backdrop_pass.jpg",
+		"name": "귀문관 고갯마루", "short": "귀문관", "sub": "제7 사냥터 · Lv.88~105", "gnd": "gnd_pass.jpg", "backdrop": "backdrop_pass.jpg",
 		"sky": Color(0.10, 0.06, 0.14), "ambient": Color(0.86, 0.68, 0.74), "ambient_e": 0.72, "fog": 0.012, "fog_col": Color(0.46, 0.24, 0.32),
 		"sun_col": Color(1.0, 0.74, 0.74), "sun_e": 0.95, "accent": Color(0.55, 0.72, 1.0),
-		"play_rect": HUNT_RECT, "lv_min": 88, "lv_max": 99, "rec_power": 110000,
+		"play_rect": HUNT_RECT, "lv_min": 88, "lv_max": 105, "rec_power": 110000,
 		"spots": [
 			{"name": "제1무리 · 귀문 앞길", "kind": "gate_guard", "center": Vector2(-18.0, -8.0), "count": 5, "radius": 2.6},
 			{"name": "제2무리 · 귀화 벌판", "kind": "ghostfire", "center": Vector2(0.0, -4.6), "count": 5, "radius": 2.4},
@@ -553,7 +699,37 @@ const ZONES := {
 			{"name": "제5무리 · 바람 고개", "kind": "ghostfire", "center": Vector2(15.0, 8.0), "count": 5, "radius": 2.4},
 		],
 		"chests": [Vector2(-28.4, -14.4), Vector2(28.4, 14.4), Vector2(-22.0, -14.8)],
-		"portal": Vector2(0.0, 16.4), "portal_to": "village", "spawn_point": Vector2(0.0, 13.4), "boss_pos": Vector2(0.0, -12.6), "boss_kind": "boss_pass",
+		"portal": Vector2(0.0, 16.4), "portal_to": "bloodmoon", "spawn_point": Vector2(0.0, 13.4), "boss_pos": Vector2(0.0, -12.6), "boss_kind": "boss_pass",
+	},
+	"bloodmoon": {
+		"name": "혈월 마궁", "short": "혈월", "sub": "제8 사냥터 · Lv.105~125", "gnd": "gnd_bloodmoon.jpg", "backdrop": "backdrop_bloodmoon.jpg",
+		"sky": Color(0.16, 0.04, 0.06), "ambient": Color(0.92, 0.62, 0.64), "ambient_e": 0.68, "fog": 0.012, "fog_col": Color(0.52, 0.16, 0.22),
+		"sun_col": Color(1.0, 0.66, 0.62), "sun_e": 0.95, "accent": Color(1.0, 0.36, 0.42),
+		"play_rect": HUNT_RECT, "lv_min": 105, "lv_max": 125, "rec_power": 120000,
+		"spots": [
+			{"name": "제1무리 · 마궁 성문", "kind": "moon_reaper", "center": Vector2(-18.0, -8.0), "count": 5, "radius": 2.6},
+			{"name": "제2무리 · 붉은 회랑", "kind": "moon_archer", "center": Vector2(0.0, -4.6), "count": 5, "radius": 2.4},
+			{"name": "제3무리 · 월광 제단", "kind": "moon_priest", "center": Vector2(18.0, -8.0), "count": 5, "radius": 2.4},
+			{"name": "제4무리 · 사슬 옥좌", "kind": "moon_reaper", "center": Vector2(-15.0, 8.0), "count": 5, "radius": 2.6},
+			{"name": "제5무리 · 혈월 정원", "kind": "moon_archer", "center": Vector2(15.0, 8.0), "count": 5, "radius": 2.4},
+		],
+		"chests": [Vector2(-28.4, -14.4), Vector2(28.2, 14.4), Vector2(22.0, -14.8)],
+		"portal": Vector2(0.0, 16.4), "portal_to": "abyss", "spawn_point": Vector2(0.0, 13.4), "boss_pos": Vector2(0.0, -12.6), "boss_kind": "boss_moon",
+	},
+	"abyss": {
+		"name": "태고의 심연", "short": "심연", "sub": "제9 사냥터 · Lv.130~150+", "gnd": "gnd_abyss.jpg", "backdrop": "backdrop_abyss.jpg",
+		"sky": Color(0.03, 0.05, 0.10), "ambient": Color(0.58, 0.72, 0.95), "ambient_e": 0.7, "fog": 0.016, "fog_col": Color(0.14, 0.24, 0.44),
+		"sun_col": Color(0.66, 0.82, 1.0), "sun_e": 0.9, "accent": Color(0.42, 0.72, 1.0),
+		"play_rect": HUNT_RECT, "lv_min": 130, "lv_max": 150, "rec_power": 350000,
+		"spots": [
+			{"name": "제1무리 · 원시의 나락", "kind": "abyss_serpent", "center": Vector2(-18.0, -8.0), "count": 5, "radius": 2.6},
+			{"name": "제2무리 · 망혼 회랑", "kind": "abyss_wraith", "center": Vector2(0.0, -4.6), "count": 5, "radius": 2.4},
+			{"name": "제3무리 · 수호신의 문", "kind": "abyss_guardian", "center": Vector2(18.0, -8.0), "count": 5, "radius": 2.4},
+			{"name": "제4무리 · 태고의 제단", "kind": "abyss_serpent", "center": Vector2(-15.0, 8.0), "count": 5, "radius": 2.6},
+			{"name": "제5무리 · 심연 끝자락", "kind": "abyss_wraith", "center": Vector2(15.0, 8.0), "count": 5, "radius": 2.4},
+		],
+		"chests": [Vector2(-28.2, -14.4), Vector2(28.4, 14.4), Vector2(-22.0, -14.8)],
+		"portal": Vector2(0.0, 16.4), "portal_to": "village", "spawn_point": Vector2(0.0, 13.4), "boss_pos": Vector2(0.0, -12.6), "boss_kind": "boss_abyss",
 	},
 	"mirror": {
 		"name": "이면 사냥터", "short": "이면", "sub": "고스펙 무한 도전 · 1~20단계", "gnd": "gnd_pass.jpg", "backdrop": "backdrop_pass.jpg",
@@ -658,6 +834,16 @@ const CHEST_REWARDS := {
 		{"gold": 21500, "outfit": "shadow", "codex": 1, "break": 10, "yeongdan": "high", "gi": 24},
 		{"gold": 25000, "stones": 68, "break": 12, "yeongdan": "high", "gi": 28},
 	],
+	"bloodmoon": [
+		{"gold": 42000, "stones": 86, "break": 14, "yeongdan": "high", "gi": 30},
+		{"gold": 46000, "talisman": "phoenix", "break": 15, "yeongdan": "high", "gi": 32},
+		{"gold": 50000, "codex": 1, "stones": 96, "break": 16, "yeongdan": "high", "gi": 36},
+	],
+	"abyss": [
+		{"gold": 68000, "stones": 120, "break": 18, "yeongdan": "high", "gi": 42},
+		{"gold": 74000, "talisman": "phoenix", "break": 20, "yeongdan": "high", "gi": 46},
+		{"gold": 82000, "codex": 1, "stones": 140, "break": 22, "yeongdan": "high", "gi": 52},
+	],
 }
 
 ## 구역 올클리어(숨은 상자 3/3) 영구 보상 (8구역)
@@ -670,6 +856,8 @@ const ZONE_CLEAR_BONUS := {
 	"cave": {"name": "독기 정화", "desc": "공격력 +8% · 치명타 확률 +4%", "atk_pct": 0.08, "crit": 0.04},
 	"ruins": {"name": "망령의 안식", "desc": "공격력 +10% · 스킬 피해 +10%", "atk_pct": 0.10, "skill_pct": 0.10},
 	"pass": {"name": "귀문 봉인", "desc": "공격력 +12% · 궁극기 피해 +15% · 최대 체력 +10%", "atk_pct": 0.12, "ult_pct": 0.15, "hp_pct": 0.10},
+	"bloodmoon": {"name": "혈월 마궁 정벌", "desc": "공격력 +15% · 치명타 확률 +5% · 치명타 피해 +15%", "atk_pct": 0.15, "crit": 0.05, "crit_mult": 0.15},
+	"abyss": {"name": "태고의 심연 봉인", "desc": "공격력 +20% · 최대 체력 +15% · 모든 피해 +10%", "atk_pct": 0.20, "hp_pct": 0.15, "all_dmg": 0.10},
 }
 
 # ---------------- v0.5.0 기능별 NPC 8명 (한옥 마을 대광장) ----------------
@@ -716,6 +904,9 @@ const ROADMAP := [
 	{"lv": 72, "title": "6장 · 망령의 폐허", "desc": "망령의 폐허 (Lv.72~88 · 전투력 55,000+) — 폐허 기사·망령 대공", "zone": "ruins"},
 	{"lv": 88, "title": "7장 · 귀문관 고갯마루", "desc": "귀문관 고갯마루 (Lv.88~99+ · 전투력 110,000+) — 귀문 대왕", "zone": "pass"},
 	{"lv": 99, "title": "Lv.99 · 여명의 정점", "desc": "8구역 24개 보물상자 올클리어 · +100 만강 · 도술 6돌파·각성 완성", "zone": "pass"},
+	{"lv": 105, "title": "8장 · 혈월 마궁", "desc": "혈월 마궁 (Lv.105~125 · 전투력 120,000+) — 혈월 마궁주", "zone": "bloodmoon"},
+	{"lv": 130, "title": "9장 · 태고의 심연", "desc": "태고의 심연 (Lv.130~150+ · 전투력 350,000+) — 태고의 주인", "zone": "abyss"},
+	{"lv": 150, "title": "Lv.150 · 태고의 도사", "desc": "10구역 30개 보물상자 올클리어 · 칭호 12종 · 최종 성장 완성", "zone": "abyss"},
 ]
 
 # ---------------- 외형 / 탈것 (능력치 없는 순수 꾸미기) ----------------
@@ -1585,6 +1776,8 @@ const ELITE_NAMES := {
 	"cave_bat": "정예 · 혈익 박쥐왕", "venom_warden": "정예 · 독룡 수호장", "ruin_knight": "정예 · 폐허 기사단장",
 	"wail_moth": "정예 · 비명 나방여왕", "wraith_lord": "정예 · 망령 대공", "gate_guard": "정예 · 귀문 대장군",
 	"ghostfire": "정예 · 귀화 마도사", "pass_king": "정예 · 고갯마루 귀왕",
+	"moon_archer": "정예 · 혈월 궁수장", "moon_reaper": "정예 · 혈월 사신대장", "moon_priest": "정예 · 혈월 대사제",
+	"abyss_serpent": "정예 · 태고 이무기왕", "abyss_wraith": "정예 · 태고 망혼군주", "abyss_guardian": "정예 · 태고의 수호거신",
 }
 
 static func elite_name_for(kind: String) -> String:
@@ -1604,7 +1797,7 @@ const TOWER_MILESTONES := [
 const OFFLINE_MAX_SEC := 28800.0
 const OFFLINE_MIN_SEC := 60.0
 const OFFLINE_EFF := 0.6
-const OFFLINE_KPM := {"village": 10.0, "bamboo": 16.0, "fog": 16.0, "altar": 12.0, "waste": 14.0, "cave": 14.0, "ruins": 13.0, "pass": 12.0}
+const OFFLINE_KPM := {"village": 10.0, "bamboo": 16.0, "fog": 16.0, "altar": 12.0, "waste": 14.0, "cave": 14.0, "ruins": 13.0, "pass": 12.0, "bloodmoon": 10.0, "abyss": 8.0}
 
 # ---- 금전 거래소 (시뮬레이션 매물) ----
 const MARKET_SIZE := 6
@@ -1917,6 +2110,7 @@ static func new_save() -> Dictionary:
 		"guild_warehouse": {"stones": 0, "gistone": 0, "yeongdan_high": 0}, "guild_buffs": [0, 0, 0],
 		"world_boss_kills": 0, "world_boss_best": {}, "combo_total": 0,
 		"codex": codex, "codex_kills": ck, "chests": chests, "zone_clear": zc,
+		"titles_owned": {}, "title_eq": "", "preset_names": {"A": "사냥 광역", "B": "보스 단일"}, "auto_target_mode": "nearest", "gear_codex": {}, "best_combo": 0,
 		"guild_contrib": 0, "guild_lanterns": [0, 0, 0], "guild_weekly_dmg": 0.0, "guild_week_id": 0, "guild_weekly_claimed": false,
 		"quest_idx": 0, "quest_prog": 0, "zone": "village", "pos": [-6.0, 2.4],
 		"kills": 0, "boss_kills": 0, "evade_count": 0, "playtime": 0.0, "auto": false,

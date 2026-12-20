@@ -112,6 +112,13 @@ var world_boss_best := {}
 var combo_total := 0
 var codex := {}
 var codex_kills := {}
+# ---- v0.9.0: 칭호 · 프리셋 이름 · 자동 타겟 우선순위 · 장비 도감 · 최고 콤보 ----
+var titles_owned := {}
+var title_eq := ""
+var preset_names := {"A": "사냥 광역", "B": "보스 단일"}
+var auto_target_mode := "nearest"
+var gear_codex := {}
+var best_combo := 0
 
 # ---- derived ----
 var max_hp := 260.0
@@ -189,6 +196,9 @@ var aura_particles: CPUParticles3D
 var mount_trail: CPUParticles3D
 var _hat_style := ""
 var _weapon_style := ""
+# v0.9.0 — 캐릭터 이름 · 장착 칭호 네임플레이트
+var name_label: Label3D
+var title_label: Label3D
 
 func setup(p_world) -> void:
 	world = p_world
@@ -225,6 +235,33 @@ func setup(p_world) -> void:
 	ring_node.position = Vector3(0, 0.05, 0)
 	ring_node.scale = Vector3(1.05, 1.0, 1.05)
 	add_child(ring_node)
+	# v0.9.0 — 캐릭터 이름 + 장착 칭호 [칭호] (이름 위에 빛나는 표시)
+	name_label = Label3D.new()
+	name_label.text = "시우주"
+	name_label.font = Ui.serif()
+	name_label.font_size = 26
+	name_label.outline_size = 8
+	name_label.modulate = Color(0.96, 0.93, 0.84)
+	name_label.outline_modulate = Color(0.06, 0.04, 0.03)
+	name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	name_label.fixed_size = true
+	name_label.pixel_size = 0.00095
+	name_label.no_depth_test = true
+	name_label.position = Vector3(0.0, HERO_H + 0.72, 0.0)
+	add_child(name_label)
+	title_label = Label3D.new()
+	title_label.font = Ui.serif()
+	title_label.font_size = 31
+	title_label.outline_size = 12
+	title_label.modulate = Color(1.0, 0.84, 0.38)
+	title_label.outline_modulate = Color(0.28, 0.14, 0.02)
+	title_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	title_label.fixed_size = true
+	title_label.pixel_size = 0.00102
+	title_label.no_depth_test = true
+	title_label.position = Vector3(0.0, HERO_H + 1.52, 0.0)
+	title_label.visible = false
+	add_child(title_label)
 	# v0.7.0 — 갓 · 무기 외형 · 오라 · 탈것 흔적 노드
 	look_root = Node3D.new()
 	add_child(look_root)
@@ -807,6 +844,35 @@ func apply_save(save: Dictionary) -> void:
 	var sk: Dictionary = save.get("codex_kills", {})
 	for k in GameData.CODEX_ORDER:
 		codex_kills[k] = int(sk.get(k, 0))
+	# v0.9.0 — 칭호 · 프리셋 이름 · 자동 타겟 우선순위 · 장비 도감 · 최고 콤보
+	titles_owned = {}
+	var to_in = save.get("titles_owned", {})
+	if to_in is Dictionary:
+		for tid in GameData.TITLE_ORDER:
+			if int((to_in as Dictionary).get(tid, 0)) == 1:
+				titles_owned[tid] = 1
+	title_eq = str(save.get("title_eq", ""))
+	if title_eq != "" and not titles_owned.has(title_eq):
+		title_eq = ""
+	preset_names = {}
+	var pn_in = save.get("preset_names", {})
+	for pk in ["A", "B"]:
+		var pnm: String = str((pn_in as Dictionary).get(pk, "")) if pn_in is Dictionary else ""
+		pnm = pnm.strip_edges()
+		if pnm == "":
+			pnm = "사냥 광역" if pk == "A" else "보스 단일"
+		preset_names[pk] = pnm.substr(0, 12)
+	auto_target_mode = str(save.get("auto_target_mode", "nearest"))
+	if not ["nearest", "elite", "boss"].has(auto_target_mode):
+		auto_target_mode = "nearest"
+	gear_codex = {}
+	var gc_in = save.get("gear_codex", {})
+	if gc_in is Dictionary:
+		for gk in (gc_in as Dictionary).keys():
+			if int((gc_in as Dictionary)[gk]) == 1:
+				gear_codex[str(gk)] = 1
+	best_combo = maxi(0, int(save.get("best_combo", 0)))
+	refresh_title_label()
 	# v0.6.0 — 곡옥 · 가호 · 숙제 · 이면
 	gokok = maxi(0, int(save.get("gokok", 0)))
 	mirror_best = clampi(int(save.get("mirror_best", 0)), 0, GameData.MIRROR_MAX_STAGE)
@@ -844,6 +910,13 @@ func apply_save(save: Dictionary) -> void:
 		weekly_claimed[qid2] = 1 if (wc_in is Dictionary and int((wc_in as Dictionary).get(qid2, 0)) == 1) else 0
 	daily_key = int(save.get("daily_key", 0))
 	weekly_key = int(save.get("weekly_key", 0))
+	# v0.9.0 — 보유 장비를 장비 도감에 자동 등록 (v8 이하 세이브 호환)
+	for sl9 in GameData.GEAR_SLOTS:
+		var gi9 = equipped.get(sl9, null)
+		if gi9 is Dictionary and not (gi9 as Dictionary).is_empty():
+			register_gear_codex(gi9)
+	for gi9b in gear_inv:
+		register_gear_codex(gi9b)
 	recalc()
 	var sh: float = float(save.get("hp", -1.0))
 	var sm: float = float(save.get("mp", -1.0))
@@ -872,6 +945,8 @@ func to_save() -> Dictionary:
 		"guild_warehouse": guild_warehouse.duplicate(), "guild_buffs": guild_buffs.duplicate(),
 		"world_boss_kills": world_boss_kills, "world_boss_best": world_boss_best.duplicate(), "combo_total": combo_total,
 		"codex": codex.duplicate(), "codex_kills": codex_kills.duplicate(), "zone_clear": zone_clear.duplicate(),
+		"titles_owned": titles_owned.duplicate(), "title_eq": title_eq, "preset_names": preset_names.duplicate(),
+		"auto_target_mode": auto_target_mode, "gear_codex": gear_codex.duplicate(), "best_combo": best_combo,
 		"guild_contrib": guild_contrib, "guild_lanterns": guild_lanterns.duplicate(), "guild_weekly_dmg": guild_weekly_dmg,
 		"guild_week_id": guild_week_id, "guild_weekly_claimed": guild_weekly_claimed,
 		"sect_tokens": sect_tokens, "gi_stones": gi_stones, "skill_bt": skill_bt.duplicate(true), "skill_awaken_lv": skill_awaken_lv,
@@ -1010,6 +1085,8 @@ func recalc() -> void:
 	var codex_crit: float = float(shards) * float(GameData.CODEX_BONUS_PER["crit"])
 	# 구역 올클리어 영구 보상
 	var zc_crit := 0.0
+	var zc_crit_mult := 0.0
+	var zc_all_dmg := 0.0
 	for z in GameData.ZONE_ORDER:
 		if int(zone_clear.get(z, 0)) == 1 and GameData.ZONE_CLEAR_BONUS.has(z):
 			var zb: Dictionary = GameData.ZONE_CLEAR_BONUS[z]
@@ -1019,6 +1096,8 @@ func recalc() -> void:
 			skill_mult += float(zb.get("skill_pct", 0.0))
 			ult_mult += float(zb.get("ult_pct", 0.0))
 			zc_crit += float(zb.get("crit", 0.0))
+			zc_crit_mult += float(zb.get("crit_mult", 0.0))
+			zc_all_dmg += float(zb.get("all_dmg", 0.0))
 	# 문파 협력 수련(석등 3종) 공용 스탯
 	for i in 3:
 		if i >= GameData.GUILD_LANTERNS.size():
@@ -1154,6 +1233,33 @@ func recalc() -> void:
 	move_mult += garden_move_pct
 	dodge_cd_mult -= garden_dodge_cd
 	ult_gain_mult += garden_ult_gain_add
+	# ---- v0.9.0: 구역 올클리어 추가 보너스 + 칭호(보유만으로 영구) + 화첩 구역 세트 + 장비 도감 등급 세트 ----
+	crit_mult += zc_crit_mult
+	all_dmg_bonus += zc_all_dmg
+	var acc9 := {"atk": 0.0, "hp": 0.0, "def": 0.0, "crit": 0.0, "crit_mult": 0.0, "skill": 0.0, "ult": 0.0, "ult_gain": 0.0, "all_dmg": 0.0, "pve": 0.0, "boss": 0.0, "dmg_reduce": 0.0, "lifesteal": 0.0, "cdr": 0.0, "move": 0.0}
+	for tid in GameData.TITLE_ORDER:
+		if int(titles_owned.get(tid, 0)) == 1 and GameData.TITLES.has(tid):
+			_merge_bonus9(acc9, GameData.TITLES[tid]["bonus"])
+	for z9 in GameData.ZONE_ORDER:
+		if GameData.CODEX_SET_BONUS.has(z9) and GameData.codex_zone_set_complete(z9, codex):
+			_merge_bonus9(acc9, GameData.CODEX_SET_BONUS[z9]["bonus"])
+	for row9 in GameData.GEAR_CODEX_TIERS:
+		if GameData.gear_codex_rarity_complete(int(row9["rarity"]), gear_codex):
+			_merge_bonus9(acc9, row9["bonus"])
+	atk_mult += float(acc9["atk"])
+	hp_mult += float(acc9["hp"])
+	def_mult += float(acc9["def"])
+	crit_mult += float(acc9["crit_mult"])
+	skill_mult += float(acc9["skill"])
+	ult_mult += float(acc9["ult"])
+	ult_gain_mult += float(acc9["ult_gain"])
+	all_dmg_bonus += float(acc9["all_dmg"])
+	pve_dmg_bonus += float(acc9["pve"])
+	boss_dmg_bonus += float(acc9["boss"])
+	dmg_reduce += float(acc9["dmg_reduce"])
+	lifesteal += float(acc9["lifesteal"])
+	cooldown_reduce += float(acc9["cdr"])
+	move_mult += float(acc9["move"])
 	# ---- v0.6.0: 가호(수호령) 영구 스탯 + 패시브 ----
 	guardian_pve_bonus = 0.0
 	guardian_arena_gauge = 0.0
@@ -1203,7 +1309,7 @@ func recalc() -> void:
 	atk = (float(b["atk"]) + e_atk + t_atk) * atk_mult
 	defense = (float(b["def"]) + e_def + t_def) * def_mult
 	spd = float(b["spd"]) * move_mult
-	crit = float(b["crit"]) + e_crit + t_crit + codex_crit + zc_crit + tower_crit + gi_crit + inner_crit + g_crit + garden_crit_add
+	crit = float(b["crit"]) + e_crit + t_crit + codex_crit + zc_crit + tower_crit + gi_crit + inner_crit + g_crit + garden_crit_add + float(acc9["crit"])
 	accuracy = e_acc + gi_acc + inner_acc + myth_acc
 	range_bonus = e_rng
 	evasion = e_eva
@@ -1214,6 +1320,50 @@ func recalc() -> void:
 
 func power() -> float:
 	return atk * 3.0 + defense * 2.2 + max_hp * 0.32 + crit * 420.0
+
+## v0.9.0 — 영구 보너스 딕셔너리를 recalc 누적 버퍼에 합산
+func _merge_bonus9(acc: Dictionary, b: Dictionary) -> void:
+	if b.has("atk_pct"): acc["atk"] = float(acc["atk"]) + float(b["atk_pct"])
+	if b.has("hp_pct"): acc["hp"] = float(acc["hp"]) + float(b["hp_pct"])
+	if b.has("def_pct"): acc["def"] = float(acc["def"]) + float(b["def_pct"])
+	if b.has("crit"): acc["crit"] = float(acc["crit"]) + float(b["crit"])
+	if b.has("crit_mult"): acc["crit_mult"] = float(acc["crit_mult"]) + float(b["crit_mult"])
+	if b.has("skill_pct"): acc["skill"] = float(acc["skill"]) + float(b["skill_pct"])
+	if b.has("ult_pct"): acc["ult"] = float(acc["ult"]) + float(b["ult_pct"])
+	if b.has("ult_gain"): acc["ult_gain"] = float(acc["ult_gain"]) + float(b["ult_gain"])
+	if b.has("all_dmg"): acc["all_dmg"] = float(acc["all_dmg"]) + float(b["all_dmg"])
+	if b.has("pve"): acc["pve"] = float(acc["pve"]) + float(b["pve"])
+	if b.has("boss_dmg"): acc["boss"] = float(acc["boss"]) + float(b["boss_dmg"])
+	if b.has("dmg_reduce"): acc["dmg_reduce"] = float(acc["dmg_reduce"]) + float(b["dmg_reduce"])
+	if b.has("lifesteal"): acc["lifesteal"] = float(acc["lifesteal"]) + float(b["lifesteal"])
+	if b.has("cdr"): acc["cdr"] = float(acc["cdr"]) + float(b["cdr"])
+	if b.has("move"): acc["move"] = float(acc["move"]) + float(b["move"])
+
+## v0.9.0 — 장비 도감 등록 (등급 × 부위). 새로 등록되면 true
+func register_gear_codex(it) -> bool:
+	if it == null or not (it is Dictionary) or (it as Dictionary).is_empty():
+		return false
+	if not (it as Dictionary).has("slot"):
+		return false
+	var rar: int = clampi(int(it.get("rarity", 0)), 0, GameData.MYTH_RARITY)
+	var sl: String = str(it.get("slot", ""))
+	if not GameData.GEAR_SLOTS.has(sl):
+		return false
+	var key: String = GameData.gear_codex_key(rar, sl)
+	if int(gear_codex.get(key, 0)) == 1:
+		return false
+	gear_codex[key] = 1
+	return true
+
+## v0.9.0 — 장착 칭호 [칭호] 네임플레이트 갱신 (캐릭터 이름 위 · 빛나는 표시)
+func refresh_title_label() -> void:
+	if title_label == null:
+		return
+	if title_eq != "" and int(titles_owned.get(title_eq, 0)) == 1 and GameData.TITLES.has(title_eq):
+		title_label.text = "[%s]" % str(GameData.TITLES[title_eq]["name"])
+		title_label.visible = true
+	else:
+		title_label.visible = false
 
 func skill_bt_level(sid: String) -> int:
 	return clampi(int(skill_bt.get(sid, 0)), 0, GameData.SKILL_BREAK_MAX)
@@ -1258,16 +1408,16 @@ func active_ult_family() -> String:
 func gain_exp(amount: float) -> void:
 	if amount <= 0.0:
 		return
-	if level >= 99:
+	if level >= GameData.MAX_LEVEL:
 		exp = 0
 		return
 	exp += int(round(amount * (1.0 + guild_exp_bonus())))
 	var ups := 0
-	while exp >= GameData.exp_needed(level) and level < 99:
+	while exp >= GameData.exp_needed(level) and level < GameData.MAX_LEVEL:
 		exp -= GameData.exp_needed(level)
 		level += 1
 		ups += 1
-	if level >= 99:
+	if level >= GameData.MAX_LEVEL:
 		exp = 0
 	recalc()
 	if ups > 0:
@@ -1639,3 +1789,8 @@ func _update_visual(delta: float) -> void:
 		var a: float = clampf(levelup_glow / 1.2, 0.0, 1.0)
 		var rm: StandardMaterial3D = ring_node.material_override
 		rm.albedo_color = Color(1.0, 0.85, 0.35, a * 0.9)
+
+	if title_label != null and title_label.visible:
+		var pulse9: float = 0.72 + 0.28 * sin(time_alive * 4.2)
+		title_label.modulate = Color(1.0, 0.84, 0.38).lerp(Color(1.0, 0.98, 0.78), pulse9)
+		title_label.outline_modulate = Color(0.28, 0.14, 0.02).lerp(Color(0.62, 0.36, 0.08), pulse9)
